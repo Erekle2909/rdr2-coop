@@ -80,10 +80,14 @@ class LogTail:
     def wait_for(self, pattern, timeout, seen=None):
         rx = re.compile(pattern)
         seen = seen if seen is not None else []
+        for line in seen:   # read already, by an earlier wait on the same lines
+            if rx.search(line):
+                return line
         deadline = time.time() + timeout
         while time.time() < deadline:
-            for line in self.new():
-                seen.append(line)
+            batch = self.new()
+            seen.extend(batch)   # keep the whole batch: a later wait may need lines after the match
+            for line in batch:
                 if rx.search(line):
                     return line
             time.sleep(0.25)
@@ -115,9 +119,11 @@ def press(name, hold=0.08):
 def reload_mod(timeout=60):
     core, mod = LogTail(CORE_LOG), LogTail(MOD_LOG)
     press("insert")
-    if not core.wait_for(r"Reloading scripts", 10):
+    seen = []
+    if not core.wait_for(r"Reloading scripts", 10, seen):
         raise SystemExit("the game did not take the reload key (is Story Mode loaded?)")
-    if not core.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", timeout):
+    after = seen[next(i for i, l in enumerate(seen) if "Reloading scripts" in l) + 1:]
+    if not core.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", timeout, after):
         raise SystemExit("the mod did not start again; see " + CORE_LOG)
     line = mod.wait_for(r"RDR2 Co-op .*\(protocol", 20)
     log("mod running: " + (line.split(" ", 2)[2] if line else "(no version line yet)"))
