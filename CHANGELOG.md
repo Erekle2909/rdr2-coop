@@ -3,7 +3,7 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.10 (beta, 1 Dec 2026) - protocol 14
 - The Windows installer is back: RDR2CoopSetup.exe is in the mod zip. It finds
   the game, installs or updates ScriptHookRDR2, installs the mod and asks for
   your settings; a failed ScriptHookRDR2 download no longer stops the install.
