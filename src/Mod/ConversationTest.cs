@@ -5,6 +5,8 @@
 // in the epilogue); the other speakers are made from
 // [Testing] ConversationSpeakers=NAME:model,... Logs whether the conversation is created, loads, plays, which line
 // it is on and whether each speaker is talking, so a log shows if a guest's game can voice the host's dialogue.
+// [Testing] ConversationPauseAt=N pauses it for 3 s when line N starts, the way missions do during a ride, to see
+// whether RESTART resumes there or starts over; ConversationSkip=N skips N lines once it starts (a guest who joins late).
 // Each press plays the next root of [Testing] ConversationRoots; pressing while one runs stops it.
 using System;
 using System.Collections.Generic;
@@ -23,6 +25,9 @@ namespace RDR2Coop.Mod
         (string name, string model)[] _speakers = new (string, string)[0];
         bool _preload;
         string _player = "ARTHUR";
+        int _pauseAt = -1, _skip;
+        long _pausedMs = -1;
+        bool _paused, _skipped;
         readonly List<(string name, int ped)> _cast = new List<(string, int)>();
         int _next, _step;   // 0 idle, 1 loading, 2 playing
         string _root;
@@ -36,6 +41,8 @@ namespace RDR2Coop.Mod
             _speakers = ini.Get("Testing", "ConversationSpeakers", "").Split(',').Select(x => x.Split(':')).Where(x => x.Length == 2)
                            .Select(x => (x[0].Trim(), x[1].Trim())).ToArray();
             _player = ini.Get("Testing", "ConversationPlayer", "ARTHUR").Trim();
+            int.TryParse(ini.Get("Testing", "ConversationPauseAt", "-1"), out _pauseAt);
+            int.TryParse(ini.Get("Testing", "ConversationSkip", "0"), out _skip);
             _preload = ini.Get("Testing", "ConversationPreload", "Yes").StartsWith("y", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -45,7 +52,7 @@ namespace RDR2Coop.Mod
             if (_step != 0) { Stop("stopped by the key"); return true; }
             _root = _roots[_next++ % _roots.Length];
             var me = Game.Player.Character;
-            _cast.Clear(); _talked.Clear(); _lastLine = int.MinValue;
+            _cast.Clear(); _talked.Clear(); _lastLine = int.MinValue; _paused = _skipped = false; _pausedMs = -1;
             if (_player.Length > 0) _cast.Add((_player, PLAYER.PLAYER_PED_ID()));
             int i = 0;
             foreach (var (name, model) in _speakers)
@@ -80,6 +87,28 @@ namespace RDR2Coop.Mod
             }
             bool playing = AUDIO.IS_SCRIPTED_CONVERSATION_PLAYING(_root);
             int line = AUDIO.GET_CURRENT_SCRIPTED_CONVERSATION_LINE(_root);
+            if (!_skipped && _skip > 0 && line >= 0)
+            {
+                _skipped = true;
+                for (int k = 0; k < _skip; k++) AUDIO.SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE(_root);
+                CoopScript.Log($"conversation test: skipped {_skip} line(s) from line {line}; now line {AUDIO.GET_CURRENT_SCRIPTED_CONVERSATION_LINE(_root)}");
+            }
+            if (!_paused && _pauseAt >= 0 && line == _pauseAt)
+            {
+                _paused = true; _pausedMs = now;
+                AUDIO.PAUSE_SCRIPTED_CONVERSATION(_root, true, true, false, true);
+                CoopScript.Log($"conversation test: paused at line {line}");
+            }
+            if (_pausedMs >= 0)
+            {
+                if (now - _pausedMs < 3000) { _stepMs = now; return; }
+                _pausedMs = -1;
+                CoopScript.Log($"conversation test: before restart line {AUDIO.GET_CURRENT_SCRIPTED_CONVERSATION_LINE(_root)}, playing {AUDIO.IS_SCRIPTED_CONVERSATION_PLAYING(_root)}");
+                AUDIO.RESTART_SCRIPTED_CONVERSATION(_root);
+                _stepMs = now; _lastLine = int.MinValue;
+                CoopScript.Log("conversation test: restarted");
+                return;
+            }
             foreach (var (name, ped) in _cast) if (AUDIO.IS_ANY_SPEECH_PLAYING(ped) && _talked.Add(name)) CoopScript.Log($"conversation test: {name} talks (line {line}, {now - _stepMs} ms in)");
             if (line != _lastLine) { _lastLine = line; CoopScript.Log($"conversation test: {_root} line {line}, playing {playing}, any conversation {AUDIO._IS_ANY_CONVERSATION_PLAYING(false)}"); }
             if (!playing && now - _stepMs > 3000) { Stop($"{_root} ended after {now - _stepMs} ms; speakers heard: {(_talked.Count == 0 ? "none" : string.Join(", ", _talked))}"); return; }
