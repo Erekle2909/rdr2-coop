@@ -74,8 +74,10 @@ game runs the area around its player and shares it when players are within 150 m
 with mono's csc against the .NET 4.8 reference assemblies, the .NET 9 build
 `dist/RDR2Coop.asi` (the loader, `host/`) + `dist/RDR2Coop/` (the API port `api/`, the
 mod and the runtime), builds `build/FakePlayer.exe` and runs the tests (no game needed).
-`dist/scripts/` holds only the ini. `tools/make-release.sh` makes the downloads in `release/upload`
-(needs the private enRage build in ~/enrage-private for the patch).
+`dist/scripts/` holds only the ini. This fork's releases come from `python tools/pack-release.py`
+(Windows; `--draft` also makes the GitHub draft): the mod built here, the loader and runtime from
+an installed 0.9.0-beta.8.7, signed with the fork's key. Upstream's `tools/make-release.sh` needs
+the private enRage build.
 Solo test: start the game as host, then
 `mono build/FakePlayer.exe 127.0.0.1 27460 <password> partner walk|run|ride` (more modes at the top of
 `tools/FakePlayer.cs`). Insert reloads scripts in-game.
