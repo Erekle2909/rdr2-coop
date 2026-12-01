@@ -33,6 +33,7 @@ static class NetTests
         Run("log bundle: scrubbed logs zipped, settings never", LogBundleTests);
         Run("join address: Playit, Tailscale and IP addresses split, room names left alone", JoinAddressTests);
         Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
+        Run("mission objectives: table, picking, notice and GPS route", ObjectiveTests);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 48", WorldCapped);
@@ -3137,6 +3138,36 @@ static class NetTests
         Check(Conversations.State(true, false, 2) == (false, true), "created, not playing, has a line: paused (as PAUSE leaves it)");
         Check(Conversations.State(true, false, -1) == (true, false), "created, no line, not playing: over");
         Check(Conversations.Skip(3, 0) == 3 && Conversations.Skip(1, 2) == 0 && Conversations.Skip(4, -1) == 0, "late join skip");
+    }
+
+    static void ObjectiveTests()
+    {
+        var t = Objectives.Parse(new[] { "a|143", "b|49,194+6x3", "bad", "c|x,5+0x2,7+2x99" });
+        Check(string.Join(",", t["a"]) == "143" && string.Join(",", t["b"]) == "49,194,200,206" && t["c"].Length == 0, "table parse");
+        Check(Objectives.Slots("mudtown3").Contains(143) && Objectives.Slots("marston1").Contains(541) && Objectives.Slots("marston5_1").Contains(49), "known slots");
+        Check(Objectives.Slots("nope").Length == 0 && Objectives.Slots(null).Length == 0, "unknown mission");
+        Check(Objectives.LooksLikeMarker(139267) && !Objectives.LooksLikeMarker(0) && !Objectives.LooksLikeMarker(-5) && !Objectives.LooksLikeMarker(0x1000000L)
+              && !Objectives.LooksLikeMarker(0x7FFFFFFF00000001L), "marker handle shape");
+
+        var host = new Vec3(0, 0, 0);
+        var picked = Objectives.Pick(new[] { new Vec3(5, 0, 0), new Vec3(100, 0, 0), new Vec3(101, 0, 0), new Vec3(0, 0, 0), new Vec3(200, 50, 3),
+                                              new Vec3(float.NaN, 1, 1), new Vec3(300, 0, 0), new Vec3(400, 0, 0), new Vec3(500, 0, 0) }, host);
+        Check(picked.Count == Objectives.Max && picked[0].X == 100 && picked[1].X == 200 && picked[2].X == 300 && picked[3].X == 400,
+              "pick: near the host, repeats, the map's origin and NaN left out, at most 4: " + string.Join(";", picked.Select(p => p.X)));
+
+        var goals = new System.Collections.Generic.List<Vec3> { new Vec3(-325.2f, 802f, 118f), new Vec3(10, 20, 30) };
+        var back = Objectives.Decode(Objectives.Encode(goals));
+        Check(back != null && back.Count == 2 && Math.Abs(back[0].X + 325.2f) < 0.06f && back[1].Z == 30, "notice round trip: " + Objectives.Encode(goals));
+        Check(Objectives.Decode("")?.Count == 0 && Objectives.Decode(null)?.Count == 0, "empty: no objective now");
+        Check(Objectives.Decode("goal 1 2") == null && Objectives.Decode("goal 1 2 NaN") == null && Objectives.Decode("goal 1 2 99999") == null
+              && Objectives.Decode("walk 1 2 3") == null, "bad notices refused");
+
+        var me = new Vec3(0, 0, 0);
+        var objs = new System.Collections.Generic.List<Vec3> { new Vec3(500, 0, 0), new Vec3(50, 0, 0) };
+        Check(Objectives.Route(false, false, false, objs, me, new Vec3(9, 9, 9))?.X == 50, "route: the nearest objective before the host's waypoint");
+        Check(Objectives.Route(false, false, false, new Vec3[0], me, new Vec3(9, 9, 9))?.X == 9, "route: the host's waypoint without objectives");
+        Check(Objectives.Route(true, false, false, objs, me, null) == null && Objectives.Route(false, true, false, objs, me, null) == null
+              && Objectives.Route(false, false, true, objs, me, null) == null, "route: none for the host, over our own waypoint, or in our own mission");
     }
 
     static string[] MissionProbe_Names() => new[] { "winter1", "winter2", "mudtown1", "mudtown3", "marston1", "finale2", "beechers2_2", "sadie5" };

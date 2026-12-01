@@ -87,6 +87,10 @@
 //   <first line> (default 0; more: you come in late), a line every 2 s and paused 6-9 s in: sends the Conversation
 //   notice twice a second with itself as ARTHUR, "end" after. Its own model (your stand-in) is Charles Smith. Your game should
 //   play it with its stand-in and the NPC copies as speakers (scripts\RDR2Coop.log: "dialogue: ...").
+//   mono build/FakePlayer.exe <server> <port> <password> owner objective
+// objective (owner): invites you to a mission party, then repeats 40 s: from 10 s one mission objective 300 m north
+//   of where it first saw you, from 25 s two (400 m east and 250 m south), from 35 s none (Objective notices once a
+//   second). Your map should show "FakeOwner's objective" markers and a GPS route to the nearest ("objectives: ...").
 //   mono build/FakePlayer.exe <server> <port> <password> owner table
 // table (partner): stands 2 m from you and plays poker, blackjack, dominoes and five finger fillet in
 //   turn, 20 s at a table and 10 s up: its stand-in sits down for each (on nothing, unless you stand
@@ -208,7 +212,9 @@ static class FakePlayer
                                                : new List<(string m, string r)> { (dlgMission, dlgRoot) };
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
-        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue);   // markers: the party without the cycle
+        bool objective = owner && mode == "objective";
+        long lastObj = 0; string objSent = null; Vec3? objAt = null;
+        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective);   // markers: the party without the cycle
         List<Objective> hostMarkers = null;
         Vec3? onMarker = null; bool joinedSaid = false;
         long lastMarkers = -3000, lastAsk = -15000;
@@ -486,6 +492,23 @@ static class FakePlayer
                             cutSent = false;
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, new CutsceneMsg { Label = cutLabel, End = true }.Write());
                             Console.WriteLine($"{DateTime.Now:HH:mm:ss} cutscene over");
+                        }
+                    }
+                    else if (partyStart >= 0 && objective)
+                    {
+                        if (objAt == null && otherState != null) objAt = otherState.Value.Position;
+                        var o = objAt ?? a;
+                        long t = (now - partyStart) % 40000;
+                        var goals = new List<Vec3>();
+                        if (t >= 10000 && t < 25000) goals.Add(new Vec3(o.X, o.Y + 300, o.Z));
+                        else if (t >= 25000 && t < 35000) { goals.Add(new Vec3(o.X + 400, o.Y, o.Z)); goals.Add(new Vec3(o.X, o.Y - 250, o.Z)); }
+                        string text = Objectives.Encode(goals);
+                        if (now - lastObj >= Objectives.SendEveryMs)
+                        {
+                            lastObj = now;
+                            link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
+                            if (text != objSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} objectives: " + (text.Length == 0 ? "none" : text.Replace('\n', ';')));
+                            objSent = text;
                         }
                     }
                     else if (partyStart >= 0 && dialogue)

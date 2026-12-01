@@ -132,9 +132,11 @@ IN GAME
   on the way to a job and during it, with subtitles) in your own game too,
   spoken by the people around the host ([Gameplay] MissionDialogue=No: off).
   Guests see where the host's story missions start: yellow markers named
-  "<host>'s mission". Objective waypoints inside a running mission stay on the
-  host's map only (they live inside each mission's own script), so follow the
-  host once a mission starts. In a mission party, get to a start marker first
+  "<host>'s mission". Inside a running mission, a guest in the mission party
+  sees where the host's mission sends you as yellow "<host>'s objective"
+  markers, with a GPS route to the nearest while you have no waypoint of your
+  own (a few missions, mostly the ones where you ride with the gang, aren't
+  covered yet: follow the host there). In a mission party, get to a start marker first
   and the host can press Y to join you there.
   F10 twice opens the co-op menu: the mission party switch (host), host
   your own game again after joining someone else's, and the server browser.

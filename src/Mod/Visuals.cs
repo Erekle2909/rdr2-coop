@@ -87,6 +87,7 @@ namespace RDR2Coop.Mod
         {
             Chat = On(ini, "Chat"); Waypoint = On(ini, "Waypoint"); PartyList = On(ini, "PartyList"); RideDouble = On(ini, "RideDouble");
             Ping = On(ini, "Ping"); GiveMoney = On(ini, "GiveMoney"); Scoreboard = On(ini, "Scoreboard"); Spectate = On(ini, "Spectate"); EmoteMenu = On(ini, "EmoteMenu");
+            MissionObjectives.On = On(ini, "MissionObjectives");
         }
 
         static bool On(Ini ini, string key) => !ini.Get("Convenience", key, "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);

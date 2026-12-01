@@ -4,6 +4,15 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## Unreleased
+- Mission objectives for guests (#24): inside the host's story mission, where
+  it sends you (a place, a person, an area) shows on guests' maps as yellow
+  "<host>'s objective" markers, with a GPS route to the nearest while the
+  guest has no waypoint of their own. The host's game reads the places from
+  the mission's own markers, found from a table of where each mission keeps
+  them (taken from the decompiled story scripts, tools/make-objective-table.py;
+  71 of the 79 missions, not yet winter2, mudtown1, mudtown2, guama1, finale3,
+  laramie1, beechers2_2). [Convenience] MissionObjectives=No turns it off.
+  Tried in game with a test host; the host's side waits for a real mission.
 - Mission dialogue for guests: the talk during the host's story missions (the
   ride to a job, the banter, the orders) now plays in guests' games too, with
   voices and subtitles. Guests near the host in the mission party hear it from

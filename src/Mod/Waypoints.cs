@@ -63,8 +63,9 @@ namespace RDR2Coop.Mod
                 m.Moved = false;
             }
 
-            var want = WaypointNotice.Follow(link.IAmHost, _marks.TryGetValue(link.HostId, out var host) ? host.At : (Vec3?)null,
-                                             own, MissionProbe.StoryMission);
+            var want = Objectives.Route(link.IAmHost, own, MissionProbe.StoryMission, MissionObjectives.Goals,
+                                        CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())),
+                                        _marks.TryGetValue(link.HostId, out var host) ? host.At : (Vec3?)null);
             if (Nullable.Equals(want, _route)) return;
             ClearRoute();
             if (want == null) return;
@@ -73,7 +74,7 @@ namespace RDR2Coop.Mod
             MAP.ADD_POINT_TO_GPS_MULTI_ROUTE(to.X, to.Y, to.Z, false);
             MAP.SET_GPS_MULTI_ROUTE_RENDER(true);
             _route = want;
-            CoopScript.Log($"GPS route to {link.NameOf(link.HostId)}'s waypoint at {to}");
+            CoopScript.Log($"GPS route to {link.NameOf(link.HostId)}'s {(MissionObjectives.Goals.Count > 0 ? "objective" : "waypoint")} at {to}");
         }
 
         // A partner's waypoint, or (empty text) they cleared it. The markers are made in Tick,
@@ -112,7 +113,7 @@ namespace RDR2Coop.Mod
             if (_route == null) return;
             MAP.CLEAR_GPS_MULTI_ROUTE();
             _route = null;
-            CoopScript.Log("GPS route to the host's waypoint removed");
+            CoopScript.Log("GPS route to the host's waypoint or objective removed");
         }
     }
 }

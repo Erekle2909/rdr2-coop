@@ -137,7 +137,9 @@ namespace RDR2Coop.Net
         // A player put a pelt, carcass, or NPC onto a partner's stand-in horse (#15, src/Mod/HorseStow.cs).
         HorseStow = 28,
         // Story mission dialogue in guests' games (src/Net/Conversation.cs, src/Mod/MissionDialogue.cs).
-        Conversation = 29 }
+        Conversation = 29,
+        // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
+        Objective = 30 }
 
     public struct NoticeMsg
     {

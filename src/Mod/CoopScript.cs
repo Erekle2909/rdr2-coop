@@ -92,6 +92,7 @@ namespace RDR2Coop.Mod
         readonly SoftsaveProbe _softsave = new SoftsaveProbe();
         readonly Cutscenes _cutscenes = new Cutscenes();
         readonly MissionDialogue _dialogue = new MissionDialogue();
+        readonly MissionObjectives _objectives = new MissionObjectives();
         readonly MissionRoles _missionRoles = new MissionRoles();
         HostWorld _hostWorld;
         bool _travelPending;
@@ -425,6 +426,7 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.EntityKeys) { _doubles.OnNotice(from, n.Text); return; }
                 if (n.Kind == NoticeKind.WorldShare) { _hostWorld.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Objective) { _objectives.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Conversation) { _dialogue.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Ping) { _pings.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Money) { _gifts.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -521,6 +523,7 @@ namespace RDR2Coop.Mod
             _ride.Clear();
             _enrage.Clear();
             _waypoints.Clear();
+            _objectives.Clear();
             _explosions.Clear();
             _campfires.Clear();
             _horseStow.Clear();
@@ -1058,6 +1061,9 @@ namespace RDR2Coop.Mod
             Trace("tick: mission dialogue");
             if (_link.IAmHost) _dialogue.HostTick(_link, _missionProbe.Running, _party.IsHosting, now);
             else _dialogue.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var dr) && dr.Puppet != null && dr.Puppet.Exists ? dr.Puppet.Handle : 0, _link.HostId, now);
+            Trace("tick: mission objectives");
+            if (_link.IAmHost) _objectives.HostTick(_link, _missionProbe.Running ?? MissionDialogue.TestMission, _party.IsHosting, now);
+            else _objectives.GuestTick(_party.IsMember, _link.NameOf(_link.HostId), now);
             Trace("tick: enRage link");
             _enrage.Tick(_link, _down.IsDown, now);
             if (bubble) { if (_linked.Contains(_link.HostId) && !TableGames.Busy) _enrage.DrawNames(_link.HostId, BubbleMirror(_link.HostId).HandleOf); }
@@ -1494,6 +1500,7 @@ namespace RDR2Coop.Mod
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _cutscenes?.Stop("script aborted");
             _dialogue?.Stop("script aborted");
+            _objectives?.Clear();
             _mirror?.Clear();
             ClearBubbleMirrors();
             _waypoints.Clear();
