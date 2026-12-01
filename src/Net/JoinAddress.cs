@@ -67,6 +67,32 @@ namespace RDR2Coop.Net
             return b[0] == 100 && b[1] >= 64 && b[1] < 128;
         }
 
+        /// <summary>What the router's own internet address (UPnP) says about reaching it from outside:
+        /// Shared = the provider's shared range (CGNAT, 100.64.0.0/10); Inner = a home-network range,
+        /// so the router sits behind another router (the provider's modem, often itself shared);
+        /// Public = friends can reach it. Not an IPv4 address: Public (nothing to warn about).</summary>
+        public enum Reach { Public, Inner, Shared }
+
+        public static Reach RouterReach(string ip)
+        {
+            if (!IPAddress.TryParse(ip ?? "", out var a) || a.AddressFamily != AddressFamily.InterNetwork) return Reach.Public;
+            if (IsTailscale(a)) return Reach.Shared;   // the same 100.64.0.0/10 range
+            var b = a.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) ? Reach.Inner : Reach.Public;
+        }
+
+        /// <summary>The note for a router friends can't reach from outside, or null when they can.</summary>
+        public static string UnreachableNote(string ip)
+        {
+            const string fix = "so friends can't join it directly. Use Playit (only you install it) or Tailscale (everyone does): README-PLAYERS, PLAYING OVER THE INTERNET.";
+            switch (RouterReach(ip))
+            {
+                case Reach.Shared: return $"Co-op server running, but your provider shares your internet address ({ip}, CGNAT), " + fix;
+                case Reach.Inner: return $"Co-op server running, but your router is behind another one (its internet side is {ip}, a home-network address: usually the provider's modem), " + fix;
+                default: return null;
+            }
+        }
+
         /// <summary>This PC's Tailscale address, or null when Tailscale isn't up.</summary>
         public static string LocalTailscale()
         {

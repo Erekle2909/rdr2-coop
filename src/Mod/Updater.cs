@@ -34,6 +34,17 @@ namespace RDR2Coop.Mod
         const int MaxZipBytes = 120 << 20;   // the loader zip with its .NET runtime is about 40 MB
         public const int CheckEveryMs = 30 * 60_000;
         bool _quiet;   // "x is the newest" is logged on the first check only
+        readonly System.Collections.Generic.HashSet<string> _missing = new System.Collections.Generic.HashSet<string>();   // channels with no release (404): said once
+
+        // A failed check, logged; a channel that has no release at all (this fork publishes every beta as
+        // "latest", so it has no beta-channel release) is said once, not at every check.
+        void Failed(string what, string path, Exception e)
+        {
+            bool missing = (e as WebException)?.Response is HttpWebResponse r && r.StatusCode == HttpStatusCode.NotFound;
+            if (!missing) { CoopScript.Log($"{what} ({path}): " + e.Message); return; }
+            lock (_missing) if (!_missing.Add(path)) return;
+            CoopScript.Log($"{what}: no release at {path} (fine: not every channel has one); not checked again this session");
+        }
         readonly ManualResetEvent _stop = new ManualResetEvent(false);   // the mod stops: the check loop ends (a sleeping thread kept the old copy in memory after Insert)
         string _zipSaid;   // a zip-only release: said once
         readonly string _dll;
@@ -114,6 +125,7 @@ namespace RDR2Coop.Mod
         // The version that latest.txt names when it's newer than this one, else null.
         string Offered(string path)
         {
+            lock (_missing) if (_missing.Contains(path)) return null;   // no release there (Failed)
             try
             {
                 string text = Encoding.UTF8.GetString(Get(Releases + path));
@@ -125,13 +137,14 @@ namespace RDR2Coop.Mod
                 _note = $"Co-op {v} is out: it needs the new download (zip) from {Releases}";
                 CoopScript.Log($"update check: {v} needs a newer RDR2Coop.Api than the installed one: download the zip");
             }
-            catch (Exception e) { CoopScript.Log($"update check ({path}): " + e.Message); }
+            catch (Exception e) { Failed("update check", path, e); }
             return null;
         }
 
         // The other channel's version when it can be switched to with the mod file alone, else null.
         string Other(string path)
         {
+            lock (_missing) if (_missing.Contains(path)) return null;   // no release there (Failed)
             try
             {
                 string text = Encoding.UTF8.GetString(Get(Releases + path));
@@ -139,7 +152,7 @@ namespace RDR2Coop.Mod
                 if (IsBeta == v.Contains("-")) return null;   // the same channel: that's an update, not a switch
                 return v;
             }
-            catch (Exception e) { CoopScript.Log($"switch check ({path}): " + e.Message); return null; }
+            catch (Exception e) { Failed("switch check", path, e); return null; }
         }
 
         // On stable: the fixes beta when it leads to a newer stable than this one (an rc of a released stable isn't offered).

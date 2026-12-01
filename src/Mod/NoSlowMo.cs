@@ -3,6 +3,7 @@
 // time scale is held at 1 every frame, so no game script can slow our game down. Not in story cutscenes (they keep
 // their own timing), under the pause menu or on a loading screen (a time scale of 1 there would run the game under it).
 // The game's own frame time is watched against the real one: when it still runs slow, the log says so (a few times).
+// Frames longer than the game's own cap (a stutter: loading, a partner's model arriving) don't count.
 using RDR2;
 using RDR2.Native;
 
@@ -12,6 +13,7 @@ namespace RDR2Coop.Mod
     {
         public static bool On = true;
         const float SlowBelow = 0.9f;   // game time / real time under this: slow motion
+        const float CappedAbove = 0.06f;   // the game caps its frame time at 1/15 s (seen: 67 ms of 662 ms on a stutter): a longer frame isn't slow motion
         const int MaxLogged = 6;
         static int _logged;
         static bool _slow, _said;
@@ -24,8 +26,8 @@ namespace RDR2Coop.Mod
             HUD._DISABLE_REDUCED_MENU_TIME_SCALE();
             MISC.SET_TIME_SCALE(1f);
             float real = MISC.GET_SYSTEM_TIME_STEP(), game = MISC.GET_FRAME_TIME();
-            bool slow = real > 0.0005f && game / real < SlowBelow;
-            if (slow && !_slow && _logged < MaxLogged) { _logged++; CoopScript.Log($"slow motion still seen: the game's frame time is x{game / real:0.00} of the real one (something sets the time scale after us)"); }
+            bool slow = real > 0.0005f && real < CappedAbove && game / real < SlowBelow;
+            if (slow && !_slow && _logged < MaxLogged) { _logged++; CoopScript.Log($"slow motion still seen: the game's frame time is x{game / real:0.00} of the real one ({game * 1000:0} ms of {real * 1000:0} ms; something sets the time scale after us)"); }
             _slow = slow;
         }
     }

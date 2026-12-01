@@ -3,6 +3,19 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- The note when friends can't reach your server from outside now names the
+  right case: your provider's shared address (CGNAT), or your router sitting
+  behind another one (the provider's modem; its internet side is a 192.168,
+  10. or 172.16-31 address). The notes for no UPnP router and a router that
+  refused the port also point to Playit and Tailscale.
+- The update check no longer logs a "404 Not Found" every 30 minutes for the
+  beta channel, which this fork doesn't have (every release is "latest"): it
+  says so once and stops asking.
+- "Slow motion still seen" is no longer logged for a stutter (loading, a
+  partner's model arriving): the game caps its own frame time at 1/15 s, so a
+  longer frame looked slow. The line now gives both frame times.
+
 ## 0.9.0-beta.12 (beta, 1 Dec 2026) - protocol 14
 - Playing over the internet without opening a port: Playit (only the host
   installs it) and Tailscale (everyone does). F10 shows the addresses to give

@@ -102,21 +102,22 @@ namespace RDR2Coop.Mod
             if (u == null)
             {
                 Status += ", no UPnP router";
-                Note($"Co-op server running. No UPnP router answered: forward UDP {_port} to this PC for friends over the internet (same network: they use this PC's address).");
+                Note($"Co-op server running. No UPnP router answered: forward UDP {_port} to this PC, or use Playit or Tailscale, for friends over the internet (same network: they use this PC's address).");
                 return;
             }
             string err = u.Open(_port);
             if (err != null)
             {
                 Status += ", UPnP refused";
-                Note($"Co-op server running. The router refused to open UDP {_port} ({err}): forward it to {u.LocalIp} by hand.");
+                Note($"Co-op server running. The router refused to open UDP {_port} ({err}): forward it to {u.LocalIp} by hand, or use Playit or Tailscale.");
                 return;
             }
             _upnp = u;
-            if (Shared(u.PublicIp))
+            string unreachable = JoinAddress.UnreachableNote(u.PublicIp);
+            if (unreachable != null)
             {
-                Status += $", port open but {u.PublicIp} is shared";
-                Note($"Co-op server running, but your provider shares your internet address ({u.PublicIp}, CGNAT), so friends can't join it directly. Use Playit (only you install it) or Tailscale (everyone does): README-PLAYERS, PLAYING OVER THE INTERNET.");
+                Status += $", port open but {u.PublicIp} can't be reached from outside";
+                Note(unreachable);
             }
             else
             {
@@ -125,12 +126,7 @@ namespace RDR2Coop.Mod
             }
         }
 
-        static bool Shared(string ip)
-        {
-            if (!IPAddress.TryParse(ip ?? "", out var a) || a.AddressFamily != AddressFamily.InterNetwork) return false;
-            var b = a.GetAddressBytes();
-            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128);
-        }
+        static bool Shared(string ip) => JoinAddress.RouterReach(ip) != JoinAddress.Reach.Public;   // friends can't reach it from outside
 
         public void Dispose()
         {

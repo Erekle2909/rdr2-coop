@@ -2266,6 +2266,13 @@ static class NetTests
         Check(f.Count == 2 && f[0] == "Playit/tunnel: woody-sensing.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
         Check(JoinAddress.ForFriends("", null, "86.1.2.3", 27460).Single() == "internet: 86.1.2.3:27460", "only the opened port");
         Check(JoinAddress.ForFriends("not an address!", null, null, 27460).Count == 0, "a junk ShareAddress is left out");
+        Check(JoinAddress.RouterReach("100.72.1.9") == JoinAddress.Reach.Shared && JoinAddress.RouterReach("192.168.1.22") == JoinAddress.Reach.Inner
+              && JoinAddress.RouterReach("10.0.0.5") == JoinAddress.Reach.Inner && JoinAddress.RouterReach("172.20.1.1") == JoinAddress.Reach.Inner
+              && JoinAddress.RouterReach("172.32.1.1") == JoinAddress.Reach.Public && JoinAddress.RouterReach("86.12.34.56") == JoinAddress.Reach.Public
+              && JoinAddress.RouterReach(null) == JoinAddress.Reach.Public && JoinAddress.RouterReach("2001:db8::1") == JoinAddress.Reach.Public, "router's internet side: shared, behind another router, or reachable");
+        Check(JoinAddress.UnreachableNote("86.12.34.56") == null && JoinAddress.UnreachableNote("100.72.1.9").Contains("CGNAT")
+              && JoinAddress.UnreachableNote("192.168.1.22").Contains("behind another") && !JoinAddress.UnreachableNote("192.168.1.22").Contains("CGNAT")
+              && JoinAddress.UnreachableNote("192.168.1.22").Contains("Playit"), "the note names the right case and the fix");
     }
 
     static void InstallCheckTests()
