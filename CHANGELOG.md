@@ -25,6 +25,10 @@ the server's relay.py together with the mod.
 - Heavy NPC hits in a partner's world now stagger or ragdoll your character on
   your own screen (with a short cooldown to prevent stun-lock), and stand-in
   ragdolls from NPC hits are relayed as well.
+- Carrying a corpse on a partner's shoulder: pause steering briefly while
+  TASK_CARRIABLE attaches so the game's own carrying animation isn't
+  interrupted, and attach pinned fallback bodies to the upper spine bone
+  instead of root bone 0.
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC
