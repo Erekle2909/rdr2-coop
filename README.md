@@ -13,11 +13,11 @@ report its problems here, not upstream. What differs from upstream and why: FORK
 
 ## Download
 From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):
-- `RDR2-Coop-<version>.zip`: the mod (install it by hand, see below).
+- `RDR2-Coop-<version>.zip`: the mod, with the Windows installer (`RDR2CoopSetup.exe`) inside.
 - `RDR2-Coop-Server-<version>.zip`: the standalone server.
 - `RDR2-Coop-Linux-Installer-<version>.zip`: the Linux installer (`python3 setup.py`).
 
-This fork doesn't ship the unofficial enRage co-op patch or a Windows installer.
+This fork doesn't ship the unofficial enRage co-op patch.
 
 You also need ScriptHookRDR2 (https://www.dev-c.com/rdr2/scripthookrdr2/) —
 nothing else: the mod brings its own .NET and script host. The installers set
@@ -26,6 +26,10 @@ ScriptHookRDR2 up if it's missing. Don't install ScriptHookRDR2DotNet
 co-op link is off.
 
 ## Install
+- **Windows:** unpack the mod zip anywhere (not in the game folder) and double-click
+  `RDR2CoopSetup.exe` in it. It finds the game (Steam, Rockstar or Epic), installs or updates
+  ScriptHookRDR2, installs the mod and asks your name, the server, the room password and
+  whether you host. Run it again to change settings or uninstall. Details: README-WINDOWS.txt.
 - **Linux (Steam + Proton):** unpack the mod zip and the Linux installer zip in the same place and run `python3 setup.py` in
   it. It finds the game, sets up the script hooks, asks your name, the server,
   the room password and whether you usually host. Nothing to install in the Proton

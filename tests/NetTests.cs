@@ -29,6 +29,8 @@ static class NetTests
         Run("horse stow notices: round trip, range, bad input refused", HorseStowNotices);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);
+        Run("install check: missing or misplaced settings, empty password", InstallCheckTests);
+        Run("log bundle: scrubbed logs zipped, settings never", LogBundleTests);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 48", WorldCapped);
@@ -2238,6 +2240,58 @@ static class NetTests
         var npcBack = Protocol.Read(npcPkt, npcPkt.Length);
         Check(npcBack != null && npcBack.Action.Kind == ActionKind.Tackle && npcBack.Action.EntityId == 19,
               "NPC tackle wire round trip");
+    }
+
+    static void InstallCheckTests()
+    {
+        string game = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-ic-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(game);
+        try
+        {
+            Check(InstallCheck.Problem(game, true, "pw", false) == null, "a found ini with a password is fine");
+            Check(InstallCheck.Problem(game, true, "pw", true) == null, "host with a password is fine");
+            Check(InstallCheck.Problem(game, false, "", false).Contains("no settings file"), "no ini anywhere");
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(game, "RDR2-Coop", "scripts"));
+            System.IO.File.WriteAllText(System.IO.Path.Combine(game, "RDR2-Coop", "scripts", "RDR2Coop.ini"), "[Coop]");
+            Check(InstallCheck.Problem(game, false, "", false).Contains("RDR2-Coop"), "ini left in the unpacked download's folder");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(game, "RDR2Coop.ini"), "[Coop]");
+            Check(InstallCheck.Problem(game, false, "", false).Contains("are in RDR2Coop.ini"), "ini in the game folder itself (checked first)");
+            Check(InstallCheck.Problem(game, true, "", true).Contains("nobody can join"), "host without a password");
+            Check(InstallCheck.Problem(game, true, "", false).Contains("Ask the host"), "guest without a password");
+            Check(InstallCheck.Problem(null, false, "", false) != null, "no game folder known: still says it");
+        }
+        finally { System.IO.Directory.Delete(game, true); }
+    }
+
+    static void LogBundleTests()
+    {
+        string game = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-lb-" + Guid.NewGuid().ToString("N"));
+        string scripts = System.IO.Path.Combine(game, "scripts");
+        System.IO.Directory.CreateDirectory(scripts);
+        try
+        {
+            string zip = System.IO.Path.Combine(game, LogBundle.FileName(new DateTime(2026, 12, 1, 18, 5, 9)));
+            Check(System.IO.Path.GetFileName(zip) == "RDR2Coop-logs-2026-12-01-180509.zip", "file name: " + System.IO.Path.GetFileName(zip));
+            Check(LogBundle.Write(game, zip, "hdr") == 0 && !System.IO.File.Exists(zip), "no logs: no zip");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(scripts, "RDR2Coop.log"), "joined 203.0.113.7:27460\r\nsettings C:\\Users\\Someone\\x.ini\r\n");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(scripts, "RDR2Coop.ini"), "Password=secret");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(game, "ScriptHookRDR2.log"), "started");
+            using (var open = new System.IO.FileStream(System.IO.Path.Combine(scripts, "RDR2Coop.Host.log"), System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read))
+            {
+                var b = System.Text.Encoding.UTF8.GetBytes("host line");
+                open.Write(b, 0, b.Length); open.Flush();   // still open for writing, as the loader keeps it
+                Check(LogBundle.Write(game, zip, "hdr") == 3, "three logs found");
+            }
+            using (var z = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                var names = z.Entries.Select(e => e.FullName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                Check(string.Join(",", names) == "RDR2Coop.Host.log,RDR2Coop.log,README.txt,ScriptHookRDR2.log", "entries: " + string.Join(",", names));
+                string mod = new System.IO.StreamReader(z.GetEntry("RDR2Coop.log").Open()).ReadToEnd();
+                Check(!mod.Contains("203.0.113.7") && !mod.Contains("Someone"), "scrubbed: " + mod);
+                Check(new System.IO.StreamReader(z.GetEntry("RDR2Coop.Host.log").Open()).ReadToEnd() == "host line", "an open log is read");
+            }
+        }
+        finally { System.IO.Directory.Delete(game, true); }
     }
 
     static void FriendlyFireTests()

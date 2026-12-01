@@ -1,21 +1,28 @@
-RDR2 Co-op - Windows version (with the installer)
-=================================================
-1. Unpack this zip anywhere (not inside the game folder).
-2. Double-click RDR2CoopSetup.exe. It finds the game (Steam, Rockstar or Epic),
-   installs ScriptHookRDR2 (downloaded from dev-c.com, checksum-checked) if
-   it's missing, then the co-op mod with its own .NET (nothing else to
-   install), and asks your name, the server, its port, the room password and
-   whether you usually host. An older copy of the mod (scripts\RDR2Coop.dll)
-   is removed; your settings are kept.
-   Windows may warn that the app is from an unknown publisher (it isn't
-   signed): click "More info" then "Run anyway". The source is on GitHub.
-   If you usually host and have enRage 0.9.6 (Nexus mod 10967), put its
-   official zip in this folder first (or have it installed in the game): the
-   installer offers the unofficial enRage co-op patch (enrage-coop-patch
-   folder; see README-ENRAGE-PATCH.txt). The mod's own loader runs enRage, so
-   the installer switches ScriptHookRDR2DotNet off (ScriptHookRDRDotNet.asi.off).
-3. Load a story save; a subtitle says when you've joined.
+RDR2 Co-op (Erekle fork) - installing on Windows
+================================================
+1. Unpack this zip anywhere, for example your Downloads folder (not inside
+   the game folder).
+2. Open the RDR2-Coop folder and double-click RDR2CoopSetup.exe.
+   Windows may say "Windows protected your PC", because the installer isn't
+   signed: click "More info", then "Run anyway". Its source is on GitHub
+   (tools/WinSetup in https://github.com/Erekle2909/rdr2-coop).
+   Windows then asks to let it make changes: say Yes (the game folder needs it).
+3. The installer:
+   - finds the game (Steam, Rockstar Games Launcher or Epic). It asks if it
+     can't, or if there are several;
+   - installs ScriptHookRDR2 1.0.1491.17 when it's missing or older
+     (downloaded from dev-c.com and checksum-checked). If the download fails,
+     it says what to do by hand and installs the mod anyway;
+   - installs the co-op mod with its own .NET (nothing else to install);
+   - asks your name, whether your game runs the server (the host says yes),
+     the server's address (everyone else), the port and the room password;
+   - removes an older copy of the mod (scripts\RDR2Coop.dll) and switches
+     ScriptHookRDR2DotNet off (ScriptHookRDRDotNet.asi.off), so the two
+     don't fight. Your settings are kept.
+4. Start the game and load a story save. A subtitle says when you've joined.
+   F10 shows the co-op status and menu.
 
-Run RDR2CoopSetup.exe again to change settings or to uninstall.
-Server for your group: see "RUNNING THE SERVER" in README-PLAYERS.txt (the
-server folder is included). Install by hand instead: README-PLAYERS.txt.
+Run RDR2CoopSetup.exe again to change your settings, update, or uninstall
+(type U). Something wrong? F10 > "Save logs to the Desktop" and attach that
+zip to an issue: https://github.com/Erekle2909/rdr2-coop/issues
+Installing by hand, and playing over the internet: README-PLAYERS.txt.

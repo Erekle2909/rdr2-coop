@@ -4,6 +4,13 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## Unreleased
+- The Windows installer is back: RDR2CoopSetup.exe is in the mod zip. It finds
+  the game, installs or updates ScriptHookRDR2, installs the mod and asks for
+  your settings; a failed ScriptHookRDR2 download no longer stops the install.
+- F10 > More > "Save logs to the Desktop": the co-op logs in one zip to attach
+  to an issue, with addresses and folders removed and no settings or password.
+- Missing settings (or settings left in the wrong folder) and an empty room
+  password are now said on screen, not only in the log.
 - The standalone server (relay.py) has no default online room list either:
   `--public` needs `--list-server URL`.
 - FORK.md: how this fork differs from upstream, the decisions to keep, taking

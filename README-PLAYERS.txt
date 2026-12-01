@@ -11,7 +11,14 @@ You need:
   - Nothing else: the host's game runs the co-op server (see PLAYING
     TOGETHER below). A separate server is optional.
 
-INSTALL (Windows and Linux, 5 minutes)
+INSTALL ON WINDOWS (2 minutes)
+  Double-click RDR2CoopSetup.exe in this download (unpacked anywhere, not in
+  the game folder) and answer its questions: it finds the game, installs
+  ScriptHookRDR2 and the mod, and writes your settings. Windows may warn
+  that it's from an unknown publisher: "More info", then "Run anyway".
+  Details: README-WINDOWS.txt. Or install by hand, as below.
+
+INSTALL BY HAND (Windows and Linux, 5 minutes)
   1. ScriptHookRDR2 (https://www.dev-c.com/rdr2/scripthookrdr2/): put
      dinput8.dll and ScriptHookRDR2.dll from its bin folder in the game folder
      (the one with RDR2.exe).
@@ -203,7 +210,7 @@ IF F10 DOES NOTHING
 
 HELP
   Questions, ideas and bugs: https://github.com/Erekle2909/rdr2-coop/issues
-       (attach scripts/RDR2Coop.log)
+       (F10 > More > "Save logs to the Desktop" and attach that zip)
 
 Credits: ScriptHookRDR2 by Alexander Blade (not included; link above). The
 mod's script API is a port of ScriptHookRDR2DotNet V2 by crosire and Halen84

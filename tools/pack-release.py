@@ -8,7 +8,8 @@ The loader (RDR2Coop.asi), script host, API port, compat DLLs and .NET runtime a
 game folder's install, which has to be the same as the release this fork is based on (api/ and host/
 unchanged); the script refuses when those folders changed since then. The mod is built here; the ini
 and docs come from the repository, never from the game folder (that ini holds your own settings).
-Not packed: the Windows installer, the ScriptHookRDR2DotNet build and the enRage co-op patch.
+The Windows installer (RDR2CoopSetup.exe, tools/WinSetup) goes into the mod zip beside the files it installs.
+Not packed: the ScriptHookRDR2DotNet build and the enRage co-op patch.
 
 Uploads: RDR2-Coop-<v>.zip + .sig, RDR2-Coop-Server-<v>.zip, RDR2-Coop-Linux-Installer-<v>.zip,
 RDR2Coop.net9.dll + .sig and latest.txt (the in-game update reads these; src/Mod/Updater.cs).
@@ -32,6 +33,7 @@ N = "RDR2-Coop"                 # top folder in every zip
 STAGE = os.path.join(REPO, "release", ".stage")
 UP = os.path.join(REPO, "release", "upload")
 BUILT = os.path.join(REPO, "src", "bin", "Release", "net9.0", "RDR2Coop.dll")
+SETUP = os.path.join(REPO, "tools", "WinSetup", "bin", "Release", "net48")
 SKIP = {"RDR2Coop.dll.orig", "RDR2Coop.dll.prev", "enrage-coop-patch"}
 
 
@@ -107,7 +109,9 @@ def main():
     check_base()
     if not a.no_build:
         run("dotnet", "build", os.path.join("src", "RDR2Coop.csproj"), "-c", "Release", "-f", "net9.0", "-nologo", "-v", "q")
+        run("dotnet", "build", os.path.join("tools", "WinSetup", "RDR2CoopSetup.csproj"), "-c", "Release", "-nologo", "-v", "q")
     check_private(BUILT)
+    check_private(os.path.join(SETUP, "RDR2CoopSetup.exe"))
 
     shutil.rmtree(STAGE, ignore_errors=True)
     shutil.rmtree(UP, ignore_errors=True)
@@ -127,6 +131,9 @@ def main():
     shutil.copy2(os.path.join(REPO, "LICENSE"), os.path.join(main_dir, "LICENSE.txt"))
     shutil.copy2(os.path.join(REPO, "NOTICE"), os.path.join(main_dir, "NOTICE.txt"))
     open(os.path.join(main_dir, "VERSION.txt"), "w").write(version + "\n")
+    for f in ("RDR2CoopSetup.exe", "RDR2CoopSetup.exe.config"):   # it installs the files above from its own folder
+        shutil.copy2(os.path.join(SETUP, f), main_dir)
+    shutil.copy2(os.path.join(REPO, "tools", "WinSetup", "README-WINDOWS.txt"), main_dir)
 
     server_dir = os.path.join(STAGE, "server", N, "server")
     os.makedirs(server_dir)
@@ -176,8 +183,10 @@ def main():
             f"or supported by its author, so please report problems "
             f"[here](https://github.com/Erekle2909/rdr2-coop/issues).\n\n"
             f"### Downloads\n"
-            f"- `RDR2-Coop-{version}.zip`: the mod. Put `RDR2Coop.asi` and the `RDR2Coop` folder in the game folder, "
-            f"and `scripts/RDR2Coop.ini` in the game's `scripts` folder (keep your own ini if you have one). Needs ScriptHookRDR2.\n"
+            f"- `RDR2-Coop-{version}.zip`: the mod. On Windows, unpack it anywhere and double-click `RDR2CoopSetup.exe` "
+            f"(see README-WINDOWS.txt): it finds the game, installs ScriptHookRDR2 and asks for your settings. By hand: "
+            f"`RDR2Coop.asi` and the `RDR2Coop` folder go in the game folder and `scripts/RDR2Coop.ini` in the game's "
+            f"`scripts` folder (keep your own ini if you have one), with ScriptHookRDR2 installed.\n"
             f"- `RDR2-Coop-Server-{version}.zip`: the standalone server (optional).\n"
             f"- `RDR2-Coop-Linux-Installer-{version}.zip`: `python3 setup.py` for Steam + Proton (unpack beside the mod zip).\n"
             f"- `RDR2Coop.net9.dll`, `latest.txt` and the `.sig` files are for the in-game update.\n\n"

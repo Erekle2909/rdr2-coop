@@ -6,6 +6,7 @@
 // loader runs enRage too, so a host who says yes to enRage gets the unofficial co-op
 // patch applied to their own enRage, and ScriptHookRDR2DotNet is switched off (.off).
 //   RDR2CoopSetup.exe --uninstall   takes it out again
+//   RDR2CoopSetup.exe --game <dir>  uses that game folder instead of looking for it
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -32,8 +33,8 @@ static class Setup
         try
         {
             string v = Path.Combine(Here, "VERSION.txt");
-            Console.WriteLine("RDR2 Co-op " + (File.Exists(v) ? File.ReadAllText(v).Trim() : "?") + " setup\n");
-            string game = PickGame();
+            Console.WriteLine("RDR2 Co-op (Erekle fork) " + (File.Exists(v) ? File.ReadAllText(v).Trim() : "?") + " setup\n");
+            string game = PickGame(args);
             Console.WriteLine("Game: " + game + "\n");
             if (args.Contains("--uninstall") || (!args.Contains("--install")
                                                  && (File.Exists(Path.Combine(game, "RDR2Coop.asi")) || File.Exists(Path.Combine(game, "scripts", "RDR2Coop.dll")))
@@ -75,7 +76,6 @@ static class Setup
             Console.WriteLine("  The two didn't match (or were empty); try again.");
         }
         bool host = Yes("Do you usually host (your story, missions and enRage world are the shared ones)?", runServer);
-        bool listed = runServer && Yes("List your game in the online server browser (anyone can find it; they still need the password)?", false);
 
         string scripts = Path.Combine(game, "scripts");
         string nem = Path.Combine(scripts, "NemesisMod.dll");
@@ -112,7 +112,7 @@ static class Setup
             File.Copy(Path.Combine(Here, "scripts", "RDR2Coop.ini"), ini, true);
         SetIni(ini, new Dictionary<string, string> { { "Name", name }, { "Server", server }, { "Port", port },
                                                      { "Password", password }, { "PreferHost", host ? "Yes" : "No" },
-                                                     { "RunServer", runServer ? "Yes" : "No" }, { "Public", listed ? "Yes" : "No" } });
+                                                     { "RunServer", runServer ? "Yes" : "No" } });
         Console.WriteLine("  co-op mod installed; settings in " + ini);
         if (runServer)
         {
@@ -125,7 +125,7 @@ static class Setup
         if (useEnrage)
             InstallEnragePatch(scripts);
         else if (host && File.Exists(nem) && !Directory.Exists(PatchDir))
-            Console.WriteLine("\nYou have enRage: the optional enRage co-op patch (a separate download) shares its world with your guests.");
+            Console.WriteLine("\nYou have enRage: it runs in your game as the host; your guests don't share its world.");
         else if (File.Exists(nem))
         {
             Console.WriteLine("\nenRage runs on the host only for now (a second copy would grow its own separate world).");
@@ -139,9 +139,29 @@ static class Setup
         Console.WriteLine("In game: Insert reloads the mod, F10 shows co-op status.");
     }
 
+    static readonly Version ShrVersion = new Version(1, 0, 1491, 17);
+
+    // Missing or older than the tested one: (re)installed. A failed download only prints the manual step,
+    // so the mod itself still gets installed.
     static void InstallScriptHook(string game)
     {
-        if (!File.Exists(Path.Combine(game, "ScriptHookRDR2.dll")) || !File.Exists(Path.Combine(game, "dinput8.dll")))
+        string shr = Path.Combine(game, "ScriptHookRDR2.dll");
+        Version have = null;
+        if (File.Exists(shr)) Version.TryParse((System.Diagnostics.FileVersionInfo.GetVersionInfo(shr).FileVersion ?? "").Replace(',', '.').Replace(" ", ""), out have);
+        bool missing = !File.Exists(shr) || !File.Exists(Path.Combine(game, "dinput8.dll"));
+        if (!missing && have != null && have >= ShrVersion) return;
+        if (!missing) Console.WriteLine("  ScriptHookRDR2 " + (have == null ? "of an unknown version" : have.ToString()) + " is older than " + ShrVersion + ": updating it");
+        try { DownloadScriptHook(game); }
+        catch (Exception e)
+        {
+            Console.WriteLine("  ScriptHookRDR2 wasn't installed: " + e.Message);
+            Console.WriteLine("  Get it from " + ShrPage + " and put dinput8.dll and ScriptHookRDR2.dll from its bin folder");
+            Console.WriteLine("  in the game folder (" + game + "). The co-op mod is installed below anyway.");
+        }
+    }
+
+    static void DownloadScriptHook(string game)
+    {
         {
             string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rdr2-coop");
             Directory.CreateDirectory(cache);
@@ -159,8 +179,7 @@ static class Setup
                 if (Sha256(zip) != ShrSha256)
                 {
                     File.Delete(zip);
-                    throw new Exception("the ScriptHookRDR2 download isn't the file this installer was tested with, so it wasn't installed. " +
-                                        "Get it from " + ShrPage + " or ask whoever gave you the co-op mod.");
+                    throw new Exception("the download isn't the file this installer was tested with");
                 }
             }
             using (var z = ZipFile.OpenRead(zip))
@@ -334,8 +353,14 @@ static class Setup
     }
 
     // ------------------------------------------------------------ finding the game
-    static string PickGame()
+    static string PickGame(string[] args)
     {
+        int at = Array.IndexOf(args, "--game");
+        if (at >= 0 && at + 1 < args.Length)
+        {
+            if (!File.Exists(Path.Combine(args[at + 1], "RDR2.exe"))) throw new Exception("RDR2.exe isn't in " + args[at + 1]);
+            return args[at + 1];
+        }
         var games = FindGames().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (games.Count == 1) return games[0];
         if (games.Count > 1)

@@ -210,6 +210,7 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.SwitchLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.Switch(); }, MenuExtra.More, () => _updater?.SwitchHelp));
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.RcLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.SwitchRc(); }, MenuExtra.More, () => _updater?.RcHelp));
             ServerBrowser.Extras.Add(new MenuExtra(() => _logs?.MenuLabel, () => _logs?.Toggle(), MenuExtra.More, () => "Sends your co-op logs to the developer so bugs get found and fixed sooner. Addresses and folders are removed first. Enter switches it on or off."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => "Save logs to the Desktop", SaveLogs, MenuExtra.More, () => "Puts the co-op logs in a zip on your Desktop, to attach when you report a problem (github.com/Erekle2909/rdr2-coop/issues). Addresses and folders are removed first; your settings and password aren't included."));
             Contests.Register("race", () => new Race(), Races.Setup, Races.View);
             Contests.Register("hunting", () => new Hunting(), Hunts.Setup, Hunts.View);
             Contests.Register("shooting", () => new Shooting(), Shootings.Setup, Shootings.View);
@@ -257,6 +258,8 @@ namespace RDR2Coop.Mod
             Log($"settings {iniPath} (exists {File.Exists(iniPath)}): name {name}, server {server}:{port}, " +
                 $"prefer host {preferHost}, send {sendHz} Hz, world {worldHz} Hz, smoothing {_smoothingMs} ms, retask {Peds.RetaskEveryMs} ms");
             if (password.Length == 0) Log("no Password set in RDR2Coop.ini; the server will refuse us");
+            _installNote = InstallCheck.Problem(ScriptMemory.GameDir(), File.Exists(iniPath), password, runServer);
+            if (_installNote != null) { Log("install check: " + _installNote); _installNoteLeft = 2; }
             try
             {
                 string gameDir = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName), shr = Path.Combine(gameDir, "ScriptHookRDR2.dll");
@@ -313,6 +316,26 @@ namespace RDR2Coop.Mod
         bool _shdnOff;   // ScriptHookRDRDotNet.asi was switched off at this start: the restart popup says so
 #endif
         long _byNameNoteMs;
+        string _installNote;   // InstallCheck's finding at start: said twice once the game is up
+        int _installNoteLeft;
+        long _installNoteMs;
+
+        void SaveLogs()
+        {
+            try
+            {
+                string game = ScriptMemory.GameDir(), dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                bool desktop = !string.IsNullOrEmpty(dir) && Directory.Exists(dir);
+                if (!desktop) dir = Path.Combine(game, "scripts");
+                string zip = Path.Combine(dir, LogBundle.FileName(DateTime.Now));
+                Log("saving the logs to " + zip);
+                int n = LogBundle.Write(game, zip, $"RDR2 Co-op (Erekle fork) {BuildInfo.Version} ({LogSender.Build}), saved {DateTime.Now:yyyy-MM-dd HH:mm}");
+                Log(n == 0 ? "no logs to save" : $"saved {n} log(s)");
+                Say(n == 0 ? "Co-op: no logs to save yet"
+                    : "Co-op: logs saved to " + (desktop ? "your Desktop" : "the game's scripts folder") + " as " + Path.GetFileName(zip));
+            }
+            catch (Exception e) { Log("saving the logs failed: " + e); Say("Co-op: couldn't save the logs (" + e.Message + ")"); }
+        }
 
         static bool Resolves(string host)
         {
@@ -676,6 +699,7 @@ namespace RDR2Coop.Mod
             }
 #endif
             if (_byNameNoteLeft > 0 && meNow != null && meNow.Exists() && now > 15000 && now - _byNameNoteMs > 6000 && (_byNameNoteLeft < 3 || ENTITY.GET_ENTITY_SPEED(meNow.Handle) > 0.5f)) { _byNameNoteMs = now; _byNameNoteLeft--; Say(_byNameNote); }   // the game hides the text while you stand idle after loading: from the first move
+            if (_installNoteLeft > 0 && meNow != null && meNow.Exists() && now > 20000 && now - _installNoteMs > 10000) { _installNoteMs = now; _installNoteLeft--; Say(_installNote); }
             if (PickList.IsOpen) PickList.Tick();
             if (_browser.IsOpen)
             {
