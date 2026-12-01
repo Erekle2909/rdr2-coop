@@ -375,7 +375,7 @@ namespace RDR2Coop.Mod
             // The keys, bottom right, label then cap, as in the game's menus; the version bottom left.
             float fy = Y0 + H - 46f;
             Ui.Box(X0 + Pad, fy - 14f, W - 2 * Pad, 1f, RuleC);
-            Ui.TextAt(BuildInfo.Version, X0 + Pad, fy + 2f, 0.28f, Faint, Ui.BodyFont);
+            Ui.TextAt(BuildInfo.Version + " - Erekle fork", X0 + Pad, fy + 2f, 0.28f, Faint, Ui.BodyFont);
             var keys = new List<(string what, string key)> { ("Select", "ENTER") };
             if (Tabs[_tab] == Games) { keys.Add(("Find a game", "F")); keys.Add(("Look again", "R")); }
             keys.Add(("Close", _closeKey.ToString()));

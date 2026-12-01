@@ -103,7 +103,7 @@ namespace RDR2Coop.Mod
             if (Shared(u.PublicIp))
             {
                 Status += $", port open but {u.PublicIp} is shared";
-                Note($"Co-op server running, but your internet address ({u.PublicIp}) is shared by your provider (CGNAT), so friends can't reach it and it isn't listed online. Start a free dedicated server in the Discord's #find-a-partner, or use Tailscale or ZeroTier.");
+                Note($"Co-op server running, but your internet address ({u.PublicIp}) is shared by your provider (CGNAT), so friends can't reach it and it isn't listed online. Run a separate server (server/relay.py) somewhere that can, or use Tailscale or ZeroTier.");
             }
             else
             {

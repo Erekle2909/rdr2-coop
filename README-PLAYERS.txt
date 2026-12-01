@@ -1,5 +1,7 @@
-RDR2 Co-op - play Red Dead Redemption 2's story with friends (unofficial mod)
-==========================================================================
+RDR2 Co-op (Erekle fork) - play Red Dead Redemption 2's story with friends (unofficial mod)
+===========================================================================================
+Based on RDR2 Co-op by BigCheeseThe3st (https://github.com/BigCheeseThe3st/rdr2-coop);
+this fork isn't made or supported by them: report its problems to the fork (HELP below).
 
 You need:
   - RDR2 (Steam, Rockstar Games Launcher or Epic).
@@ -24,9 +26,8 @@ INSTALL (Windows and Linux, 5 minutes)
      Steam > Red Dead Redemption 2 > Properties:
        Launch options:  WINEDLLOVERRIDES="dinput8=n,b" %command%
        Compatibility:   Proton Experimental
-  Installers that do all of this and ask for the settings: on GitHub,
-  https://github.com/BigCheeseThe3st/rdr2-coop/releases (Windows: double-click
-  RDR2CoopSetup.exe; Linux: python3 setup.py).
+  Linux installer that does all of this and asks for the settings: on GitHub,
+  https://github.com/Erekle2909/rdr2-coop/releases (python3 setup.py).
 
 PLAYING TOGETHER
   The host's game runs the server; nobody needs anything else.
@@ -56,12 +57,8 @@ PLAYING TOGETHER
      in the browser; they still need your password to join. It drops off a
      few minutes after your game closes.
   If the host's game closes, the session ends for everyone until it's back.
-  Nobody can host (the router won't open the port)? Start a free dedicated
-     server from the Discord (see HELP below): in #find-a-partner, open
-     "Dedicated servers (start one here)", press Start a dedicated server and
-     pick a name and a password. Within a minute it's in the co-op menu
-     (F10 twice) as "name (dedicated)". Up to 15 run at once, one per person;
-     it stops after 30 minutes empty, after 12 hours, or when you press Stop.
+  Nobody can host (the router won't open the port)? Run a separate server
+     (below) somewhere that can.
 
 RUNNING A SEPARATE SERVER (optional: always on, e.g. a Raspberry Pi or VPS)
   1. Unpack the "Server" download anywhere and install Python 3 (python.org;
@@ -205,10 +202,8 @@ IF F10 DOES NOTHING
     game folder and scripts\RDR2Coop.log, as before.
 
 HELP
-  Discord: https://discord.gg/NAYzjAaQDs (help, screen-share fixes, people to play with)
-  Questions and ideas: the Discord, https://discord.gg/NAYzjAaQDs
-  Bugs: a private thread in the Discord's #bug-reports (copied to GitHub for you), or
-       https://github.com/BigCheeseThe3st/rdr2-coop/issues (attach scripts/RDR2Coop.log)
+  Questions, ideas and bugs: https://github.com/Erekle2909/rdr2-coop/issues
+       (attach scripts/RDR2Coop.log)
 
 Credits: ScriptHookRDR2 by Alexander Blade (not included; link above). The
 mod's script API is a port of ScriptHookRDR2DotNet V2 by crosire and Halen84

@@ -1,4 +1,11 @@
-RDR2 Co-op - third-party notes
+RDR2 Co-op (Erekle fork) - notices
+
+This is a modified version of RDR2 Co-op by BigCheeseThe3st
+(https://github.com/BigCheeseThe3st/rdr2-coop), based on its 0.9.0-beta.8.7
+source and changed by Erekle Macharadze from December 2026 (see CHANGELOG.md).
+It is distributed under the same licence, GPL-3.0 (LICENSE).
+
+Third-party notes
 
 Not covered by this licence: the fonts in art/fonts (SIL Open Font Licence,
 see the OFL files there), the list of the game's doors in src/Net/DoorTable.cs

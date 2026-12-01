@@ -3,7 +3,18 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.9 (beta, 1 Dec 2026) - protocol 14
+- First release of this fork (based on BigCheeseThe3st/rdr2-coop 0.9.0-beta.8.7):
+  optional friendly fire, tackling, horse stowing, shared campfires, cutscene
+  fixes and more; no log uploads, updates from this fork's releases.
+- Tackling and grappling: sprint into a partner (or a copied NPC) and press melee
+  to tackle; the grapple plays on both screens, with range, cooldown and guards.
+- Pelts, carcasses and hogtied or dead NPCs put on a partner's horse now show
+  on that horse in their game too.
+- Wilderness campfires a player sets up now show for partners ([Visuals]
+  Campfires, on by default).
+- Cutscenes: dialogue stays in sync (the scene plays at normal speed), and a
+  scene's own actors stand in when the host's cast doesn't fully arrive.
 - Removing the saddle from your horse now shows on partners' screens (the horse's
   look is also checked while you stand beside it on foot, not only while riding).
 - Clarified in RDR2Coop.ini and README-PLAYERS.txt that setting AppearAs= skips
@@ -46,6 +57,9 @@ the server's relay.py together with the mod.
   releases, signed with this fork's own release key.
 - No default online room list: the co-op menu finds games on the home network;
   ListServer= points it at a list you run (list-server/).
+- The co-op menu no longer has the original author's "Support the mod" (ko-fi)
+  row; the F10 menu and the log say "Erekle fork". Notice kinds 27 and 28 are
+  campfires and horse stowing in this fork.
 - Tests: relay.py tests fall back to `python` where `python3` is missing
   (Windows).
 - Tools: `tools/ingame.py` runs checks against a live game without the
