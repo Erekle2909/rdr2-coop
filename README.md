@@ -1,17 +1,45 @@
 # RDR2 Co-op (Erekle fork)
 
-Play Red Dead Redemption 2's story mode with up to 3 friends (unofficial mod,
-early access). The host's world, missions and save are shared: ride together,
-fight side by side, join mission parties and revive each other. Built on
-ScriptHookRDR2DotNet V2, so it runs alongside other script mods such as enRage.
-Source (GPL-3.0): this repository (the downloads are under Releases).
+**Play Red Dead Redemption 2's story mode with up to 3 friends.** The host's world, missions and
+save are shared: ride together, fight side by side, join mission parties and revive each other.
+Unofficial mod, early access. Built on ScriptHookRDR2DotNet V2, so it runs alongside other
+script mods such as enRage.
 
+[![Latest release](https://img.shields.io/github/v/release/Erekle2909/rdr2-coop?label=download&color=b22222)](https://github.com/Erekle2909/rdr2-coop/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Erekle2909/rdr2-coop/total?color=8b5a2b)](https://github.com/Erekle2909/rdr2-coop/releases)
+[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-555)](LICENSE)
+
+![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
+
+## What this fork adds
+Everything from upstream, plus:
+- **Mission dialogue for guests** *(next release)*: the talk during the host's story missions
+  (the ride to a job, the banter, the orders) plays in guests' games too, with voices and subtitles.
+- **Mission objectives on guests' maps** *(next release)*: where the host's mission sends you
+  shows as a yellow marker, with a GPS route to it.
+- **Play over the internet without opening a port**: Playit or Tailscale; the installer asks for the address.
+- **Friendly fire** (optional, both players opt in), **tackling and grappling** a partner.
+- **Shared campfires**, pelts and bodies on a partner's horse, saddle changes, horse stowing.
+- **Cutscenes stay in sync**, with the scene's own actors standing in when needed.
+- **One-press, signed updates** from this fork's releases, and a Windows installer that sets up
+  ScriptHookRDR2 for you.
+
+Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and why: [FORK.md](FORK.md).
+
+## Quick start
+1. Download `RDR2-Coop-<version>.zip` from [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest).
+2. Unpack it anywhere and run `RDR2CoopSetup.exe`: it finds the game and asks your name, the
+   server and the room password. Every player does this; the one whose story you play hosts.
+3. Load a story save (past Chapter 1 to join someone). Friends find the host with F10 twice (the server browser).
+
+Something wrong? [Open an issue](https://github.com/Erekle2909/rdr2-coop/issues) with
+`scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
+
+## Credits
 Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop)
 0.9.0-beta.8.7; this fork is maintained by Erekle Macharadze. All credit for the
 original mod to its author; this fork isn't made or supported by them, so please
-report its problems here, not upstream. What differs from upstream and why: FORK.md.
-
-![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
+report its problems here, not upstream.
 
 ## Download
 From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):
@@ -33,7 +61,8 @@ co-op link is off.
 - Windows may warn about `RDR2CoopSetup.exe` ("Windows protected your PC") because it isn't
   signed with a paid certificate: click "More info", then "Run anyway". It writes to the game
   folder you pick; ScriptHookRDR2 it downloads from its author's site, checks against a known
-  checksum and keeps a copy in `%LOCALAPPDATA%dr2-coop`.
+  checksum and keeps a copy in `%LOCALAPPDATA%
+dr2-coop`.
 - The in-game update installs only files signed with this fork's key, so a changed or
   swapped download is refused.
 - VirusTotal scans of 0.9.0-beta.12's own files (the rest of the zip is Microsoft's .NET
