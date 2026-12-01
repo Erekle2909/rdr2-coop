@@ -4,6 +4,14 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## Unreleased
+- Mission dialogue for guests: the talk during the host's story missions (the
+  ride to a job, the banter, the orders) now plays in guests' games too, with
+  voices and subtitles. Guests near the host in the mission party hear it from
+  the people around the host. It pauses when the host's mission pauses it, and
+  a guest who arrives in the middle starts at the host's line. Off with
+  [Gameplay] MissionDialogue=No. The host's game finds the conversation from a
+  table of each mission's conversation names, taken from the decompiled story
+  scripts (tools/make-conversation-table.py).
 - The note when friends can't reach your server from outside now names the
   right case: your provider's shared address (CGNAT), or your router sitting
   behind another one (the provider's modem; its internet side is a 192.168,

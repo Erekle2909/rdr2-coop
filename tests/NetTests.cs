@@ -32,6 +32,7 @@ static class NetTests
         Run("install check: missing or misplaced settings, empty password", InstallCheckTests);
         Run("log bundle: scrubbed logs zipped, settings never", LogBundleTests);
         Run("join address: Playit, Tailscale and IP addresses split, room names left alone", JoinAddressTests);
+        Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 48", WorldCapped);
@@ -3104,6 +3105,41 @@ static class NetTests
         var picked = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, 3);
         Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 300 m left out: " + string.Join(",", picked));
     }
+
+    static void ConversationTests()
+    {
+        var m = new ConversationMsg { Mission = "winter1", Root = "WNT1_SHORT", Line = 3, Paused = true, Player = "JOHN" };
+        var r = ConversationMsg.Read(m.Write());
+        Check(r != null && r.Mission == "winter1" && r.Root == "WNT1_SHORT" && r.Line == 3 && r.Paused && r.Player == "JOHN" && !r.End, "talk round trip: " + m.Write());
+        var e = ConversationMsg.Read(new ConversationMsg { Root = "WNT1_SHORT", End = true }.Write());
+        Check(e != null && e.End && e.Root == "WNT1_SHORT", "end round trip");
+        Check(ConversationMsg.Read(null) == null && ConversationMsg.Read("") == null && ConversationMsg.Read("talk winter1 WNT1_SHORT x p ARTHUR") == null
+              && ConversationMsg.Read("talk winter1 WNT1_SHORT 1 q ARTHUR") == null && ConversationMsg.Read("talk winter1 wnt1;x 1 p ARTHUR") == null
+              && ConversationMsg.Read("talk winter1 WNT1_SHORT 5000 p ARTHUR") == null && ConversationMsg.Read("end") == null, "bad notices refused");
+        Check(ConversationMsg.Read("talk winter1 WNT1_SHORT -1 p ARTHUR")?.Line == -1, "line -1 (between lines) accepted");
+
+        var u = Conversations.Unpack("WNT1_SHORT,~GREET,INPUT_MAP,~WNT1_KILL,OPENING");
+        Check(string.Join(",", u) == "WNT1_SHORT,WNT1_GREET,INPUT_MAP,INPUT_WNT1_KILL,OPENING", "unpack: " + string.Join(",", u));
+        var w = Conversations.Roots("winter1");
+        foreach (var n in new[] { "WNT1_SHORT", "WNT1_GREET", "WNT1_BANT3", "WNT1_TALK2" }) Check(w.Contains(n), "winter1 table has " + n);
+        Check(Conversations.Roots("mudtown3").Length > 0 && Conversations.Roots("marston1").Length > 0, "other missions in the table");
+        Check(Conversations.Roots("nope").Length == 0 && Conversations.Roots(null).Length == 0, "unknown mission: nothing");
+        Check(MissionProbe_Names().All(n => Conversations.Roots(n).Length > 0), "every story mission the probe knows is in the table");
+
+        var cast = Conversations.Cast("winter1", "JOHN");
+        Check(cast[0] == "JOHN" && cast.Contains("DUTCH") && cast.Contains("WNT1_BRAWLER") && cast.Contains("ARTHUR"), "cast: host's name first, gang and the mission's own: " + string.Join(",", cast));
+        Check(cast.Count == cast.Distinct(StringComparer.OrdinalIgnoreCase).Count() && cast.Count <= Conversations.MaxCast, "cast has no repeats and stays under the cap");
+        Check(Conversations.ModelsOf("MICAH_BELL").Contains("CS_micahbell") && Conversations.ModelsOf("WNT1_BRAWLER").Length == 0, "speaker models");
+        Check(Conversations.PlayerName(true) == "JOHN" && Conversations.PlayerName(false) == "ARTHUR", "player names");
+
+        Check(Conversations.State(false, false, 2) == (true, false), "not created: ended");
+        Check(Conversations.State(true, true, 2) == (false, false), "playing");
+        Check(Conversations.State(true, false, 2) == (false, true), "created, not playing, has a line: paused (as PAUSE leaves it)");
+        Check(Conversations.State(true, false, -1) == (true, false), "created, no line, not playing: over");
+        Check(Conversations.Skip(3, 0) == 3 && Conversations.Skip(1, 2) == 0 && Conversations.Skip(4, -1) == 0, "late join skip");
+    }
+
+    static string[] MissionProbe_Names() => new[] { "winter1", "winter2", "mudtown1", "mudtown3", "marston1", "finale2", "beechers2_2", "sadie5" };
 
     static void CutsceneNotice()
     {

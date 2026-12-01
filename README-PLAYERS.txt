@@ -128,6 +128,9 @@ IN GAME
   the host gets far away. Far from the host (hunting, say) you are asked first:
   "going to <host> in 30 s" - N keeps you where you are for 5 minutes, Y goes
   at once. The host can switch the party off and on in the co-op menu.
+  Near the host in a mission party you hear the mission's dialogue (the talk
+  on the way to a job and during it, with subtitles) in your own game too,
+  spoken by the people around the host ([Gameplay] MissionDialogue=No: off).
   Guests see where the host's story missions start: yellow markers named
   "<host>'s mission". Objective waypoints inside a running mission stay on the
   host's map only (they live inside each mission's own script), so follow the

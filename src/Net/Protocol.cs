@@ -135,7 +135,9 @@ namespace RDR2Coop.Net
         // Wilderness campfires placed by a player (src/Net/Campfire.cs, src/Mod/Campfires.cs).
         Campfire = 27,
         // A player put a pelt, carcass, or NPC onto a partner's stand-in horse (#15, src/Mod/HorseStow.cs).
-        HorseStow = 28 }
+        HorseStow = 28,
+        // Story mission dialogue in guests' games (src/Net/Conversation.cs, src/Mod/MissionDialogue.cs).
+        Conversation = 29 }
 
     public struct NoticeMsg
     {

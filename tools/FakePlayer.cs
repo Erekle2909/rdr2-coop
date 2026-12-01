@@ -80,6 +80,12 @@
 //   <label> (default MUD3_MCS2) for <seconds> (default 60) from 10 s in: sends the Cutscene notice once a second
 //   with itself as ARTHUR and its NPC 1 as "uncle", the scene's own origin, and "end" after. Your game should play it with its stand-in as
 //   Arthur (scripts\RDR2Coop.log: "cutscene: ...") instead of the black screen.
+//   mono build/FakePlayer.exe <server> <port> <password> owner dialogue [mission] [conversation] [seconds] [first line]
+// dialogue (owner): invites you to a mission party, then every 2 minutes "plays" the story conversation
+//   <conversation> of <mission> (default winter1 WNT1_SHORT) for <seconds> (default 16) from 10 s in, from line
+//   <first line> (default 0; more: you come in late), a line every 2 s and paused 6-9 s in: sends the Conversation
+//   notice twice a second with itself as ARTHUR, "end" after. Its NPCs are Charles Smith (CHARLES). Your game should
+//   play it with its stand-in and the NPC copies as speakers (scripts\RDR2Coop.log: "dialogue: ...").
 //   mono build/FakePlayer.exe <server> <port> <password> owner table
 // table (partner): stands 2 m from you and plays poker, blackjack, dominoes and five finger fillet in
 //   turn, 20 s at a table and 10 s up: its stand-in sits down for each (on nothing, unless you stand
@@ -169,7 +175,7 @@ static class FakePlayer
             else Console.WriteLine($"'{args[5]}' has no table bot (tools/TableBots.cs): the game's own tables, with it as the model");
         }
         int pauseS = mode == "pause" ? (args.Length > 5 ? int.Parse(args[5]) : 7) : 0;
-        uint pedModel = ToolUtil.Joaat(args.Length > 5 && args[5] != "record" && mode != "contest" && mode != "tables" && mode != "cutscene" && pauseS == 0 ? args[5] : "cs_charlessmith");
+        uint pedModel = ToolUtil.Joaat(args.Length > 5 && args[5] != "record" && mode != "contest" && mode != "tables" && mode != "cutscene" && mode != "dialogue" && pauseS == 0 ? args[5] : "cs_charlessmith");
         if (mode == "contest" && args.Length > 5) ContestMode.Kind = args[5];   // contest: the fifth argument is the kind, not a model
         bool owner = role == "owner";
         bool markers = args.Length > 4 && args[4] == "markers";
@@ -195,7 +201,11 @@ static class FakePlayer
                         .Select(x => (name: x[0], at: x.Length > 1 ? float.Parse(x[1], System.Globalization.CultureInfo.InvariantCulture) : 0f)).OrderBy(x => x.at).ToList();
         var cutNext = cutscene && args.Length > 8 ? args[8].Split(',').ToList() : new List<string>();
         bool cutSent = false; long lastCut = 0;
-        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene);   // markers: the party without the cycle
+        bool dialogue = owner && mode == "dialogue";
+        string dlgMission = dialogue && args.Length > 5 ? args[5] : "winter1", dlgRoot = dialogue && args.Length > 6 ? args[6] : "WNT1_SHORT";
+        int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
+        bool dlgSent = false; long lastDlg = 0;
+        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue);   // markers: the party without the cycle
         List<Objective> hostMarkers = null;
         Vec3? onMarker = null; bool joinedSaid = false;
         long lastMarkers = -3000, lastAsk = -15000;
@@ -473,6 +483,30 @@ static class FakePlayer
                             cutSent = false;
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, new CutsceneMsg { Label = cutLabel, End = true }.Write());
                             Console.WriteLine($"{DateTime.Now:HH:mm:ss} cutscene over");
+                        }
+                    }
+                    else if (partyStart >= 0 && dialogue)
+                    {
+                        long t = (now - partyStart) % 120000;
+                        if (t >= 10000 && t < 10000 + dlgS * 1000L)
+                        {
+                            if (now - lastDlg >= ConversationMsg.SendEveryMs)
+                            {
+                                lastDlg = now;
+                                long dt = t - 10000;
+                                bool paused = dt >= 6000 && dt < 9000;
+                                int line = dlgFirst + (int)((dt < 6000 ? dt : dt < 9000 ? 6000 : dt - 3000) / 2000);
+                                link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation,
+                                                new ConversationMsg { Mission = dlgMission, Root = dlgRoot, Line = line, Paused = paused }.Write());
+                                if (!dlgSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} talking: {dlgMission} {dlgRoot} from line {dlgFirst} for {dlgS} s");
+                                dlgSent = true;
+                            }
+                        }
+                        else if (dlgSent)
+                        {
+                            dlgSent = false;
+                            link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, new ConversationMsg { Root = dlgRoot, End = true }.Write());
+                            Console.WriteLine($"{DateTime.Now:HH:mm:ss} conversation over");
                         }
                     }
                     else if (partyStart >= 0 && !markers)
