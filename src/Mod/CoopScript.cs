@@ -88,6 +88,7 @@ namespace RDR2Coop.Mod
         readonly TableGames _tables = new TableGames();   // poker, blackjack...: co-op stands back while we play
         Keys _reviveKey, _travelKey, _nemesisKey;
         readonly CutsceneTest _cutsceneTest = new CutsceneTest();
+        readonly ConversationTest _conversationTest = new ConversationTest();
         readonly SoftsaveProbe _softsave = new SoftsaveProbe();
         readonly Cutscenes _cutscenes = new Cutscenes();
         readonly MissionRoles _missionRoles = new MissionRoles();
@@ -191,6 +192,8 @@ namespace RDR2Coop.Mod
             _pokerAwayKey = ParseKey(ini.Get("Keys", "PokerSendAway", ""), Keys.None);
             _cutsceneTest.Key = ParseKey(ini.Get("Keys", "CutsceneTest", ""), Keys.None);   // testing: plays [Testing] CutsceneLabel on its own (Mod/CutsceneTest.cs)
             _cutsceneTest.Configure(ini);
+            _conversationTest.Key = ParseKey(ini.Get("Keys", "ConversationTest", ""), Keys.None);   // testing: plays [Testing] ConversationRoots on their own (Mod/ConversationTest.cs)
+            _conversationTest.Configure(ini);
             _softsave.Key = ParseKey(ini.Get("Keys", "SoftsaveProbe", ""), Keys.None);
             _softsave.DumpKey = ParseKey(ini.Get("Keys", "SoftsaveDump", ""), Keys.None);   // testing: this world's save globals to scripts\RDR2Coop.worlddump.bin
             _softsave.InjectKey = ParseKey(ini.Get("Keys", "SoftsaveInject", ""), Keys.None);   // testing: that dump's world into this game, our own player data kept   // testing: the game's menu-less restore, round trip (Mod/SoftsaveProbe.cs)   // testing: a random card player at the game's poker leaves after this hand   // testing: the next hand at the game's poker comes from the mod's deck   // testing: the next card player to act at the game's poker folds
@@ -717,6 +720,7 @@ namespace RDR2Coop.Mod
             _chat.Tick(_link, now);
             PokerWatch.Tick(now);
             _cutsceneTest.Tick(now);
+            _conversationTest.Tick(now);
             _softsave.Tick(now);
             PokerWatch.FrameTick();
             if (!_enrageNoticeShown && now > 20000)   // once, when the game is up: the loader found an enRage the co-op patch doesn't fit
@@ -1391,6 +1395,7 @@ namespace RDR2Coop.Mod
             if (_spectate.OnKey(e.KeyCode)) return;   // down or dead: the teleport key picks a partner to watch, Esc stops
             if (_pings.OnKey(e.KeyCode)) return;
             if (_cutsceneTest.OnKey(e.KeyCode, _clock.ElapsedMilliseconds)) return;
+            if (_conversationTest.OnKey(e.KeyCode, _clock.ElapsedMilliseconds)) return;
             if (_softsave.OnKey(e.KeyCode, _clock.ElapsedMilliseconds)) return;
             if (_emotes.OnKey(e.KeyCode)) return;
             if (e.KeyCode == _travelKey) { _travelPending = true; return; }
