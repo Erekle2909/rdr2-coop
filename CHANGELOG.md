@@ -17,6 +17,9 @@ the server's relay.py together with the mod.
 - Guests now get a once-per-mission message (and a note in README-PLAYERS.txt)
   explaining that objective waypoints inside a running mission stay on the
   host's map only.
+- Co-op menu (F10 twice): guard row labels, actions and drawing against
+  exceptions (closing cleanly instead of locking controls) and log row count,
+  errors and active filter each time the menu opens.
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC
