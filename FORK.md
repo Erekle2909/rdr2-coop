@@ -44,6 +44,8 @@ the only places the fork goes its own way.
 and Discord tooling, deployed under upstream's accounts. They're kept for reference and so a
 future maintainer could deploy their own. Nothing in the mod or the server points at upstream's
 deployments.
+`tools/fetch-logs.py` and `tools/publish-nexus.py` are upstream's maintainer tools for its log
+store and Nexus page, and they're unused here too.
 
 ## Taking fixes from upstream
 
