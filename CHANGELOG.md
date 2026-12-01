@@ -32,6 +32,8 @@ the server's relay.py together with the mod.
 - Destroyed wagons (including oil wagons blown up by gunfire) now explode on
   partners' screens when the owner's vehicle is marked destroyed instead of
   staying intact.
+- Fishing: when you stand holding the fishing rod, partners' games now play the
+  standing fishing scenario on your stand-in instead of leaving it idle.
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC
