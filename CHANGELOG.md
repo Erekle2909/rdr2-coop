@@ -3,7 +3,7 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.11 (beta, 1 Dec 2026) - protocol 14
 - Co-op logs can be shared with the fork's developer again, on this fork's own
   log store: the mod asks once (Y/N), sends nothing without a yes, removes
   addresses and folders first, and F10 > More switches it later. LogStore=Off
