@@ -3,7 +3,7 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.12 (beta, 1 Dec 2026) - protocol 14
 - Playing over the internet without opening a port: Playit (only the host
   installs it) and Tailscale (everyone does). F10 shows the addresses to give
   friends: ShareAddress= (a Playit tunnel's) and this PC's Tailscale address,
