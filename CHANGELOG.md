@@ -22,6 +22,9 @@ the server's relay.py together with the mod.
   errors and active filter each time the menu opens.
 - Partners aiming a gun or bow on horseback now raise and aim their weapon on
   your screen instead of sitting idle in the saddle.
+- Heavy NPC hits in a partner's world now stagger or ragdoll your character on
+  your own screen (with a short cooldown to prevent stun-lock), and stand-in
+  ragdolls from NPC hits are relayed as well.
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC
