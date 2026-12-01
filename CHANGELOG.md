@@ -11,7 +11,9 @@ the server's relay.py together with the mod.
   a guest who arrives in the middle starts at the host's line. Off with
   [Gameplay] MissionDialogue=No. The host's game finds the conversation from a
   table of each mission's conversation names, taken from the decompiled story
-  scripts (tools/make-conversation-table.py).
+  scripts (tools/make-conversation-table.py). Tried in game with a test host
+  and conversations from seven missions; not yet with a real mission hosted,
+  so the logs ("dialogue: ...") of the first ones played will tell.
 - The note when friends can't reach your server from outside now names the
   right case: your provider's shared address (CGNAT), or your router sitting
   behind another one (the provider's modem; its internet side is a 192.168,

@@ -54,6 +54,7 @@ namespace RDR2Coop.Mod
             Law = On(ini, "Law"); Doors = On(ini, "Doors"); Trains = On(ini, "Trains"); MiniGames = On(ini, "MiniGames");
             Cutscenes.On = On(ini, "Cutscenes");
             MissionDialogue.On = On(ini, "MissionDialogue");
+            MissionDialogue.TestMission = ini.Get("Testing", "DialogueAsMission", "").Trim() is string dm && dm.Length > 0 ? dm : null;   // testing: the host looks for this mission's conversations
             HostWorld.On = On(ini, "HostWorld");
             NoSlowMo.On = On(ini, "NoSlowMotion");
             Bubbles = ini.Get("Gameplay", "Bubbles", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for

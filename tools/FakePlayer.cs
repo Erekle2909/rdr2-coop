@@ -81,10 +81,11 @@
 //   with itself as ARTHUR and its NPC 1 as "uncle", the scene's own origin, and "end" after. Your game should play it with its stand-in as
 //   Arthur (scripts\RDR2Coop.log: "cutscene: ...") instead of the black screen.
 //   mono build/FakePlayer.exe <server> <port> <password> owner dialogue [mission] [conversation] [seconds] [first line]
-// dialogue (owner): invites you to a mission party, then every 2 minutes "plays" the story conversation
-//   <conversation> of <mission> (default winter1 WNT1_SHORT) for <seconds> (default 16) from 10 s in, from line
+// dialogue (owner): invites you to a mission party, then every <seconds> + 14 s "plays" the story conversation
+//   <conversation> of <mission> (default winter1 WNT1_SHORT; or a list, mission:conversation,mission:conversation,
+//   one a round) for <seconds> (default 16) from 10 s in, from line
 //   <first line> (default 0; more: you come in late), a line every 2 s and paused 6-9 s in: sends the Conversation
-//   notice twice a second with itself as ARTHUR, "end" after. Its NPCs are Charles Smith (CHARLES). Your game should
+//   notice twice a second with itself as ARTHUR, "end" after. Its own model (your stand-in) is Charles Smith. Your game should
 //   play it with its stand-in and the NPC copies as speakers (scripts\RDR2Coop.log: "dialogue: ...").
 //   mono build/FakePlayer.exe <server> <port> <password> owner table
 // table (partner): stands 2 m from you and plays poker, blackjack, dominoes and five finger fillet in
@@ -203,6 +204,8 @@ static class FakePlayer
         bool cutSent = false; long lastCut = 0;
         bool dialogue = owner && mode == "dialogue";
         string dlgMission = dialogue && args.Length > 5 ? args[5] : "winter1", dlgRoot = dialogue && args.Length > 6 ? args[6] : "WNT1_SHORT";
+        var dlgList = dlgMission.Contains(":") ? dlgMission.Split(',').Select(x => x.Split(':')).Select(x => (m: x[0], r: x[1])).ToList()
+                                               : new List<(string m, string r)> { (dlgMission, dlgRoot) };
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
         bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue);   // markers: the party without the cycle
@@ -487,7 +490,8 @@ static class FakePlayer
                     }
                     else if (partyStart >= 0 && dialogue)
                     {
-                        long t = (now - partyStart) % 120000;
+                        long round = dlgS * 1000L + 14000, t = (now - partyStart) % round;
+                        var cur = dlgList[(int)((now - partyStart) / round % dlgList.Count)];
                         if (t >= 10000 && t < 10000 + dlgS * 1000L)
                         {
                             if (now - lastDlg >= ConversationMsg.SendEveryMs)
@@ -497,8 +501,9 @@ static class FakePlayer
                                 bool paused = dt >= 6000 && dt < 9000;
                                 int line = dlgFirst + (int)((dt < 6000 ? dt : dt < 9000 ? 6000 : dt - 3000) / 2000);
                                 link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation,
-                                                new ConversationMsg { Mission = dlgMission, Root = dlgRoot, Line = line, Paused = paused }.Write());
-                                if (!dlgSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} talking: {dlgMission} {dlgRoot} from line {dlgFirst} for {dlgS} s");
+                                                new ConversationMsg { Mission = cur.m, Root = cur.r, Line = line, Paused = paused }.Write());
+                                if (!dlgSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} talking: {cur.m} {cur.r} from line {dlgFirst} for {dlgS} s");
+                                dlgRoot = cur.r;
                                 dlgSent = true;
                             }
                         }

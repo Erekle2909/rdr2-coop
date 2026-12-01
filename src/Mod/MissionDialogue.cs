@@ -17,6 +17,8 @@ namespace RDR2Coop.Mod
     sealed class MissionDialogue
     {
         public static bool On = true;
+        /// <summary>Testing ([Testing] DialogueAsMission=): with no story mission running, look for this mission's conversations.</summary>
+        public static string TestMission;
         const int ScanBatch = 48, LoadMs = 8000, CopyReach = 60;
 
         // Host
@@ -33,11 +35,14 @@ namespace RDR2Coop.Mod
         string _playing, _failed;
         int _step;   // 1 loading, 2 playing, 3 ours is over (wait for the host's next)
         long _stepMs;
-        bool _paused, _caughtUp;
+        bool _paused, _caughtUp, _noStandInLogged;
         int _lastLine = int.MinValue;
+        readonly List<(string name, int ped)> _cast = new List<(string, int)>();
+        readonly HashSet<int> _heard = new HashSet<int>();
 
         public void HostTick(ServerLink link, string mission, bool hosting, long now)
         {
+            mission = mission ?? TestMission;
             if (!On || !hosting || link.Roster.Count < 2 || mission == null) { HostEnd(link, null); _mission = null; return; }
             if (mission != _mission)
             {
@@ -117,7 +122,7 @@ namespace RDR2Coop.Mod
                 Stop(!want ? (Cutscenes.Playing ? "a cutscene plays" : "the host's is over") : "the host moved on to " + _last.Root);
             if (!want) { if (_last == null || _last.End) _failed = null; return; }
             if (_failed == _last.Root) return;
-            if (_playing == null) { Begin(mirror, standIn(host), now); return; }
+            if (_playing == null) { Begin(mirror, standIn(host), now); return; }   // no stand-in yet (after a cutscene, a move): next tick
             if (_step == 1)
             {
                 if (AUDIO.IS_SCRIPTED_CONVERSATION_LOADED(_playing))
@@ -139,6 +144,9 @@ namespace RDR2Coop.Mod
                 for (int k = 0; k < skip; k++) AUDIO.SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE(_playing);
                 if (skip > 0) CoopScript.Log($"dialogue: {_playing} skipped {skip} line(s) here to catch up with the host's line {_last.Line}");
             }
+            foreach (var (name, ped) in _cast)
+                if (Peds.Exists(ped) && AUDIO.IS_ANY_SPEECH_PLAYING(ped) && _heard.Add(ped))
+                    CoopScript.Log($"dialogue: {_playing}: {(ped == _cast[0].ped ? "the host's stand-in" : "the copy for " + name)} talks (line {line})");
             if (line != _lastLine && line >= 0) { _lastLine = line; CoopScript.Log($"dialogue: {_playing} line {line} here, the host's {_last.Line}"); }
             if (_last.Paused && !_paused && (playing || line >= 0))
             {
@@ -152,6 +160,7 @@ namespace RDR2Coop.Mod
             }
             if (!_paused && !playing && line < 0 && now - _stepMs > 3000)
             {
+                if (_lastLine == int.MinValue) { Fail("it loaded but never started: a speaker it needs may be missing from its names"); return; }
                 CoopScript.Log($"dialogue: {_playing} over here (last line {_lastLine}; the host at line {_last.Line})");
                 AUDIO.STOP_SCRIPTED_CONVERSATION(_playing, false, true);
                 _step = 3;   // the host's goes on a little longer, or the end notice is on its way: don't play it twice
@@ -161,7 +170,13 @@ namespace RDR2Coop.Mod
         void Begin(MirrorWorld mirror, int stand, long now)
         {
             string root = _last.Root;
-            if (stand == 0 || !Peds.Exists(stand)) { Fail("the host's stand-in isn't here", root); return; }
+            if (stand == 0 || !Peds.Exists(stand))
+            {
+                if (!_noStandInLogged) CoopScript.Log($"dialogue: the host's {root} waits for the host's stand-in to be here");
+                _noStandInLogged = true;
+                return;
+            }
+            _noStandInLogged = false;
             var cast = Conversations.Cast(_last.Mission, _last.Player);
             var copies = new List<(int ped, uint model, float dist)>();
             var at = Peds.Position(stand);
@@ -175,6 +190,7 @@ namespace RDR2Coop.Mod
             AUDIO._CLEAR_CONVERSATION_HISTORY_FOR_SCRIPTED_CONVERSATION(root);
             if (!AUDIO.CREATE_NEW_SCRIPTED_CONVERSATION(root)) { Fail("the game wouldn't make it", root); return; }
             var byCopy = new List<string>();
+            _cast.Clear(); _heard.Clear();
             foreach (string name in cast)
             {
                 int ped = stand;
@@ -182,9 +198,10 @@ namespace RDR2Coop.Mod
                 {
                     var models = Conversations.ModelsOf(name).Select(m => MISC.GET_HASH_KEY(m)).ToArray();
                     var c = copies.Where(x => models.Contains(x.model)).OrderBy(x => x.dist).FirstOrDefault();
-                    if (c.ped != 0) { ped = c.ped; byCopy.Add(name); }
+                    if (c.ped != 0) { ped = c.ped; byCopy.Add($"{name} ({c.model:X8})"); }
                 }
                 AUDIO.ADD_PED_TO_CONVERSATION(root, ped, name);
+                _cast.Add((name, ped));
             }
             AUDIO.PRELOAD_SCRIPT_CONVERSATION(root, true, true, false);
             _playing = root; _step = 1; _stepMs = now;

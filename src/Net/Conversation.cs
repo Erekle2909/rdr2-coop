@@ -42,12 +42,14 @@ namespace RDR2Coop.Net
 
     public static class Conversations
     {
-        public const int MaxCast = 80;
+        public const int MaxCast = 52;   // tried in game: 52 names on one ped, the speaker last, still plays (the table's largest cast is 52)
 
         /// <summary>The story's people as missions name them, with the models their copies can have.</summary>
         static readonly Dictionary<string, string[]> Models = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            { "ARTHUR", new[] { "player_zero" } }, { "JOHN", new[] { "player_three", "CS_johnmarston" } },
+            // ARTHUR has no NPC model (he's the host, or not there in the epilogue); a copy with a player's model is
+            // someone else's character, so John's copy is only his NPC model.
+            { "JOHN", new[] { "CS_johnmarston" } },
             { "DUTCH", new[] { "CS_dutch" } }, { "BILL", new[] { "CS_billwilliamson" } }, { "JAVIER", new[] { "CS_javierescuella" } },
             { "UNCLE", new[] { "CS_uncle" } }, { "HOSEA", new[] { "CS_hoseamatthews" } },
             { "MICAH", new[] { "CS_micahbell", "CS_micah" } }, { "MICAH_BELL", new[] { "CS_micahbell", "CS_micah" } },
@@ -120,7 +122,7 @@ namespace RDR2Coop.Net
 
         /// <summary>Everyone a guest adds to the host's conversation: the host's character first, then the gang and
         /// the mission's own speaker names. A speaker missing from a conversation silences their lines or keeps it
-        /// from starting; one ped added under many names voices them all (52 tried), so more is safer.</summary>
+        /// from starting; one ped added under many names voices them all, so more is safer.</summary>
         public static List<string> Cast(string mission, string player)
         {
             var cast = new List<string>();
