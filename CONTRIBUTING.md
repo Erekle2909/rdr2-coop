@@ -49,8 +49,8 @@ Setup
   directory. Never edit the game's installed files directly; always build from the branch.
 
 Work
-- One GitHub issue per branch and per PR. Pick from the open issues (issue #1 lists them
-  easiest first). Comment on the issue that I'm taking it before starting.
+- One GitHub issue per branch and per PR. Pick from the open issues. Comment on the issue
+  that I'm taking it before starting.
 - Smallest change that fully fixes the issue. No new features, options or refactors on the
   side. Match the surrounding code: a file header comment saying what the file is for and
   why, player-facing messages prefixed "Co-op: ", logging through CoopScript.Log in the
