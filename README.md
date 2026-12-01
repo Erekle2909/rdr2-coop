@@ -9,8 +9,7 @@ Source (GPL-3.0): this repository (the downloads are under Releases).
 Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop)
 0.9.0-beta.8.7; this fork is maintained by Erekle Macharadze. All credit for the
 original mod to its author; this fork isn't made or supported by them, so please
-report its problems here, not upstream. What differs from upstream: see CHANGELOG.md
-(friendly fire, no log uploads, updates from this fork's releases, LAN room list).
+report its problems here, not upstream. What differs from upstream and why: FORK.md.
 
 ## Download
 From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):

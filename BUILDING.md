@@ -37,6 +37,9 @@ on the way (below). Only the mod: `dotnet build src/RDR2Coop.csproj -c Release`
 
 ## Release
 
+This fork's releases: `python tools/pack-release.py [--draft]` on Windows (FORK.md has the
+steps). What follows is upstream's Linux script, kept for when the full toolchain is at hand.
+
 `tools/make-release.sh` builds the download zips in `release/upload`, and for the
 in-game update (src/Mod/Updater.cs) signs the two mod builds with the release key
 (`~/.config/rdr2-coop/release-signing.pem`, or `RELEASE_KEY=`) and writes `latest.txt`.

@@ -3,6 +3,12 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- The standalone server (relay.py) has no default online room list either:
+  `--public` needs `--list-server URL`.
+- FORK.md: how this fork differs from upstream, the decisions to keep, taking
+  upstream fixes and releasing.
+
 ## 0.9.0-beta.9 (beta, 1 Dec 2026) - protocol 14
 - First release of this fork (based on BigCheeseThe3st/rdr2-coop 0.9.0-beta.8.7):
   optional friendly fire, tackling, horse stowing, shared campfires, cutscene
