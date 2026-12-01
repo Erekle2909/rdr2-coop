@@ -88,6 +88,10 @@ before releasing.
 4. Commit, then push main and an annotated `v<version>` tag.
 5. Run `python tools/pack-release.py --draft`, look over the draft, then publish it as **latest**
    (not a pre-release), because the update check reads `releases/latest`.
+6. Scan the new build's own files on VirusTotal (`RDR2CoopSetup.exe`, `RDR2Coop.asi`, and
+   `RDR2Coop.dll`, `RDR2Coop.Core.dll`, `RDR2Coop.Api.dll` from the zip's `RDR2Coop` folder),
+   then point README's "Is it safe?" links at the new hashes and add the results to the
+   release notes. Files that didn't change keep their old scans.
 
 ## The release key
 

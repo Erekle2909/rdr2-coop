@@ -42,8 +42,8 @@ co-op link is off.
   [RDR2Coop.Core.dll](https://www.virustotal.com/gui/file/83b831c7ed144f685165da2b5410cc8002e1551d563d3e1cb4a2c4d0edfb3135) and
   [RDR2Coop.Api.dll](https://www.virustotal.com/gui/file/4b880a6fa76c83ec9d52c1d67648e8ec8bd731f79d1f1fdbd63ff55777c83340):
   nothing found. [RDR2CoopSetup.exe](https://www.virustotal.com/gui/file/7683dd6382c45ca37d859739cb18692de26371b959a6eade45ef27467f80abe0):
-  1 of 69 (VirIT's generic "MSIL_Heur" guess for small unsigned .NET programs); the other 68
-  found nothing. Its source is `tools/WinSetup/RDR2CoopSetup.cs`.
+  1 of 69 engines (VirIT: "Trojan.Win32.MSIL_Heur.A", reported to its maker as a false positive
+  on 1 Dec 2026); the other 68 found nothing. Its source is `tools/WinSetup/RDR2CoopSetup.cs`.
 - Besides the games you join or host, your router (UPnP) and a `ListServer=` you set yourself,
   the mod talks only to GitHub (to look for updates; `UpdateCheck=No` turns that off) and, if you
   say yes when it asks, to the fork's log store: logs go with addresses, server names and user
