@@ -222,6 +222,8 @@ def cmd_ff(a):
     check(results, "no hit refused", not ignored, ignored[0] if ignored else "")
     downed = [l for l in lines if re.search(r"(?i)\bdown\b.*shot by", l)]
     check(results, "two body shots don't down us", not downed, downed[0] if downed else "")
+    uploads = [l for l in lines if "logs: sent" in l]
+    check(results, "no logs uploaded", not uploads, uploads[0] if uploads else "")
     errors = [l for l in lines if re.search(r"(?i)exception|tick failed", l)]
     check(results, "no exceptions in the mod log", not errors, errors[0] if errors else "")
 

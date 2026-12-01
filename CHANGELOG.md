@@ -10,6 +10,10 @@ the server's relay.py together with the mod.
   the target's game plays the real impact, and a headshot always hurts. A
   partner who has it on shows as hostile on the map, and their shots near you
   flash the threat arc. No protocol change: older versions ignore it.
+- No more calls to the original author's services: log uploads are off unless
+  [Testing] LogStore names an endpoint (nothing is asked or sent by default),
+  and the update check and one-press update follow this fork's GitHub
+  releases, signed with this fork's own release key.
 - Tests: relay.py tests fall back to `python` where `python3` is missing
   (Windows).
 - Tools: `tools/ingame.py` runs checks against a live game without the
