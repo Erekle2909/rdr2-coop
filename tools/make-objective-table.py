@@ -9,6 +9,8 @@ A slot counts when the mission puts a blip of an objective style in it: an assig
 names the style, MAP::BLIP_ADD_FOR_COORDS(joaat("BLIP_STYLE_OBJECTIVE"), ...) or a helper func_N(joaat(...), ...).
 Static numbering as in the decompiled scripts and MissionMapData.cs: iLocal_N is slot N, iLocal_N[k] is N+1+k,
 sLocal_N[k /*s*/].f_m is N+1+s*k+m, sLocal_N.f_m is N+m, sLocal_N.f_m[k] is N+m+1+k; an array indexed by a variable is all of it.
+A slot the mission also puts people's or wagons' markers in (enemy, friend, companion, its coach) is written with a ?:
+the game side takes only markers there that aren't on someone or something.
 """
 import os
 import re
@@ -18,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 OUT = os.path.join(REPO, "src", "Net", "ObjectiveData.cs")
 
+AREAS = {"BLIP_STYLE_RADIUS", "BLIP_STYLE_AVOID_RADIUS", "BLIP_STYLE_AREA_BOUNDS"}   # not objectives, but not on anyone either
 STYLES = {"BLIP_STYLE_OBJECTIVE", "BLIP_STYLE_OBJECTIVE_VOL_ROUND", "BLIP_STYLE_OBJECTIVE_VOL_BOX", "BLIP_STYLE_OBJECTIVE_MINOR",
           "BLIP_STYLE_AREA", "BLIP_STYLE_LOOT_OBJECTIVE", "BLIP_STYLE_BOUNTY_TARGET"}
 ASSIGN = re.compile(r'([a-z]Local_\d+(?:\[[^\]]+\])?(?:\.f_\d+)?(?:\[\d+\])?)\s*=\s*[A-Za-z_:0-9]+\(joaat\("(BLIP_STYLE_[A-Z0-9_]+)"\)')
@@ -35,10 +38,8 @@ def missions():
 def slots(text):
     head = text[:text.find("#pragma endregion")] if "#pragma endregion" in text else text[:200000]
     sizes = {int(m.group(2)): int(m.group(3)) for m in DECL.finditer(head)}
-    out = set()
+    out, mixed = set(), set()
     for lhs, style in ASSIGN.findall(text):
-        if style not in STYLES:
-            continue
         m = LHS.match(lhs)
         if not m:
             continue
@@ -46,17 +47,23 @@ def slots(text):
         if m.group(5) is not None:   # sLocal_N.f_m[k]: an array field, its count first
             field += 1 + int(m.group(5))
         if idx is None:
-            out.add((base + field, 1, 1))
+            key = (base + field, 1, 1)
         elif idx.strip().isdigit():
-            out.add((base + 1 + stride * int(idx) + field, 1, 1))
+            key = (base + 1 + stride * int(idx) + field, 1, 1)
         elif base in sizes:
-            out.add((base + 1 + field, stride, min(sizes[base], 64)))
-    return sorted(out)
+            key = (base + 1 + field, stride, min(sizes[base], 64))
+        else:
+            continue
+        if style in STYLES:
+            out.add(key)
+        elif style not in AREAS:
+            mixed.add(key)
+    return [(s, s in mixed) for s in sorted(out)]
 
 
-def fmt(s):
-    start, stride, count = s
-    return str(start) if count == 1 else f"{start}+{stride}x{count}"
+def fmt(entry):
+    (start, stride, count), mixed = entry
+    return (str(start) if count == 1 else f"{start}+{stride}x{count}") + ("?" if mixed else "")
 
 
 def main():

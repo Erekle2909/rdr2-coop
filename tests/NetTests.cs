@@ -3142,9 +3142,14 @@ static class NetTests
 
     static void ObjectiveTests()
     {
-        var t = Objectives.Parse(new[] { "a|143", "b|49,194+6x3", "bad", "c|x,5+0x2,7+2x99" });
-        Check(string.Join(",", t["a"]) == "143" && string.Join(",", t["b"]) == "49,194,200,206" && t["c"].Length == 0, "table parse");
-        Check(Objectives.Slots("mudtown3").Contains(143) && Objectives.Slots("marston1").Contains(541) && Objectives.Slots("marston5_1").Contains(49), "known slots");
+        var t = Objectives.Parse(new[] { "a|143?", "b|49,194+6x3?", "bad", "c|x,5+0x2,7+2x99" });
+        Func<ObjectiveSlot[], string> show = s => string.Join(",", s.Select(x => x.Index + (x.OffEntitiesOnly ? "?" : "")));
+        Check(show(t["a"]) == "143?" && show(t["b"]) == "49,194?,200?,206?" && t["c"].Length == 0, "table parse: " + show(t["b"]));
+        Check(Objectives.Slots("mudtown3").Any(x => x.Index == 143 && x.OffEntitiesOnly) && Objectives.Slots("marston1").Any(x => x.Index == 541 && !x.OffEntitiesOnly)
+              && Objectives.Slots("marston5_1").Any(x => x.Index == 49), "known slots, mudtown3's shared with its coach");
+        var g1 = new[] { new Vec3(0, 0, 0), new Vec3(100, 0, 0) };
+        Check(!Objectives.Changed(g1, new[] { new Vec3(3, 0, 0), new Vec3(100, 4, 0) }) && Objectives.Changed(g1, new[] { new Vec3(30, 0, 0), new Vec3(100, 0, 0) })
+              && Objectives.Changed(g1, new[] { new Vec3(0, 0, 0) }), "a goal moved a little is the same goal");
         Check(Objectives.Slots("nope").Length == 0 && Objectives.Slots(null).Length == 0, "unknown mission");
         Check(Objectives.LooksLikeMarker(139267) && !Objectives.LooksLikeMarker(0) && !Objectives.LooksLikeMarker(-5) && !Objectives.LooksLikeMarker(0x1000000L)
               && !Objectives.LooksLikeMarker(0x7FFFFFFF00000001L), "marker handle shape");

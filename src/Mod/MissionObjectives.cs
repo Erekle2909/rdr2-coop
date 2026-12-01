@@ -24,6 +24,7 @@ namespace RDR2Coop.Mod
         // Host
         long _lastMs = -Objectives.SendEveryMs, _sentMs;
         string _sent = "", _mission;
+        List<Vec3> _sentGoals = new List<Vec3>();
         ulong[] _buf = new ulong[0];
         readonly HashSet<string> _noTable = new HashSet<string>();
 
@@ -41,7 +42,8 @@ namespace RDR2Coop.Mod
             if (mission != _mission) { _mission = mission; if (mission != null) CoopScript.Log($"objectives: {mission} keeps its markers in {Objectives.Slots(mission).Length} slots"); }
             string text = Objectives.Encode(goals);
             if (text == _sent && (text.Length == 0 || now - _sentMs < Objectives.ResendMs)) return;
-            if (text != _sent) CoopScript.Log(goals.Count == 0 ? "objectives: none now" : $"objectives: {mission}: {string.Join("; ", goals)}");
+            if (Objectives.Changed(_sentGoals, goals)) CoopScript.Log(goals.Count == 0 ? "objectives: none now" : $"objectives: {mission}: {string.Join("; ", goals)}");
+            _sentGoals = goals;
             link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
             if (text.Length == 0) link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);   // the last word, twice
             _sent = text; _sentMs = now;
@@ -50,7 +52,7 @@ namespace RDR2Coop.Mod
         List<Vec3> Read(string mission)
         {
             var found = new List<Vec3>();
-            int[] slots = Objectives.Slots(mission);
+            var slots = Objectives.Slots(mission);
             if (slots.Length == 0)
             {
                 if (_noTable.Add(mission)) CoopScript.Log($"objectives: no marker slots known for {mission}: guests follow the host there");
@@ -59,16 +61,17 @@ namespace RDR2Coop.Mod
             if (!ScriptMemory.Check(ScriptMemory.GameDir())) return found;
             uint hash = MISC.GET_HASH_KEY(mission);
             if (ScriptMemory.Info(hash, out int size, out int sp) <= 0) return found;
-            int first = slots[0], last = slots[slots.Length - 1], limit = sp > 0 && sp <= size ? sp : size;
+            int first = slots[0].Index, last = slots[slots.Length - 1].Index, limit = sp > 0 && sp <= size ? sp : size;
             if (last >= limit) return found;
             int count = last - first + 1;
             if (_buf.Length < count) _buf = new ulong[count];
             for (int at = 0; at < count; at += 16384)
                 if (ScriptMemory.Read(hash, first + at, _buf, at, Math.Min(16384, count - at)) <= 0) return found;
-            foreach (int s in slots)
+            foreach (var s in slots)
             {
-                ulong v = _buf[s - first];
-                if (!Objectives.LooksLikeMarker((long)v) || !MAP.DOES_BLIP_EXIST((int)v)) continue;
+                ulong v = _buf[s.Index - first];
+                if (!Objectives.LooksLikeMarker((long)v) || Blips.Mine.Contains((int)v) || !MAP.DOES_BLIP_EXIST((int)v)) continue;
+                if (s.OffEntitiesOnly && MAP._IS_BLIP_ATTACHED_TO_ANY_ENTITY((int)v)) continue;   // an enemy's, a friend's or the wagon's marker
                 found.Add(CoopScript.ToNet(MAP.GET_BLIP_COORDS((int)v)));
             }
             return Objectives.Pick(found, CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())));
@@ -86,7 +89,14 @@ namespace RDR2Coop.Mod
         public void GuestTick(bool member, string hostName, long now)
         {
             var want = On && member && now - _lastAtMs < Objectives.StaleMs ? _last : new List<Vec3>();
-            if (want.Count == _shown.Count && want.Zip(_shown, (a, b) => a.Equals(b)).All(x => x) && _blips.All(b => MAP.DOES_BLIP_EXIST(b))) return;
+            bool alive = _blips.All(b => MAP.DOES_BLIP_EXIST(b));
+            if (alive && want.Count == _shown.Count && want.Zip(_shown, (a, b) => a.Equals(b)).All(x => x)) return;
+            if (alive && want.Count > 0 && want.Count == _blips.Count && !Objectives.Changed(_shown, want))
+            {
+                for (int i = 0; i < want.Count; i++) MAP.SET_BLIP_COORDS(_blips[i], CoopScript.ToGame(want[i]));   // the same goals, moved a little
+                _shown.Clear(); _shown.AddRange(want);
+                return;
+            }
             Clear();
             if (want.Count == 0) { CoopScript.Log("objectives: the host's are off our map"); return; }
             // Names come from strangers: no ~ < > (the game's text markup).

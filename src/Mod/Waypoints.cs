@@ -66,7 +66,7 @@ namespace RDR2Coop.Mod
             var want = Objectives.Route(link.IAmHost, own, MissionProbe.StoryMission, MissionObjectives.Goals,
                                         CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())),
                                         _marks.TryGetValue(link.HostId, out var host) ? host.At : (Vec3?)null);
-            if (Nullable.Equals(want, _route)) return;
+            if (want == null ? _route == null : _route != null && Near(want.Value, _route.Value)) return;   // a goal on the move: not a new route every second
             ClearRoute();
             if (want == null) return;
             var to = want.Value;
@@ -107,6 +107,8 @@ namespace RDR2Coop.Mod
             Blips.Remove(ref m.Blip);
             _marks.Remove(id);
         }
+
+        static bool Near(Vec3 a, Vec3 b) => Math.Abs(a.X - b.X) < Objectives.Moved && Math.Abs(a.Y - b.Y) < Objectives.Moved;
 
         void ClearRoute()
         {
