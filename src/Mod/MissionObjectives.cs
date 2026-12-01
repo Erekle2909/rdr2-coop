@@ -26,7 +26,8 @@ namespace RDR2Coop.Mod
         string _sent = "", _mission;
         List<Vec3> _sentGoals = new List<Vec3>();
         ulong[] _buf = new ulong[0];
-        readonly HashSet<string> _noTable = new HashSet<string>();
+        readonly HashSet<string> _noTable = new HashSet<string>(), _why = new HashSet<string>();
+        string _raw = "";
 
         // Guest
         List<Vec3> _last = new List<Vec3>();
@@ -58,23 +59,35 @@ namespace RDR2Coop.Mod
                 if (_noTable.Add(mission)) CoopScript.Log($"objectives: no marker slots known for {mission}: guests follow the host there");
                 return found;
             }
-            if (!ScriptMemory.Check(ScriptMemory.GameDir())) return found;
+            if (!ScriptMemory.Check(ScriptMemory.GameDir())) { Why(mission, "the script memory reader isn't ready"); return found; }
             uint hash = MISC.GET_HASH_KEY(mission);
-            if (ScriptMemory.Info(hash, out int size, out int sp) <= 0) return found;
+            if (ScriptMemory.Info(hash, out int size, out int sp) <= 0) { Why(mission, "its script thread wasn't found"); return found; }
             int first = slots[0].Index, last = slots[slots.Length - 1].Index, limit = sp > 0 && sp <= size ? sp : size;
-            if (last >= limit) return found;
+            if (last >= limit) { Why(mission, $"its statics end before slot {last} (size {size}, stack at {sp}): the table doesn't fit this game"); return found; }
             int count = last - first + 1;
             if (_buf.Length < count) _buf = new ulong[count];
             for (int at = 0; at < count; at += 16384)
-                if (ScriptMemory.Read(hash, first + at, _buf, at, Math.Min(16384, count - at)) <= 0) return found;
+                if (ScriptMemory.Read(hash, first + at, _buf, at, Math.Min(16384, count - at)) <= 0) { Why(mission, "its statics couldn't be read"); return found; }
+            var raw = new List<string>();
             foreach (var s in slots)
             {
                 ulong v = _buf[s.Index - first];
+                if (v != 0) raw.Add($"{s.Index}={v:X}");
                 if (!Objectives.LooksLikeMarker((long)v) || Blips.Mine.Contains((int)v) || !MAP.DOES_BLIP_EXIST((int)v)) continue;
                 if (s.OffEntitiesOnly && MAP._IS_BLIP_ATTACHED_TO_ANY_ENTITY((int)v)) continue;   // an enemy's, a friend's or the wagon's marker
                 found.Add(CoopScript.ToNet(MAP.GET_BLIP_COORDS((int)v)));
             }
+            // What the slots hold, when it changes (a few times a mission): shows a slot that holds something the table
+            // didn't expect, or a mission that keeps its markers elsewhere.
+            string rawText = string.Join(" ", raw.Take(24)) + (raw.Count > 24 ? $" (+{raw.Count - 24})" : "");
+            if (rawText != _raw) { _raw = rawText; CoopScript.Log($"objectives: {mission} slots: {(rawText.Length == 0 ? "all empty" : rawText)}, {found.Count} marker(s)"); }
             return Objectives.Pick(found, CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())));
+        }
+
+        // Why a mission's markers weren't read: once a mission and reason.
+        void Why(string mission, string why)
+        {
+            if (_why.Add(mission + why)) CoopScript.Log($"objectives: can't read {mission}'s markers: {why}");
         }
 
         public void OnNotice(byte from, string text, ServerLink link, long now)

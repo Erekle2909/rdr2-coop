@@ -123,7 +123,7 @@ namespace RDR2Coop.Mod
         uint _mountSig;
         int _lastMount;
         Vector3 _travelTo;
-        string _travelName = "";
+        string _travelName = "", _goToMission = "";
         long _lastRevivePrompt;
         bool _enrageNoticeShown;
         long _lastLookCheck;
@@ -254,6 +254,7 @@ namespace RDR2Coop.Mod
                 && float.TryParse(to[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tz)
                 ? new Vector3(tx, ty, tz) : new Vector3(-283f, 790f, 118f);
             _travelName = ini.Get("Testing", "TravelName", "Valentine");
+            _goToMission = ini.Get("Testing", "GoToMission", "").Trim();
             Visuals.Load(ini);
             Sync.Load(ini);
             Extras.Load(ini);
@@ -694,6 +695,7 @@ namespace RDR2Coop.Mod
                 foreach (var bm in _bubbleMirrors.Values) bm.AfterGap();
             }
             _missionProbe.Tick(now);
+            if (_goToMission.Length > 0) GoToMission();
             _missionRoles.Tick(now);
             _missionRec?.Tick(now, h => _remotes.Values.Any(r => r.Puppet != null && r.Puppet.Handle == h) ? "partner" : null);
             _missionBlock.Tick(!Sync.OwnMissionsAsGuest && _link != null && _link.State == LinkState.Connected && !_link.IAmHost, now);
@@ -1449,6 +1451,7 @@ namespace RDR2Coop.Mod
                 CLOCK.SET_CLOCK_TIME(_clockHour, 0, 0);   // a partner hosting sends their clock again: this is for testing alone
                 Say($"Co-op: the time is now {_clockHour:00}:00");
                 Log($"testing: clock set to {_clockHour:00}:00");
+                StartTrace();   // a jump in time sets off many scripts at once: with [Testing] TraceJoins, the next 20 s are traced
             }
             else if (e.KeyCode == _spawnWagonKey)
             {
@@ -1543,6 +1546,24 @@ namespace RDR2Coop.Mod
                 MAP.SET_BLIP_COORDS(r.FarBlip, ToGame(r.Last.Position));
                 r.FarBlipMs = now;
             }
+        }
+
+        // Testing aid ([Testing] GoToMission=list, or a mission's script name): once after loading, logs the story
+        // missions this save offers and travels to the named one's start point, so its own start trigger runs.
+        void GoToMission()
+        {
+            string want = _goToMission;
+            _goToMission = "";
+            if (!MissionProbe.GlobalsOk) { Log("go to mission: the script globals don't match this game, no mission list"); return; }
+            var me = Peds.Position(PLAYER.PLAYER_PED_ID());
+            var offered = MissionProbe.Offered(out int done, out int count);
+            Log($"go to mission: this save has finished {done} of its {count} story missions and offers {offered.Count}: " +
+                string.Join("; ", offered.Select(o => $"{o.name} at {o.at.X:0},{o.at.Y:0},{o.at.Z:0} ({(o.at - me).Length():0} m)")));
+            if (want.Equals("list", StringComparison.OrdinalIgnoreCase)) return;
+            var pick = offered.FirstOrDefault(o => o.name.Equals(want, StringComparison.OrdinalIgnoreCase));
+            if (pick.name == null) { Log($"go to mission: {want} is not offered here"); return; }
+            Log($"go to mission: travelling to {pick.name}'s start");
+            TravelTo(pick.at, pick.name);
         }
 
         // Testing aid: there in one go, horse and all, on the ground.

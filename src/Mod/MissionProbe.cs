@@ -37,6 +37,7 @@ namespace RDR2Coop.Mod
         // self-check says they fit this game.
         const int StoryMissionTable = 1835011, StoryMissionSize = 74;   // [79]: .f_3 script name
         const int StageInfo = 1572864;          // .f_8 mission record, .f_9 checkpoint, .f_10 next stage
+        const int MissionRecords = 12106;       // [record]: .f_1 its state (5: done)
         const int SceneHandle = 43800, SceneLabelGlobal = 43802;   // the anim scene story cutscenes play in
 
         public static bool GlobalsOk { get; private set; }
@@ -93,6 +94,27 @@ namespace RDR2Coop.Mod
             CoopScript.Log(running != null ? $"story mission running: {running}" : $"story mission ended: {Running}");
             Running = running;
             return true;
+        }
+
+        /// <summary>Testing ([Testing] GoToMission): the story missions whose start marker is up in this save, and where they
+        /// start; done: how many the save has finished (state 5 in the story scripts' mission records, Global_12106).</summary>
+        internal static List<(string name, RDR2.Math.Vector3 at)> Offered(out int done, out int count)
+        {
+            var list = new List<(string, RDR2.Math.Vector3)>();
+            done = 0; count = 0;
+            if (!GlobalsOk) return list;
+            int entries = Math.Max(0, Math.Min(GInt(StoryMissionTable), 128));
+            for (int i = 0; i < entries; i++)
+            {
+                int b = StoryMissionTable + 1 + StoryMissionSize * i, rec = GInt(b + 1);
+                if (rec <= 0 || rec >= 771) continue;   // the table's unused tail
+                count++;
+                if (GInt(MissionRecords + 1 + 7 * rec + 1) == 5) done++;
+                if (GInt(b + Net.MissionMarkers.MarkerField) == 0) continue;
+                int s = b + Net.MissionMarkers.StartField;
+                list.Add((GlobalText(b + 3, 32), new RDR2.Math.Vector3(GFloat(s), GFloat(s + 1), GFloat(s + 2))));
+            }
+            return list;
         }
 
         // Story cutscenes are anim scenes (not the game's "cutscene" system, so

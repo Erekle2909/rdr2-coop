@@ -258,6 +258,7 @@ static class FakePlayer
         };
         link.Disconnected += r => Console.WriteLine("disconnected: " + r);
         string heardWaypoint = null;   // the game repeats its waypoint every 10 s: print changes only
+        var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
             if (hostworld && n.Kind == NoticeKind.WorldShare)
@@ -288,6 +289,14 @@ static class FakePlayer
             if (n.Kind == NoticeKind.Contest && mode == "contest") { ContestMode.Heard(link, from, n.Text, clock.ElapsedMilliseconds); return; }
             if (n.Kind == NoticeKind.Table && mode == "tables") { TableMode.Heard(link, from, n.Text, clock.ElapsedMilliseconds); return; }
             if (n.Kind == NoticeKind.Door && mode != "doors") return;   // the area owner's door list comes every 3 s, near a door or not
+            if (n.Kind == NoticeKind.Conversation || n.Kind == NoticeKind.Objective)   // repeated every 0.5 s / 5 s: print changes only
+            {
+                string key = n.Kind == NoticeKind.Conversation ? "c" : "o";
+                if (heardRepeat.TryGetValue(key, out var was) && was == n.Text) return;
+                heardRepeat[key] = n.Text;
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} {n.Kind} from player {from}: " + (string.IsNullOrEmpty(n.Text) ? "(none)" : n.Text.Replace("\n", " | ")));
+                return;
+            }
             Console.WriteLine($"notice from player {from} ({n.Kind}):\n  " + (n.Text ?? "").Replace("\n", "\n  "));
         };
         link.NoticeReceived += (from, n) => DoorsHeard(n);
