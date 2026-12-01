@@ -947,6 +947,7 @@ namespace RDR2Coop.Mod
                     }
                 }
             }
+            CheckFriendlyFireLanded(me, now);
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
 
@@ -1117,6 +1118,26 @@ namespace RDR2Coop.Mod
 
         // Someone else's game hitting our character (EntityId 0), or our NPC (EntityId > 0).
         long _hitLogMs;
+
+        // A partner's shot on us: its bullet is fired at the hit bone for the game's own impact and flinch.
+        // Half a second later we check it landed; if it missed (cover, a bone that moved), the damage goes in directly.
+        struct FfCheck { public int Health, Damage, Bone, Inflictor; public long AtMs; public bool Applied; }
+        FfCheck _ffCheck;
+
+        void CheckFriendlyFireLanded(Ped me, long now)
+        {
+            if (_ffCheck.AtMs == 0 || now - _ffCheck.AtMs < 500) return;
+            var c = _ffCheck;
+            _ffCheck = default;
+            if (me == null || !me.Exists()) return;
+            int health = ENTITY.GET_ENTITY_HEALTH(me.Handle);
+            if (!c.Applied && health >= c.Health && !me.IsDead)
+            {
+                PED.APPLY_DAMAGE_TO_PED(me.Handle, c.Damage, 0, c.Bone, Peds.Exists(c.Inflictor) ? c.Inflictor : 0);
+                Log($"friendly fire: the bullet missed, damage applied directly (health {c.Health} -> {ENTITY.GET_ENTITY_HEALTH(me.Handle)})");
+            }
+            else Log($"friendly fire: health {c.Health} -> {health}");
+        }
         void OnHit(byte from, Hit hit)
         {
             if (!Hit.Sane(hit.Damage)) return;
@@ -1155,6 +1176,7 @@ namespace RDR2Coop.Mod
                 sr.Puppet?.FlashThreat(me.Position);
                 if (_down.WouldFinish(dmg)) { _down.GoDown($"shot by {_link.NameOf(from)}"); return; }
                 bool shotFx = false;
+                _ffCheck = new FfCheck { Health = ENTITY.GET_ENTITY_HEALTH(me.Handle), Damage = dmg, Bone = hit.Bone, Inflictor = inflictor, AtMs = nowMs };
                 if (inflictor != 0 && WEAPON.IS_WEAPON_VALID(hit.Weapon) && (WEAPON.IS_WEAPON_A_GUN(hit.Weapon) || WEAPON.IS_WEAPON_BOW(hit.Weapon)))
                 {
                     // Shoot a full-damage bullet through the actual hit bone (default ID_SKEL_SPINE3 = 14413) from the
@@ -1170,7 +1192,7 @@ namespace RDR2Coop.Mod
                     MISC.SHOOT_SINGLE_BULLET_BETWEEN_COORDS(fromPos, toPos, dmg, true, hit.Weapon, inflictor, true, false, -1f, false);
                     shotFx = true;
                 }
-                if (!shotFx) PED.APPLY_DAMAGE_TO_PED(me.Handle, dmg, 0, hit.Bone, inflictor);
+                if (!shotFx) { PED.APPLY_DAMAGE_TO_PED(me.Handle, dmg, 0, hit.Bone, inflictor); _ffCheck.Applied = true; }
                 return;
             }
             // Only the game that runs our area has NPCs that can reach us.

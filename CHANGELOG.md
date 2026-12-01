@@ -12,6 +12,9 @@ the server's relay.py together with the mod.
   flash the threat arc. No protocol change: older versions ignore it.
 - Tests: relay.py tests fall back to `python` where `python3` is missing
   (Windows).
+- Tools: `tools/ingame.py` runs checks against a live game without the
+  keyboard: build and deploy, reload (Insert), a FakePlayer scenario,
+  screenshots and log assertions (`ingame.py ff` for friendly fire).
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC
