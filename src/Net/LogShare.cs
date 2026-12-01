@@ -30,6 +30,17 @@ namespace RDR2Coop.Net
         public static string QuestionFor(string version) => IsBeta(version) ? Question
             : "Co-op: send your co-op logs to the developer automatically, to help fix bugs? Y = yes, N = no. Addresses and folders are removed first.";
 
+        /// <summary>This fork's log store (log-server/, on the maintainer's Cloudflare account).</summary>
+        public const string DefaultStore = "https://rdr2coop-logs.erekle-rdr2coop.workers.dev/v1/upload";
+
+        /// <summary>[Testing] LogStore=: empty is this fork's store, Off (or No) turns log sharing off, anything else is used as given.</summary>
+        public static string StoreFrom(string setting)
+        {
+            string s = (setting ?? "").Trim();
+            if (s.Length == 0) return DefaultStore;
+            return s.Equals("off", StringComparison.OrdinalIgnoreCase) || s.Equals("no", StringComparison.OrdinalIgnoreCase) ? "" : s;
+        }
+
         public static Consent Parse(string setting)
         {
             string s = (setting ?? "").Trim();

@@ -5,7 +5,7 @@
   tools/fetch-logs.py <key> [out]     download one (to out, default ./logs/<basename>)
 Needs ~/.config/rdr2-coop/logs-read-token (mode 600)."""
 import datetime, json, os, sys, urllib.request, urllib.parse
-URL = "https://rdr2coop-logs.beese.workers.dev"
+URL = "https://rdr2coop-logs.erekle-rdr2coop.workers.dev"   # this fork's store (log-server/)
 TOKEN = open(os.path.expanduser("~/.config/rdr2-coop/logs-read-token")).read().strip()
 def get(path):
     return urllib.request.urlopen(urllib.request.Request(URL + path, headers={"Authorization": "Bearer " + TOKEN, "User-Agent": "rdr2coop-fetch-logs/1"}), timeout=60).read()

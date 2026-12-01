@@ -1,7 +1,7 @@
-// Log uploads from beta builds of RDR2 Co-op (the author, 25 Oct: "have peoples logs autosend if they use
-// beta versions"). Opt-in in the mod ([Testing] SendLogs=Yes, asked once in game); the mod scrubs addresses
-// and paths before sending. POST /v1/upload stores the body in R2 (size-capped, text only); GET /v1/list and
-// /v1/get?key= read it back with the author's LOG_READ_TOKEN. Objects expire after 30 days (R2 lifecycle rule 'keep-30-days').
+// Opt-in log uploads from RDR2 Co-op (Erekle fork). The mod asks the player once (Y/N on screen) and scrubs
+// addresses and user folders before sending. POST /v1/upload stores the body in D1 (size-capped, text only);
+// GET /v1/list and /v1/get?key= read it back with LOG_READ_TOKEN (tools/fetch-logs.py). No IP is kept.
+// Logs older than KEEP_DAYS are deleted by the daily cron. (Upstream kept them in R2; D1 needs no card on the free plan.)
 import { keyFor, fieldsFrom } from './logic.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -27,22 +27,34 @@ export default {
       if (len > max) return json({ ok: false, why: 'too big' }, 413)
       const body = await req.arrayBuffer()
       if (body.byteLength > max || body.byteLength === 0) return json({ ok: false, why: 'too big or empty' }, 413)
-      const key = keyFor(f, Date.now())
-      await env.LOGS.put(key, body, { httpMetadata: { contentType: 'text/plain; charset=utf-8' },
-        customMetadata: { name: String(f.name ?? '').slice(0, 64), version: f.version, build: f.build.slice(0, 16), why: f.why.slice(0, 64), derived: f.derived ? 'yes' : '', ip: req.headers.get('cf-connecting-ip') ?? '' } })
+      const now = Date.now()
+      const key = keyFor(f, now)
+      await env.DB.prepare('INSERT OR REPLACE INTO logs (key, uploaded, size, name, version, build, why, derived, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(key, new Date(now).toISOString(), body.byteLength, String(f.name ?? '').slice(0, 64), f.version, f.build.slice(0, 16),
+              f.why.slice(0, 64), f.derived ? 'yes' : '', new TextDecoder().decode(body)).run()
       return json({ ok: true, id: key })
     }
     if (url.pathname.startsWith('/v1/') && req.method === 'GET') {
       if (!sameSecret((req.headers.get('authorization') || '').replace(/^Bearer /, ''), env.LOG_READ_TOKEN)) return new Response('no', { status: 401 })
-      if (url.pathname === '/v1/list') {   // one page; the caller passes back `cursor` until it's gone. Old logs expire by the bucket's lifecycle rule.
-        const list = await env.LOGS.list({ prefix: url.searchParams.get('prefix') || 'logs/', cursor: url.searchParams.get('cursor') || undefined, limit: 1000, include: ['customMetadata'] })
-        return json({ objects: list.objects.map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, meta: o.customMetadata })), cursor: list.truncated ? list.cursor : null })
+      if (url.pathname === '/v1/list') {   // one page, in key order; the caller passes back `cursor` (the last key) until it's null
+        const prefix = url.searchParams.get('prefix') || 'logs/', after = url.searchParams.get('cursor') || ''
+        const { results } = await env.DB.prepare('SELECT key, size, uploaded, name, version, build, why, derived FROM logs WHERE substr(key, 1, ?) = ? AND key > ? ORDER BY key LIMIT 1001')
+          .bind(prefix.length, prefix, after).all()
+        const page = results.slice(0, 1000)
+        return json({ objects: page.map(r => ({ key: r.key, size: r.size, uploaded: r.uploaded,
+                                                meta: { name: r.name, version: r.version, build: r.build, why: r.why, derived: r.derived } })),
+                      cursor: results.length > 1000 ? page[page.length - 1].key : null })
       }
       if (url.pathname === '/v1/get') {
-        const o = await env.LOGS.get(url.searchParams.get('key') || '')
-        return o ? new Response(o.body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }) : new Response('not found', { status: 404 })
+        const r = await env.DB.prepare('SELECT body FROM logs WHERE key = ?').bind(url.searchParams.get('key') || '').first()
+        return r ? new Response(r.body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }) : new Response('not found', { status: 404 })
       }
     }
-    return new Response('RDR2 Co-op beta log store.\n')
+    return new Response('RDR2 Co-op (Erekle fork) log store.\n')
+  },
+
+  async scheduled(event, env) {
+    const cutoff = new Date(Date.now() - Number(env.KEEP_DAYS || 30) * 86400000).toISOString()
+    await env.DB.prepare('DELETE FROM logs WHERE uploaded < ?').bind(cutoff).run()
   },
 }

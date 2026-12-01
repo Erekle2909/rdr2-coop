@@ -110,8 +110,11 @@ IN GAME
   every 30 minutes while you play) and the menu offers "Update to x": it
   installs only releases signed by the mod (press Insert to load it).
   UpdateCheck=No in RDR2Coop.ini turns that off.
-  Co-op logs: nothing is uploaded. Log sharing only exists when LogStore= in
-  RDR2Coop.ini names an upload endpoint (it is empty by default).
+  Co-op logs: the mod asks once whether to send its logs to the fork's
+  developer (Y or N). With a yes they go up now and then, with addresses,
+  server names and user folders removed; F10 > More switches it later, and
+  LogStore=Off in RDR2Coop.ini turns the question off. Nothing goes without
+  your yes.
   While you fish, play a mini-game (poker, blackjack, dominoes, five finger
   fillet), take a bath, sit in the barber's chair or watch a show, co-op leaves
   your game alone until you're done (no fades or moves, your own world around

@@ -1922,6 +1922,10 @@ static class NetTests
     static void BetaLogs()
     {
         Check(LogShare.IsBeta("0.9.0-beta.6") && LogShare.IsBeta("0.7.4-test") && !LogShare.IsBeta("0.7.3"), "betas and test builds have a dash");
+        Check(LogShare.StoreFrom("") == LogShare.DefaultStore && LogShare.StoreFrom(null) == LogShare.DefaultStore, "empty LogStore: the fork's store");
+        Check(LogShare.StoreFrom(" Off ") == "" && LogShare.StoreFrom("no") == "", "LogStore=Off turns sharing off");
+        Check(LogShare.StoreFrom("https://x.test/v1/upload") == "https://x.test/v1/upload", "another store as given");
+        Check(LogShare.DefaultStore.StartsWith("https://") && LogShare.DefaultStore.EndsWith("/v1/upload"), "the default is an https upload URL");
         Check(LogShare.EveryFor("0.9.0-beta.8.4") == LogShare.EveryMs && LogShare.EveryFor("0.7.62") == LogShare.StableEveryMs, "betas send every 10 minutes, stable every 30");
         Check(LogShare.Label("0.7.62") == "Co-op logs" && LogShare.Label("0.9.0-beta.8.4") == "Beta logs" && LogShare.QuestionFor("0.7.62").Contains("Y = yes"), "stable asks too, in its own words");
         Check(LogShare.Parse("Yes") == LogShare.Consent.Yes && LogShare.Parse(" no") == LogShare.Consent.No && LogShare.Parse("") == LogShare.Consent.Unasked && LogShare.Parse("maybe") == LogShare.Consent.Unasked, "consent words");

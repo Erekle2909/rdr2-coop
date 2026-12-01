@@ -3,6 +3,12 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- Co-op logs can be shared with the fork's developer again, on this fork's own
+  log store: the mod asks once (Y/N), sends nothing without a yes, removes
+  addresses and folders first, and F10 > More switches it later. LogStore=Off
+  turns the question off.
+
 ## 0.9.0-beta.10 (beta, 1 Dec 2026) - protocol 14
 - The Windows installer is back: RDR2CoopSetup.exe is in the mod zip. It finds
   the game, installs or updates ScriptHookRDR2, installs the mod and asks for

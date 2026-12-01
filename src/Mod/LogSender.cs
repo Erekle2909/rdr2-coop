@@ -1,5 +1,5 @@
-// Log uploads are off in this fork unless [Testing] LogStore= names an upload endpoint: with it empty
-// nothing asks, nothing is sent, and the menu row and status line are hidden.
+// Log uploads go to this fork's own store (LogShare.DefaultStore, log-server/), only after the player says yes.
+// [Testing] LogStore=Off turns sharing off entirely: nothing asks, nothing is sent, the menu row and status line are hidden.
 //
 // The game side of sharing logs with the author (rules and scrubbing: Net/LogShare.cs). Every build asks
 // once ([Testing] SendLogs= empty): the question stays on screen for a while, Y or N is written to the ini.
@@ -46,8 +46,8 @@ namespace RDR2Coop.Mod
             _iniPath = iniPath;
             _scripts = Path.GetDirectoryName(iniPath) ?? "scripts";
             _name = name; _version = version; _startedMs = now;
-            _store = ini.Get("Testing", "LogStore", "").Trim();
-            if (!Enabled) { _consent = LogShare.Consent.No; CoopScript.Log("logs: uploads off (no [Testing] LogStore)"); return; }
+            _store = LogShare.StoreFrom(ini.Get("Testing", "LogStore", ""));
+            if (!Enabled) { _consent = LogShare.Consent.No; CoopScript.Log("logs: uploads off ([Testing] LogStore=Off)"); return; }
             _consent = LogShare.Parse(ini.Get("Testing", "SendLogs", ""));
             _install = ini.Get("Testing", "LogsInstall", "").Trim();
             if (_consent == LogShare.Consent.Unasked) { _askedAt = now; CoopScript.Log("beta logs: asking for consent (Y/N on screen)"); }
