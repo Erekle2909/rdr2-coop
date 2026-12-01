@@ -60,8 +60,9 @@ fine: the mission party (F10 twice) brings friends to them.
 The host's game runs it: `RunServer=Yes` in their RDR2Coop.ini (`src/Net/Relay.cs`,
 with UPnP from `src/Net/Upnp.cs`); friends point `Server=` at the host, or find it with
 the in-game server browser (F10 twice): servers on their network answer a broadcast, and
-hosts with `Public=Yes` appear in the online room list (`list-server/`, a Cloudflare
-Worker; `src/Net/RoomList.cs` is the game's side).
+with `ListServer=` set to an online room list (`list-server/`, a Cloudflare Worker you can
+deploy yourself; `src/Net/RoomList.cs` is the game's side), hosts with `Public=Yes`
+appear there too. There is no default list: without one, games are found on the LAN.
 
 For an always-on room there's the standalone `server/relay.py` (Python 3, no
 dependencies; Windows, macOS or Linux): `python3 relay.py --password YOUR-PASSWORD`

@@ -14,6 +14,8 @@ the server's relay.py together with the mod.
   [Testing] LogStore names an endpoint (nothing is asked or sent by default),
   and the update check and one-press update follow this fork's GitHub
   releases, signed with this fork's own release key.
+- No default online room list: the co-op menu finds games on the home network;
+  ListServer= points it at a list you run (list-server/).
 - Tests: relay.py tests fall back to `python` where `python3` is missing
   (Windows).
 - Tools: `tools/ingame.py` runs checks against a live game without the

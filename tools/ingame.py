@@ -31,7 +31,7 @@ MOD_LOG = os.path.join(SCRIPTS, "RDR2Coop.log")
 CORE_LOG = os.path.join(SCRIPTS, "RDR2Coop.Core.log")
 INI = os.path.join(SCRIPTS, "RDR2Coop.ini")
 TITLE = "Red Dead Redemption 2"
-VK = {"insert": 0x2D, "f10": 0x79, "f9": 0x78, "escape": 0x1B, "enter": 0x0D, "backspace": 0x08}
+VK = {"insert": 0x2D, "f10": 0x79, "f9": 0x78, "escape": 0x1B, "enter": 0x0D, "backspace": 0x08, "q": 0x51, "e": 0x45}
 EXTENDED = {0x2D}
 
 

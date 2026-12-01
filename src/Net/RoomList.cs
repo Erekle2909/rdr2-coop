@@ -127,7 +127,7 @@ namespace RDR2Coop.Net
             if (s.Length == 0) return fallback;
             if (s.Equals("off", StringComparison.OrdinalIgnoreCase)) return "";
             if (Uri.TryCreate(s, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)) return s;
-            note = $"ListServer={s} in RDR2Coop.ini isn't a web address (it's the online room list, not your server): using the mod's own list";
+            note = $"ListServer={s} in RDR2Coop.ini isn't a web address (it's the online room list, not your server): ignored";
             return fallback;
         }
 

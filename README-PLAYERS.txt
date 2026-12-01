@@ -42,7 +42,8 @@ PLAYING TOGETHER
      the box can hide behind the game, so alt-tab and click Allow (tick
      Public too). The Windows installer sets this up for you.
   Friends: press F10 twice in game to open the co-op menu. It shows co-op
-     games on your home network, and games whose host set Public=Yes online.
+     games on your home network (and, when ListServer= names an online list,
+     games whose host set Public=Yes there).
      Pick one with the arrow keys (F searches the list by name), press Enter
      and type its password. The choice is saved, so next time you join it
      straight away.
@@ -50,8 +51,8 @@ PLAYING TOGETHER
        Server=the address the host gives you
        Password=the host's password
      On the same home network, use the host PC's local address (192.168...).
-  Listing your game online (host): Public=Yes (the installers ask), and
-     RoomName= for its name. Anyone can then see it and your internet address
+  Listing your game online (host): set ListServer= to an online list, then
+     Public=Yes and RoomName= for its name. Anyone can then see it and your internet address
      in the browser; they still need your password to join. It drops off a
      few minutes after your game closes.
   If the host's game closes, the session ends for everyone until it's back.
