@@ -191,7 +191,7 @@ def main():
             f"- `RDR2-Coop-Linux-Installer-{version}.zip`: `python3 setup.py` for Steam + Proton (unpack beside the mod zip).\n"
             f"- `RDR2Coop.net9.dll`, `latest.txt` and the `.sig` files are for the in-game update.\n\n"
             f"### Changes\n{section}\n")
-        run("gh", "release", "create", f"v{version}", "--draft", "--title", f"RDR2 Co-op (Erekle fork) {version}",
+        run("gh", "release", "create", f"v{version}", "-R", "Erekle2909/rdr2-coop", "--draft", "--title", f"RDR2 Co-op (Erekle fork) {version}",
             "--notes-file", notes_path, *[os.path.join(UP, f) for f in sorted(os.listdir(UP))])
         print(f"draft v{version} created: check it, then publish it as latest (not a pre-release)")
 
