@@ -166,6 +166,13 @@ namespace RDR2Coop.Mod
             _upnpOn = !ini.Get("Coop", "UPnP", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
             _roomName = ini.Get("Coop", "RoomName", name + "'s game");
             bool runServer = ini.Get("Coop", "RunServer", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
+            _shareAddress = ini.Get("Coop", "ShareAddress", "").Trim();
+            // Server= may carry its port (Playit's name.ply.gg:12345): that port wins over Port=.
+            if (!runServer && JoinAddress.TrySplit(server, port, out string serverHost, out int serverPort) && (serverHost != server || serverPort != port))
+            {
+                Log($"Server={server}: {serverHost} port {serverPort}");
+                server = serverHost; port = serverPort;
+            }
             _hostPort = runServer ? port : ini.Get("Coop", "HostPort", ServerLink.DefaultPort);
             _hostPassword = runServer ? password : ini.Get("Coop", "HostPassword", "");
             if (runServer)
@@ -316,6 +323,7 @@ namespace RDR2Coop.Mod
         bool _shdnOff;   // ScriptHookRDRDotNet.asi was switched off at this start: the restart popup says so
 #endif
         long _byNameNoteMs;
+        string _shareAddress = "";   // [Coop] ShareAddress: the host's tunnel address (Playit), shown to hand to friends
         string _installNote;   // InstallCheck's finding at start: said twice once the game is up
         int _installNoteLeft;
         long _installNoteMs;
@@ -539,7 +547,7 @@ namespace RDR2Coop.Mod
         // choice is saved, so the next start goes straight back there.
         BuiltInServer StartOwnServer(string password)
         {
-            var b = BuiltInServer.Start(_hostPort, password, _upnpOn, _roomName, _public && _listServer.Length > 0 ? _listServer : null, out string why);
+            var b = BuiltInServer.Start(_hostPort, password, _upnpOn, _roomName, _public && _listServer.Length > 0 ? _listServer : null, _shareAddress, out string why);
             if (why != null) { Log(why); Say(why); }
             return b;
         }
@@ -1413,7 +1421,7 @@ namespace RDR2Coop.Mod
                                                                             + _tables.Doing(p.Id, _link.MyId, _clock.ElapsedMilliseconds)));
                 string area = _owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game";
                 Say((_byNameNote != null ? _byNameNote + " | " : "") + $"Co-op {BuildInfo.Version}: {_link.State} | players: {players} | this area: {area} | NPC copies: {_mirror.Count} | {_party.Status}" +
-                    (_builtIn != null ? " | " + _builtIn.Status : "") + (_updater?.Available != null ? $" | {_updater.Available} is out: F10 twice > Update" : "") +
+                    (_builtIn != null ? " | " + _builtIn.Status + (_builtIn.FriendsJoin() is string fj ? " | " + fj : "") : "") + (_updater?.Available != null ? $" | {_updater.Available} is out: F10 twice > Update" : "") +
                     (_browserKey == Keys.None ? $" | {_statusKey} again: server browser" : "") + (_logs?.Status(_clock.ElapsedMilliseconds) is string ls ? " | " + ls : ""));
             }
             else if (e.KeyCode == _pokerFoldKey) Say(PokerWatch.ArmFold());

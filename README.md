@@ -43,6 +43,10 @@ co-op link is off.
   there; keep your old ini if you have one: your settings are in it). Details:
   "INSTALL" in README-PLAYERS.txt.
 
+Over the internet when the host's provider shares their address (CGNAT): Playit (only the
+host installs it; put the tunnel's address in `ShareAddress=`) or Tailscale (everyone installs
+it). Guests join with F10, F and the address. Steps: "PLAYING OVER THE INTERNET" in README-PLAYERS.txt.
+
 Load a story save; a subtitle says when you've joined. Settings live in
 `scripts/RDR2Coop.ini`, the logs in `scripts/` (`RDR2Coop.log` the mod, `RDR2Coop.Host.log` the loader,
 `RDR2Coop.Core.log` the script host) in the game folder.

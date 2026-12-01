@@ -55,8 +55,10 @@ PLAYING TOGETHER
      Pick one with the arrow keys (F searches the list by name), press Enter
      and type its password. The choice is saved, so next time you join it
      straight away.
+     Joining over the internet: F10 twice, F, then type the address the host
+     gives you (like name.ply.gg:12345 or 100.x.y.z) and the password.
      Or by hand, in scripts/RDR2Coop.ini:
-       Server=the address the host gives you
+       Server=the address the host gives you (with its :port if it has one)
        Password=the host's password
      On the same home network, use the host PC's local address (192.168...).
   Listing your game online (host): set ListServer= to an online list, then
@@ -64,8 +66,35 @@ PLAYING TOGETHER
      in the browser; they still need your password to join. It drops off a
      few minutes after your game closes.
   If the host's game closes, the session ends for everyone until it's back.
-  Nobody can host (the router won't open the port)? Run a separate server
-     (below) somewhere that can.
+  Friends can't join over the internet? See PLAYING OVER THE INTERNET.
+
+PLAYING OVER THE INTERNET (when the router won't open the port)
+  Many providers share one internet address between customers (CGNAT); the
+  mod says so when the game starts ("your provider shares your internet
+  address"). Then friends can't reach your game directly. Two free fixes:
+
+  Playit (only the host installs anything; easiest)
+  1. Host: install Playit from https://playit.gg and sign in.
+  2. Add a tunnel: type "UDP", local address 127.0.0.1, local port 27460.
+     Playit gives it an address like name.ply.gg:12345.
+  3. Put that address in scripts/RDR2Coop.ini: ShareAddress=name.ply.gg:12345
+     (the Windows installer asks for it). F10 then shows it as the address
+     to give your friends. Keep Playit running while you host.
+  4. Friends: F10 twice, F, type name.ply.gg:12345, then the password. Or
+     Server=name.ply.gg:12345 in their RDR2Coop.ini (the port is part of it).
+
+  Tailscale (everyone installs it; a private network between your PCs)
+  1. Everyone: install Tailscale from https://tailscale.com and sign in. The
+     host invites friends to their tailnet (or shares their PC with them in
+     Tailscale's admin page).
+  2. Host: nothing else to set: F10 shows your Tailscale address
+     (100.x.y.z:27460).
+  3. Friends: F10 twice, F, type the host's 100.x.y.z, then the password.
+     Or Server=100.x.y.z in their RDR2Coop.ini.
+  Tailscale connects PCs directly when it can, so it can be faster than a
+  tunnel; Playit is simpler because your friends install nothing.
+
+  Or run a separate server (below) somewhere that can open the port.
 
 RUNNING A SEPARATE SERVER (optional: always on, e.g. a Raspberry Pi or VPS)
   1. Unpack the "Server" download anywhere and install Python 3 (python.org;

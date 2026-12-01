@@ -3,6 +3,15 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- Playing over the internet without opening a port: Playit (only the host
+  installs it) and Tailscale (everyone does). F10 shows the addresses to give
+  friends: ShareAddress= (a Playit tunnel's) and this PC's Tailscale address,
+  found by itself. Guests join with F10 > F and the address, or Server= with
+  the port included (name.ply.gg:12345). The Windows installer asks for both.
+- The note for a shared internet address (CGNAT) now says how: Playit or
+  Tailscale.
+
 ## 0.9.0-beta.11 (beta, 1 Dec 2026) - protocol 14
 - Co-op logs can be shared with the fork's developer again, on this fork's own
   log store: the mod asks once (Y/N), sends nothing without a yes, removes

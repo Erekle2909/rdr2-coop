@@ -38,7 +38,7 @@ namespace RDR2Coop.Mod
         const int Rows = 12;
         const int KeyboardPassword = 2;   // KTEXTTYPE_PASSWORD
         const int KeyboardText = 0;       // KTEXTTYPE_DEFAULT
-        const int SearchChars = 30;
+        const int SearchChars = 64;   // room names, or an address like name.ply.gg:12345
 
         readonly string _listServer;          // empty: online list off
         readonly Func<Room, bool> _isOwn;     // our own built-in server, left out
@@ -213,13 +213,24 @@ namespace RDR2Coop.Mod
         {
             DrawLines(new List<(string, Color)>
             {
-                ("Find a game by name", Color.FromArgb(255, 200, 40, 40)),
-                ("Type part of its name, then Enter (empty shows all; Esc goes back)", Color.White),
+                ("Find a game by name, or join by address", Color.FromArgb(255, 200, 40, 40)),
+                ("Type part of its name, or the address the host gave you (like name.ply.gg:12345 or 100.x.y.z), then Enter (Esc goes back)", Color.White),
             });
             int status = MISC.UPDATE_ONSCREEN_KEYBOARD();
             if (status == 1)
             {
-                _filter = RoomList.CleanSearch(MISC.GET_ONSCREEN_KEYBOARD_RESULT(), SearchChars);
+                string typed = RoomList.CleanSearch(MISC.GET_ONSCREEN_KEYBOARD_RESULT(), SearchChars);
+                if (JoinAddress.LooksLikeAddress(typed) && JoinAddress.TrySplit(typed, ServerLink.DefaultPort, out string host, out int port))
+                {
+                    // An address (Playit, Tailscale, port forwarding): straight to its password, no list needed.
+                    _picked = new Room { Name = JoinAddress.Format(host, port), Address = host, Port = port, Version = Protocol.Version, Max = 99 };
+                    CoopScript.Log("browser: joining by address " + _picked.Name);
+                    _mode = Mode.Password;
+                    _keyboardSince = Environment.TickCount;
+                    MISC.DISPLAY_ONSCREEN_KEYBOARD(KeyboardPassword, "", "", "", "", "", "", 64);
+                    return;
+                }
+                _filter = typed;
                 _tab = Array.IndexOf(Tabs, Games);   // a search is for games
                 _selected = FirstIn(_tab);
                 _mode = Mode.List;

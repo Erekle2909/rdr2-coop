@@ -65,9 +65,12 @@ static class Setup
         Console.WriteLine("A few questions (Enter keeps the suggestion):");
         string name = Ask("Your name, shown to the other players", Environment.UserName);
         bool runServer = Yes("Run the co-op server in your game (friends connect to you; no separate server needed)?", false);
-        string server = runServer ? "127.0.0.1" : "";
-        while (server.Length == 0) server = Ask("Co-op server address (ask whoever runs the server)", "");
-        string port = Ask("Server port", "27460");
+        string server = runServer ? "127.0.0.1" : "", port = null;
+        while (server.Length == 0) server = Ask("The host's address (they see it in F10: a Playit one like name.ply.gg:12345, a Tailscale 100.x.y.z, or an internet address)", "");
+        var withPort = Regex.Match(server, @"^([^:\s\[\]]+):(\d{1,5})$");   // Playit's name.ply.gg:12345: the port comes with it
+        if (withPort.Success) { server = withPort.Groups[1].Value; port = withPort.Groups[2].Value; }
+        else port = Ask(runServer ? "Port for your server" : "Server port", "27460");
+        string share = runServer ? Ask("Using Playit (your provider shares your internet address, CGNAT)? Paste your tunnel's address, or Enter to skip", "") : null;
         string password;
         while (true)
         {
@@ -110,6 +113,7 @@ static class Setup
         string ini = Path.Combine(scripts, "RDR2Coop.ini");
         if (!File.Exists(ini) || !File.ReadAllText(ini).Contains("Server="))
             File.Copy(Path.Combine(Here, "scripts", "RDR2Coop.ini"), ini, true);
+        if (share != null) SetIni(ini, new Dictionary<string, string> { { "ShareAddress", share } });
         SetIni(ini, new Dictionary<string, string> { { "Name", name }, { "Server", server }, { "Port", port },
                                                      { "Password", password }, { "PreferHost", host ? "Yes" : "No" },
                                                      { "RunServer", runServer ? "Yes" : "No" } });
@@ -117,9 +121,10 @@ static class Setup
         if (runServer)
         {
             AllowThroughFirewall(game, port);
-            Console.WriteLine("  The server starts with your game and opens UDP " + port + " on your router by itself (UPnP);");
-            Console.WriteLine("  F10 in game shows the address to give your friends. No UPnP on your router: forward UDP");
-            Console.WriteLine("  " + port + " to this PC by hand.");
+            Console.WriteLine("  The server starts with your game and opens UDP " + port + " on your router by itself (UPnP).");
+            Console.WriteLine("  F10 in game shows the address to give your friends. If your provider shares your internet");
+            Console.WriteLine("  address (CGNAT) or UPnP doesn't work: Playit (only you install it; a UDP tunnel to port " + port + ")");
+            Console.WriteLine("  or Tailscale (you and your friends install it). README-PLAYERS.txt: PLAYING OVER THE INTERNET.");
         }
 
         if (useEnrage)

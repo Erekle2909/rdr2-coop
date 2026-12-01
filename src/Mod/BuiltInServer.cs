@@ -18,6 +18,7 @@ namespace RDR2Coop.Mod
         readonly RelayHost _host;
         readonly int _port;
         readonly string _roomName, _listServer;   // _listServer null: not listed online
+        readonly string _share;   // ShareAddress=: a tunnel's address (Playit), handed to friends
         readonly ManualResetEvent _stop = new ManualResetEvent(false);
         volatile Upnp _upnp;
         volatile string _note;
@@ -26,23 +27,33 @@ namespace RDR2Coop.Mod
         public string ListedAs { get; private set; }   // our address in the online list, once listed
         public int Port => _port;
 
-        BuiltInServer(RelayHost host, int port, bool upnp, string roomName, string listServer)
+        BuiltInServer(RelayHost host, int port, bool upnp, string roomName, string listServer, string share)
         {
             _host = host;
             _port = port;
             _roomName = roomName;
             _listServer = listServer;
+            _share = share;
             Status = $"server '{roomName}' on UDP {port}";
-            if (!upnp) Note($"Co-op server running (UDP {port}). UPnP is off: forward UDP {port} to this PC for friends over the internet.");
-            if (upnp || listServer != null) new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
+            if (!upnp) Note($"Co-op server running (UDP {port}). UPnP is off: forward UDP {port} to this PC, or use Playit or Tailscale, for friends over the internet.");
+            new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
+        }
+
+        /// <summary>The addresses friends can join over the internet ("friends join ..."), or null when there's none.
+        /// Tailscale is looked up each time: it can come up after the game started.</summary>
+        public string FriendsJoin()
+        {
+            var u = _upnp;
+            var list = JoinAddress.ForFriends(_share, JoinAddress.LocalTailscale(), u != null && !Shared(u.PublicIp) ? u.PublicIp : null, _port);
+            return list.Count == 0 ? null : "friends join " + string.Join(" or ", list);
         }
 
         // null (and a note saying why) when it can't run.
-        public static BuiltInServer Start(int port, string password, bool upnp, string roomName, string listServer, out string why)
+        public static BuiltInServer Start(int port, string password, bool upnp, string roomName, string listServer, string share, out string why)
         {
             why = null;
             if (string.IsNullOrEmpty(password)) { why = "Co-op: set a Password in RDR2Coop.ini to run the server"; return null; }
-            try { return new BuiltInServer(new RelayHost(port, password, l => CoopScript.Log("server: " + l), roomName), port, upnp, roomName, listServer); }
+            try { return new BuiltInServer(new RelayHost(port, password, l => CoopScript.Log("server: " + l), roomName), port, upnp, roomName, listServer, share); }
             catch (SocketException e)
             {
                 why = $"Co-op: can't run the server, UDP {port} is in use ({e.SocketErrorCode}); joining whatever runs there";
@@ -63,6 +74,8 @@ namespace RDR2Coop.Mod
             try
             {
                 if (upnp) OpenPort();
+                string friends = FriendsJoin();
+                if (friends != null && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note("Co-op server running: " + friends);
                 long nextRenew = Environment.TickCount + RenewMs;
                 string lastError = "";
                 do
@@ -103,11 +116,11 @@ namespace RDR2Coop.Mod
             if (Shared(u.PublicIp))
             {
                 Status += $", port open but {u.PublicIp} is shared";
-                Note($"Co-op server running, but your internet address ({u.PublicIp}) is shared by your provider (CGNAT), so friends can't reach it and it isn't listed online. Run a separate server (server/relay.py) somewhere that can, or use Tailscale or ZeroTier.");
+                Note($"Co-op server running, but your provider shares your internet address ({u.PublicIp}, CGNAT), so friends can't join it directly. Use Playit (only you install it) or Tailscale (everyone does): README-PLAYERS, PLAYING OVER THE INTERNET.");
             }
             else
             {
-                Status += $", friends join {u.PublicIp}:{_port}";
+                Status += ", port open";
                 Note($"Co-op server open to the internet: friends join {u.PublicIp} port {_port}");
             }
         }
