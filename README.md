@@ -11,6 +11,8 @@ Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coo
 original mod to its author; this fork isn't made or supported by them, so please
 report its problems here, not upstream. What differs from upstream and why: FORK.md.
 
+![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
+
 ## Download
 From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):
 - `RDR2-Coop-<version>.zip`: the mod, with the Windows installer (`RDR2CoopSetup.exe`) inside.
@@ -25,11 +27,27 @@ ScriptHookRDR2 up if it's missing. Don't install ScriptHookRDR2DotNet
 (ScriptHookRDRDotNet.asi): with it there, it runs enRage instead and the
 co-op link is off.
 
+### Is it safe?
+- Everything in the downloads is built from the source in this repository (GPL-3.0); you can
+  read it, build it yourself (BUILDING.md) and compare.
+- Windows may warn about `RDR2CoopSetup.exe` ("Windows protected your PC") because it isn't
+  signed with a paid certificate: click "More info", then "Run anyway". It writes to the game
+  folder you pick; ScriptHookRDR2 it downloads from its author's site, checks against a known
+  checksum and keeps a copy in `%LOCALAPPDATA%dr2-coop`.
+- The in-game update installs only files signed with this fork's key, so a changed or
+  swapped download is refused.
+- Besides the games you join or host, your router (UPnP) and a `ListServer=` you set yourself,
+  the mod talks only to GitHub (to look for updates; `UpdateCheck=No` turns that off) and, if you
+  say yes when it asks, to the fork's log store: logs go with addresses, server names and user
+  folders removed (README-PLAYERS.txt, "IN GAME").
+
 ## Install
 - **Windows:** unpack the mod zip anywhere (not in the game folder) and double-click
   `RDR2CoopSetup.exe` in it. It finds the game (Steam, Rockstar or Epic), installs or updates
   ScriptHookRDR2, installs the mod and asks your name, the server, the room password and
   whether you host. Run it again to change settings or uninstall. Details: README-WINDOWS.txt.
+
+  ![The Windows installer asking its questions](art/screenshots/windows-installer.png)
 - **Linux (Steam + Proton):** unpack the mod zip and the Linux installer zip in the same place and run `python3 setup.py` in
   it. It finds the game, sets up the script hooks, asks your name, the server,
   the room password and whether you usually host. Nothing to install in the Proton
