@@ -34,6 +34,23 @@ the server's relay.py together with the mod.
   staying intact.
 - Fishing: when you stand holding the fishing rod, partners' games now play the
   standing fishing scenario on your stand-in instead of leaving it idle.
+- Optional friendly fire ([Gameplay] FriendlyFire, off by default; also in the
+  F10 co-op menu): partners can shoot and hurt each other. It only applies
+  between two players who both have it on; the shooter's game decides the hit,
+  the target's game plays the real impact, and a headshot always hurts. A
+  partner who has it on shows as hostile on the map, and their shots near you
+  flash the threat arc. No protocol change: older versions ignore it.
+- No more calls to the original author's services: log uploads are off unless
+  [Testing] LogStore names an endpoint (nothing is asked or sent by default),
+  and the update check and one-press update follow this fork's GitHub
+  releases, signed with this fork's own release key.
+- No default online room list: the co-op menu finds games on the home network;
+  ListServer= points it at a list you run (list-server/).
+- Tests: relay.py tests fall back to `python` where `python3` is missing
+  (Windows).
+- Tools: `tools/ingame.py` runs checks against a live game without the
+  keyboard: build and deploy, reload (Insert), a FakePlayer scenario,
+  screenshots and log assertions (`ingame.py ff` for friendly fire).
 
 ## 0.9.0-beta.8.7 (beta, 29 Nov 2026) - protocol 14
 - Real bullets for the people you share: a partner's stand-in and a copied NPC

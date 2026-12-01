@@ -42,7 +42,8 @@ PLAYING TOGETHER
      the box can hide behind the game, so alt-tab and click Allow (tick
      Public too). The Windows installer sets this up for you.
   Friends: press F10 twice in game to open the co-op menu. It shows co-op
-     games on your home network, and games whose host set Public=Yes online.
+     games on your home network (and, when ListServer= names an online list,
+     games whose host set Public=Yes there).
      Pick one with the arrow keys (F searches the list by name), press Enter
      and type its password. The choice is saved, so next time you join it
      straight away.
@@ -50,8 +51,8 @@ PLAYING TOGETHER
        Server=the address the host gives you
        Password=the host's password
      On the same home network, use the host PC's local address (192.168...).
-  Listing your game online (host): Public=Yes (the installers ask), and
-     RoomName= for its name. Anyone can then see it and your internet address
+  Listing your game online (host): set ListServer= to an online list, then
+     Public=Yes and RoomName= for its name. Anyone can then see it and your internet address
      in the browser; they still need your password to join. It drops off a
      few minutes after your game closes.
   If the host's game closes, the session ends for everyone until it's back.
@@ -105,11 +106,8 @@ IN GAME
   every 30 minutes while you play) and the menu offers "Update to x": it
   installs only releases signed by the mod (press Insert to load it).
   UpdateCheck=No in RDR2Coop.ini turns that off.
-  Co-op logs (optional): the mod asks once whether to send your co-op logs to
-  the developer, so bugs get found and fixed sooner. Nothing is sent unless
-  you say yes; addresses and folders are removed first. Stable versions send
-  every 30 minutes, betas every 10. F10 twice > Co-op logs (or SendLogs=No in
-  RDR2Coop.ini) switches it off.
+  Co-op logs: nothing is uploaded. Log sharing only exists when LogStore= in
+  RDR2Coop.ini names an upload endpoint (it is empty by default).
   While you fish, play a mini-game (poker, blackjack, dominoes, five finger
   fillet), take a bath, sit in the barber's chair or watch a show, co-op leaves
   your game alone until you're done (no fades or moves, your own world around

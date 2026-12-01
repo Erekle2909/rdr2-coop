@@ -1,3 +1,6 @@
+// Log uploads are off in this fork unless [Testing] LogStore= names an upload endpoint: with it empty
+// nothing asks, nothing is sent, and the menu row and status line are hidden.
+//
 // The game side of sharing logs with the author (rules and scrubbing: Net/LogShare.cs). Every build asks
 // once ([Testing] SendLogs= empty): the question stays on screen for a while, Y or N is written to the ini.
 // With a Yes, the tail of scripts\RDR2Coop.log (and the loader's and host's logs when they exist) goes to
@@ -18,7 +21,7 @@ namespace RDR2Coop.Mod
 {
     sealed class LogSender
     {
-        const string Store = "https://rdr2coop-logs.beese.workers.dev/v1/upload";
+        readonly string _store;   // [Testing] LogStore: where uploads go; empty = log sharing off
         readonly string _iniPath, _scripts, _name, _version;
         LogShare.Consent _consent;
         string _install;
@@ -28,11 +31,12 @@ namespace RDR2Coop.Mod
         long _lastResultMs;
 
         public bool Asking => _askedAt >= 0;
-        public bool On => LogShare.IsBeta(_version) && _consent == LogShare.Consent.Yes;
+        public bool Enabled => _store.Length > 0;
+        public bool On => Enabled && LogShare.IsBeta(_version) && _consent == LogShare.Consent.Yes;
 
         // The co-op menu row (betas only): the same switch as the question, for later.
-        public string MenuLabel => LogShare.Label(_version) + (_consent == LogShare.Consent.Yes ? ": sending to the developer (switch off)" : ": not sent (switch on)");
-        public void Toggle() => Answer(_consent == LogShare.Consent.Yes ? LogShare.Consent.No : LogShare.Consent.Yes);
+        public string MenuLabel => !Enabled ? null : LogShare.Label(_version) + (_consent == LogShare.Consent.Yes ? ": sending to the developer (switch off)" : ": not sent (switch on)");
+        public void Toggle() { if (Enabled) Answer(_consent == LogShare.Consent.Yes ? LogShare.Consent.No : LogShare.Consent.Yes); }
 
         readonly Func<long> _clockMs;
 
@@ -42,6 +46,8 @@ namespace RDR2Coop.Mod
             _iniPath = iniPath;
             _scripts = Path.GetDirectoryName(iniPath) ?? "scripts";
             _name = name; _version = version; _startedMs = now;
+            _store = ini.Get("Testing", "LogStore", "").Trim();
+            if (!Enabled) { _consent = LogShare.Consent.No; CoopScript.Log("logs: uploads off (no [Testing] LogStore)"); return; }
             _consent = LogShare.Parse(ini.Get("Testing", "SendLogs", ""));
             _install = ini.Get("Testing", "LogsInstall", "").Trim();
             if (_consent == LogShare.Consent.Unasked) { _askedAt = now; CoopScript.Log("beta logs: asking for consent (Y/N on screen)"); }
@@ -58,6 +64,7 @@ namespace RDR2Coop.Mod
         /// <summary>For the F10 status line: whether the logs actually go out (null on a stable build).</summary>
         public string Status(long now)
         {
+            if (!Enabled) return null;
             string what = LogShare.Label(_version).ToLowerInvariant();
             if (_consent != LogShare.Consent.Yes) return what + ": off (F10 twice to switch on)";
             string r = _lastResult;
@@ -114,6 +121,7 @@ namespace RDR2Coop.Mod
 
         void Send(string why, bool wait = false)
         {
+            if (!Enabled) return;
             if (Interlocked.CompareExchange(ref _sending, 1, 0) != 0) return;   // one at a time
             var work = new ThreadStart(() =>
             {
@@ -127,7 +135,7 @@ namespace RDR2Coop.Mod
                         using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                         using (var r = new StreamReader(f, Encoding.UTF8)) text = r.ReadToEnd();
                         byte[] body = Encoding.UTF8.GetBytes(LogShare.Scrub(LogShare.Tail(text)));
-                        var req = (HttpWebRequest)WebRequest.Create(Store);
+                        var req = (HttpWebRequest)WebRequest.Create(_store);
                         req.Method = "POST"; req.Timeout = req.ReadWriteTimeout = 20000;
                         req.UserAgent = "RDR2Coop/" + _version; req.ContentType = "text/plain; charset=utf-8";
                         req.Headers["x-coop-name"] = Ascii(_name); req.Headers["x-coop-version"] = _version; req.Headers["x-coop-install"] = _install;

@@ -24,7 +24,7 @@ namespace RDR2Coop.Mod
 {
     sealed class Updater
     {
-        const string Releases = "https://github.com/BigCheeseThe3st/rdr2-coop/releases";
+        const string Releases = "https://github.com/Erekle2909/rdr2-coop/releases";   // this fork's releases, signed with its own key (UpdateCheck.ReleaseKey)
 #if NET48
         const string Asset = "RDR2Coop.dll";        // the SHDN build: the name every installed mod already downloads
 #else

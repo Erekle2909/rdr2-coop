@@ -16,7 +16,7 @@ namespace RDR2Coop.Net
     public static class UpdateCheck
     {
         // The release key's public half: its modulus (the exponent is 65537).
-        public const string ReleaseKey = "uI2a0MjPbfTBMQ9EY8mP9YaalenpF0+jHeXY2wDu+QPnfUlixy5FXqE7/95/vYWeS5NjQQkY49q808ltv+gRuAP96NlqRvIYR0uNSzOXZLeU1nYkmwdX6TsUPMIJxHkP27znSqvrNd06TvjP9tAChcE4UfJGwbXYVW6cuphlOfTRUvFulfXDM7l9HV3nVJmVqVsJ+bX4tAYLvs4a8VbysQRf6YbYhjq0C2qvRudSnsSxjJZ2qT+7H2dIACwYJjX/GgOLgRHzXD/OkcMLqu3qIu9bhwdKPWU6owOXIVdtRR76DpXc/62YMG67Vqv7Z4uHM8dZDe7aPC+1k1QXXM1hW6CJ7ya1oG8aE7EFx3CtJYUjWByzGchnjB0mCzGmGjSPA2n0M66bKi5LTwg2VWisnzNvNeTVgAMsnYslBUuovbANBy5hmHAHtgtQKlQr4lLsVl7H7WYmlYSdduXcbzP/qDL7n5wu/Vn7FSIBDLsT5AEKv6hlLbYI5v1Rhdqpnznb";
+        public const string ReleaseKey = "h8eeVs9s757GlN99LoN3ZipB9i46EWuoYN+Xa/QBHf+BIHgyY8jyC6+FasAfD0nP1PYCtVVrzg72URonmhPGiIpxb2UCfnOQ+LwCXPxxgRlfeqW+Z8PJPI+YXhcVz6V20fY5eK04lDJblhEwnaHPcE0Bkxuqz0Z2n9njUU9DQyVB2Qn4tGESKTOrik+qvNgVO5Nj94rh8OviiClHc0ToCVEYdqwufBCh2/KY25S0O3aIoO66Mnac6iqVXVfffYoxxyCSnle4PaL6iH3naGyCCmiGBQ76o6emnEp45hH1JAcv4kiDrArvuCNHaut2FGv7EIfwzPN06b2DKMRlAWhO4iourqf3Go4uk9kbeG710xQSvBNMkWC+5Zn0xUZwvld9PH1mgn48LO/QYkQmxFPkkQfTyoh7Wieyj3e7gnJk8sXb68s6TaX9kmiPiIGDQBA56oxIv5Usb7jOIq3irJqoD25r4mxDP7kb/ARh4W96pGXoWx7PwYtHdPYm/c3gxvCV";
 
         // latest.txt, published with each release: the version, the protocol, a line of notes, and (from
         // 0.9.0) "api <version>": the RDR2Coop.Api the mod was built against; see Api below.
