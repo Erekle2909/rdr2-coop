@@ -2279,6 +2279,41 @@ static class NetTests
         Check(JoinAddress.UnreachableNote("86.12.34.56") == null && JoinAddress.UnreachableNote("100.72.1.9").Contains("CGNAT")
               && JoinAddress.UnreachableNote("192.168.1.22").Contains("behind another") && !JoinAddress.UnreachableNote("192.168.1.22").Contains("CGNAT")
               && JoinAddress.UnreachableNote("192.168.1.22").Contains("Playit"), "the note names the right case and the fix");
+
+        // Hole punching: a STUN answer saying 160.202.36.129:54842 (XOR-MAPPED-ADDRESS), only from a STUN port.
+        var stun = new byte[32];
+        stun[0] = 1; stun[1] = 1; stun[3] = 12; stun[4] = 0x21; stun[5] = 0x12; stun[6] = 0xA4; stun[7] = 0x42;
+        stun[20] = 0; stun[21] = 0x20; stun[23] = 8; stun[25] = 1;
+        stun[26] = (byte)((54842 ^ 0x2112) >> 8); stun[27] = (byte)((54842 ^ 0x2112) & 0xFF);
+        byte[] ip = { 160, 202, 36, 129 }, ck = { 0x21, 0x12, 0xA4, 0x42 };
+        for (int i = 0; i < 4; i++) stun[28 + i] = (byte)(ip[i] ^ ck[i]);
+        Check(Punch.TryReadStun(stun, new IPEndPoint(IPAddress.Parse("74.125.250.129"), 19302), out var mapped) && mapped.ToString() == "160.202.36.129:54842", "STUN mapped address");
+        Check(!Punch.TryReadStun(stun, new IPEndPoint(IPAddress.Parse("74.125.250.129"), 27460), out _), "a STUN answer from a non-STUN port is ignored");
+        Check(Protocol.Read(Punch.Packet, Punch.Packet.Length) == null, "the punch packet isn't a game packet");
+        var hostEp = new IPEndPoint(IPAddress.Parse("160.202.36.129"), 27460);
+        Check(Punch.Topic(hostEp, "pw") == Punch.Topic(new IPEndPoint(IPAddress.Parse("160.202.36.129"), 27460), "pw")
+              && Punch.Topic(hostEp, "pw") != Punch.Topic(hostEp, "pw2") && Punch.Topic(hostEp, "pw").Length == 41, "host and friend meet on one topic, the password changes it");
+        Check(Punch.Worth(IPAddress.Parse("160.202.36.129")) && !Punch.Worth(IPAddress.Loopback) && !Punch.Worth(IPAddress.Parse("192.168.1.5"))
+              && !Punch.Worth(IPAddress.Parse("100.80.1.2")) && !Punch.Worth(IPAddress.Parse("10.51.121.8")), "only public addresses are punched to");
+
+        // The game's keyboard may not type ':'.
+        Check(JoinAddress.TrySplit("110.235.219.244 27461", 27460, out h, out p) && h == "110.235.219.244" && p == 27461, "space before the port");
+        Check(JoinAddress.TrySplit("110.235.219.244;27461", 27460, out h, out p) && h == "110.235.219.244" && p == 27461, "; before the port");
+        Check(JoinAddress.TrySplit("110.235.219.244.27461", 27460, out h, out p) && h == "110.235.219.244" && p == 27461, "a fifth number is the port");
+        Check(JoinAddress.TrySplit("name.ply.gg 12345", 27460, out h, out p) && h == "name.ply.gg" && p == 12345 && JoinAddress.LooksLikeAddress("name.ply.gg 12345"), "playit name, space, port");
+        Check(!JoinAddress.TrySplit("Erekle 2", 27460, out _, out _) && !JoinAddress.LooksLikeAddress("Erekle 2"), "a room name with a number stays a name");
+
+        // Nobody answering says so once, after NoAnswerMs.
+        using (var dead = new System.Net.Sockets.UdpClient(0))
+        using (var link = new ServerLink("t", false, "pw", "127.0.0.1", ((IPEndPoint)dead.Client.LocalEndPoint).Port))
+        {
+            int said = 0;
+            link.NoAnswer += _ => said++;
+            link.Poll(1000); link.Poll(1000 + ServerLink.NoAnswerMs - 1);
+            Check(said == 0, "not before NoAnswerMs");
+            link.Poll(2000 + ServerLink.NoAnswerMs); link.Poll(3000 + ServerLink.NoAnswerMs);
+            Check(said == 1, "no answer said once, said " + said);
+        }
     }
 
     static void InstallCheckTests()

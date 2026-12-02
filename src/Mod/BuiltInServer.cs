@@ -13,23 +13,26 @@ namespace RDR2Coop.Mod
 {
     sealed class BuiltInServer : IDisposable
     {
-        const int RenewMs = 30 * 60 * 1000, AnnounceMs = 60 * 1000;
+        const int RenewMs = 30 * 60 * 1000, AnnounceMs = 60 * 1000, StunMs = 20 * 1000;   // STUN: under CGNATs' ~30 s UDP timeout
 
         readonly RelayHost _host;
         readonly int _port;
         readonly string _roomName, _listServer;   // _listServer null: not listed online
         readonly string _share;   // ShareAddress=: a tunnel's address (Playit), handed to friends
+        readonly string _password;
         readonly ManualResetEvent _stop = new ManualResetEvent(false);
         volatile Upnp _upnp;
         volatile string _note;
+        string _unreachable;   // the router can't be reached from outside: Playit/Tailscale advice
 
         public string Status { get; private set; }
         public string ListedAs { get; private set; }   // our address in the online list, once listed
         public int Port => _port;
 
-        BuiltInServer(RelayHost host, int port, bool upnp, string roomName, string listServer, string share)
+        BuiltInServer(RelayHost host, int port, bool upnp, string roomName, string listServer, string share, string password)
         {
             _host = host;
+            _password = password;
             _port = port;
             _roomName = roomName;
             _listServer = listServer;
@@ -37,6 +40,8 @@ namespace RDR2Coop.Mod
             Status = $"server '{roomName}' on UDP {port}";
             if (!upnp) Note($"Co-op server running (UDP {port}). UPnP is off: forward UDP {port} to this PC, or use Playit or Tailscale, for friends over the internet.");
             new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
+            new Thread(() => Punch.Listen(() => _host.Public is IPEndPoint p ? Punch.Topic(p, _password) : null, _host.PunchTo, _stop, l => CoopScript.Log(l)))
+                { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
         }
 
         /// <summary>The addresses friends can join over the internet ("friends join ..."), or null when there's none.
@@ -45,15 +50,19 @@ namespace RDR2Coop.Mod
         {
             var u = _upnp;
             var list = JoinAddress.ForFriends(_share, JoinAddress.LocalTailscale(), u != null && !Shared(u.PublicIp) ? u.PublicIp : null, _port);
+            if (DirectAddress() is string d && !list.Exists(a => a.EndsWith(d))) list.Add("direct (no Playit needed): " + d);
             return list.Count == 0 ? null : "friends join " + string.Join(" or ", list);
         }
+
+        /// <summary>Our game port's internet address from STUN: friends join it by hole punching. Null until known.</summary>
+        string DirectAddress() => _host.Public is IPEndPoint p ? JoinAddress.Format(p.Address.ToString(), p.Port) : null;
 
         // null (and a note saying why) when it can't run.
         public static BuiltInServer Start(int port, string password, bool upnp, string roomName, string listServer, string share, out string why)
         {
             why = null;
             if (string.IsNullOrEmpty(password)) { why = "Co-op: set a Password in RDR2Coop.ini to run the server"; return null; }
-            try { return new BuiltInServer(new RelayHost(port, password, l => CoopScript.Log("server: " + l), roomName), port, upnp, roomName, listServer, share); }
+            try { return new BuiltInServer(new RelayHost(port, password, l => CoopScript.Log("server: " + l), roomName), port, upnp, roomName, listServer, share, password); }
             catch (SocketException e)
             {
                 why = $"Co-op: can't run the server, UDP {port} is in use ({e.SocketErrorCode}); joining whatever runs there";
@@ -74,24 +83,29 @@ namespace RDR2Coop.Mod
             try
             {
                 if (upnp) OpenPort();
+                for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); _stop.WaitOne(500); }
+                if (_host.Public == null && _unreachable != null) Note(_unreachable);
+                else if (_host.Public != null) CoopScript.Log("hole punching: our port is " + _host.Public + " on the internet");
                 string friends = FriendsJoin();
                 if (friends != null && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note("Co-op server running: " + friends);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                long nextRenew = clock.ElapsedMilliseconds + RenewMs;
+                long nextRenew = clock.ElapsedMilliseconds + RenewMs, nextAnnounce = 0;
                 string lastError = "";
                 do
                 {
-                    if (_listServer != null && !(_upnp != null && Shared(_upnp.PublicIp)))   // a shared (CGNAT) address can't be joined: not listed (OpenPort said why)
+                    _host.AskPublic();
+                    if (_listServer != null && clock.ElapsedMilliseconds >= nextAnnounce && !(_upnp != null && Shared(_upnp.PublicIp)))   // a shared (CGNAT) address can't be joined: not listed (OpenPort said why)
                     {
                         string err = RoomList.Announce(_listServer, _roomName, _port, _host.PlayerCount, 4, _upnp?.PublicIp, out string listedAs);
                         if (listedAs != null) ListedAs = listedAs;
                         if (err != null && err != lastError) Note("Co-op: your room couldn't be listed online: " + err);
                         else if (err == null && lastError != null) CoopScript.Log("listed online as '" + _roomName + "'");
                         lastError = err;
+                        nextAnnounce = clock.ElapsedMilliseconds + AnnounceMs;
                     }
                     if (_upnp != null && clock.ElapsedMilliseconds >= nextRenew) { _upnp.Open(_port); nextRenew = clock.ElapsedMilliseconds + RenewMs; }   // keep the lease alive
                 }
-                while (!_stop.WaitOne(_listServer != null ? AnnounceMs : RenewMs));
+                while (!_stop.WaitOne(StunMs));
             }
             catch (Exception e) { CoopScript.Log("server network: " + e.Message); }
         }
@@ -117,8 +131,8 @@ namespace RDR2Coop.Mod
             string unreachable = JoinAddress.UnreachableNote(u.PublicIp);
             if (unreachable != null)
             {
-                Status += $", port open but {u.PublicIp} can't be reached from outside";
-                Note(unreachable);
+                Status += $", router behind CGNAT ({u.PublicIp})";
+                _unreachable = unreachable;   // said only if hole punching finds no address either (Background)
             }
             else
             {

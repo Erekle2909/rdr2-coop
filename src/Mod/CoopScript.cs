@@ -378,6 +378,7 @@ namespace RDR2Coop.Mod
 
         void Connect(string server, int port, string password)
         {
+            Punch.Log = Log;
             _link = new ServerLink(_name, _preferHost, password, server, port) { Build = BuildInfo.Version + " " + LogSender.Build };
 
             _link.Joined += () =>
@@ -386,6 +387,7 @@ namespace RDR2Coop.Mod
                 Log($"joined {server}:{port} as player {_link.MyId}, host {_link.HostId}");
             };
             _link.RosterChanged += OnRoster;
+            _link.NoAnswer += why => { Say("Co-op: " + why); Log(why); };
             _link.Disconnected += reason =>
             {
                 ClearSession();

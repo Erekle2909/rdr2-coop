@@ -257,6 +257,22 @@ namespace RDR2Coop.Net
         public int Port { get; }
         public int PlayerCount { get { lock (_relay) return _relay.PlayerCount; } }
 
+        // Hole punching (Punch.cs): our port's address on the internet, from STUN; null until a STUN server answers.
+        volatile IPEndPoint _public;
+        int _stunTurn;
+        public IPEndPoint Public => _public;
+        public void AskPublic() => Punch.SendStun(_udp, _stunTurn++);   // also keeps the NAT's mapping of our port alive
+
+        public void PunchTo(IPEndPoint friend)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                try { _udp.Send(Punch.Packet, Punch.Packet.Length, friend); }
+                catch (SocketException) { }
+                catch (ObjectDisposedException) { return; }
+            }
+        }
+
         // Throws SocketException when the port is taken.
         public RelayHost(int port, string password, Action<string> log, string roomName = null)
         {
@@ -279,7 +295,8 @@ namespace RDR2Coop.Net
                 {
                     var from = any;
                     var data = _udp.Receive(ref from);
-                    lock (_relay) output.AddRange(_relay.Handle(data, from));
+                    if (Punch.TryReadStun(data, from, out var me)) _public = me;
+                    else lock (_relay) output.AddRange(_relay.Handle(data, from));
                 }
                 catch (SocketException) { }      // timeout, or a reset we couldn't switch off
                 catch (ObjectDisposedException) { return; }

@@ -50,6 +50,12 @@ namespace RDR2Coop.Net
         public event Action<byte, GuestAction> ActionReceived;
         public event Action<byte, NoticeMsg> NoticeReceived;
         public event Action<byte, ushort, Appearance> EntityLookReceived;
+        /// <summary>Once per call when the server hasn't answered at all for NoAnswerMs: a wrong address, a host that
+        /// isn't up, or (hole punching) a wrong password, which the host can't even refuse because it never hears us.</summary>
+        public event Action<string> NoAnswer;
+        public const int NoAnswerMs = 20000;
+        long _callingSinceMs = -1;
+        bool _noAnswerSaid;
 
         readonly UdpClient _udp;
         readonly IPEndPoint _server;
@@ -68,6 +74,8 @@ namespace RDR2Coop.Net
         readonly HashSet<(byte, uint)> _seenHits = new HashSet<(byte, uint)>();
         readonly Queue<(byte, uint)> _seenOrder = new Queue<(byte, uint)>();
         readonly WorldAssembler _assembler = new WorldAssembler();
+        volatile IPEndPoint _mine;   // our socket's internet address, from STUN (hole punching, Punch.cs)
+        volatile bool _heardHost;    // any packet from the server since we started calling
 
         public ServerLink(string name, bool preferHost, string password, string serverHost, int port = DefaultPort)
         {
@@ -81,6 +89,30 @@ namespace RDR2Coop.Net
             IgnoreConnectionResets(_udp);
             _receiver = new Thread(ReceiveLoop) { IsBackground = true, Name = "RDR2Coop.Receive" };
             _receiver.Start();
+            if (Punch.Worth(ip)) new Thread(PunchLoop) { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
+        }
+
+        // While joining a public address: learn ours from STUN, then ask the host (through ntfy) to punch to it
+        // every few seconds. Our own Hellos to the host open our side of the NAT.
+        void PunchLoop()
+        {
+            string topic = Punch.Topic(_server, _password);
+            int turn = 0, posts = 0, lastPost = Environment.TickCount - 60000;
+            Punch.Log($"hole punching: joining {_server} from local port {LocalPort}");
+            while (_running)
+            {
+                if (State == LinkState.Connecting)
+                {
+                    if (_mine == null) { Punch.SendStun(_udp, turn++); if (turn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {turn} tries"); }
+                    else if (unchecked(Environment.TickCount - lastPost) >= (posts < 30 ? 4000 : 15000))   // 2 minutes often, then less (ntfy's free limits)
+                    {
+                        string err = Punch.Post(topic, _mine);
+                        lastPost = Environment.TickCount;
+                        if (err != null || posts++ % 10 == 0) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
+                    }
+                }
+                Thread.Sleep(1000);
+            }
         }
 
         // Call once per game tick with a steady millisecond clock.
@@ -93,6 +125,16 @@ namespace RDR2Coop.Net
                 if (msg.from.Equals(_server)) Handle(msg.data, nowMs);
 
             HelloIfDue(State == LinkState.Connected ? KeepaliveEveryMs : HelloEveryMs);
+
+            if (State != LinkState.Connecting) _callingSinceMs = -1;
+            else if (_callingSinceMs < 0) { _callingSinceMs = nowMs; _noAnswerSaid = false; _heardHost = false; }
+            else if (!_noAnswerSaid && !_heardHost && nowMs - _callingSinceMs > NoAnswerMs)
+            {
+                _noAnswerSaid = true;
+                NoAnswer?.Invoke(Punch.Worth(_server.Address)
+                    ? $"no answer from {_server} yet: check the room password (it must match the host's exactly) and that the host's game is loaded in story mode"
+                    : $"no answer from {_server} yet: check the address and that the host's game is loaded in story mode");
+            }
 
             if (State == LinkState.Connected && nowMs - _lastHeardMs > TimeoutMs)
                 Drop("server not answering", nowMs);
@@ -271,7 +313,9 @@ namespace RDR2Coop.Net
                 {
                     var from = any;
                     var data = _udp.Receive(ref from);
-                    if (!Stalled || KeepWhileStalled(data)) _inbox.Enqueue((from, data));
+                    if (!from.Equals(_server) && Punch.TryReadStun(data, from, out var me)) { if (_mine == null) Punch.Log("hole punching: STUN says we are " + me); _mine = me; }
+                    else if (from.Equals(_server) && !_heardHost) { _heardHost = true; Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open"); }
+                    else if (!Stalled || KeepWhileStalled(data)) _inbox.Enqueue((from, data));
                 }
                 catch (SocketException) { }   // the 1 s receive timeout, or a reset we couldn't switch off
                 catch (ObjectDisposedException) { return; }

@@ -56,6 +56,7 @@ namespace RDR2Coop.Mod
         int _tab;   // index into Tabs
         string _filter = "";
         Room _picked;
+        string _passwordNote;   // why the password box opened again, shown on it
         long _keyboardSince;
 
         public ServerBrowser(string listServer, Func<Room, bool> isOwn, Func<bool> canHost, Func<string> hostPassword,
@@ -159,6 +160,7 @@ namespace RDR2Coop.Mod
                     if (!room.HostHere && room.Version != Protocol.Version) { _message = $"'{room.Name}' runs another co-op version (protocol {room.Version}, yours {Protocol.Version})."; return true; }
                     if (!room.HostHere && room.Players >= room.Max) { _message = $"'{room.Name}' is full."; return true; }
                     _picked = room;
+                    _passwordNote = null;
                     _mode = Mode.Password;
                     _keyboardSince = Environment.TickCount;
                     // Empty, never prefilled: a hidden prefilled password got typed in a second time.
@@ -187,12 +189,21 @@ namespace RDR2Coop.Mod
                                  : ($"Room password for '{_picked.Name}'", Color.FromArgb(255, 200, 40, 40)),
                 (_picked.HostHere ? (string.IsNullOrEmpty(_hostPassword()) ? "Type one (tell your friends), then Enter (Esc goes back)"
                                                                            : "Enter keeps your saved one, or type a new one (Esc goes back)")
-                                  : "Type it, then Enter to join (Esc goes back to the list)", Color.White),
+                                  : _passwordNote ?? "Type it, then Enter to join (Esc goes back to the list)", Color.White),
             });
             int status = MISC.UPDATE_ONSCREEN_KEYBOARD();
             if (status == 1)
             {
                 password = MISC.GET_ONSCREEN_KEYBOARD_RESULT() ?? "";
+                if (!_picked.HostHere && IsAddressAgain(password, _picked))
+                {
+                    // The address typed a second time: the box asks for the room's password, not where the room is.
+                    _passwordNote = "That was the address again: now type the room's PASSWORD (ask the host), then Enter";
+                    password = null;
+                    _keyboardSince = Environment.TickCount;
+                    MISC.DISPLAY_ONSCREEN_KEYBOARD(KeyboardPassword, "", "", "", "", "", "", 64);
+                    return null;
+                }
                 _mode = Mode.Closed;
                 return _picked;
             }
@@ -207,6 +218,9 @@ namespace RDR2Coop.Mod
             }
             return null;
         }
+
+        internal static bool IsAddressAgain(string typed, Room picked) =>
+            JoinAddress.TrySplit(typed, picked.Port, out string h, out _) && string.Equals(h, picked.Address, StringComparison.OrdinalIgnoreCase);
 
         // The search keyboard: what's typed becomes the filter (empty shows everything again).
         void TickSearch()
@@ -225,6 +239,7 @@ namespace RDR2Coop.Mod
                     // An address (Playit, Tailscale, port forwarding): straight to its password, no list needed.
                     _picked = new Room { Name = JoinAddress.Format(host, port), Address = host, Port = port, Version = Protocol.Version, Max = 99 };
                     CoopScript.Log("browser: joining by address " + _picked.Name);
+                    _passwordNote = null;
                     _mode = Mode.Password;
                     _keyboardSince = Environment.TickCount;
                     MISC.DISPLAY_ONSCREEN_KEYBOARD(KeyboardPassword, "", "", "", "", "", "", 64);
