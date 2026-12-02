@@ -114,6 +114,50 @@ namespace RDR2Coop.Net
             return true;
         }
 
+        /// <summary>How long and how often a guest asks the host (through ntfy) to punch: a round starts when the guest
+        /// starts calling, posts every 4 s then every 15 s, waits a minute after each 429 (ntfy's free limit) and gives up
+        /// after GiveUpMs, a third 429 or MaxStunTries unanswered STUN requests, so a host on an older build or with
+        /// HolePunch=No doesn't leave the guest posting forever.</summary>
+        public sealed class Budget
+        {
+            public const int GiveUpMs = 180000, MaxStunTries = 20, MaxRateLimits = 3, RateLimitPauseMs = 60000;
+            int _start, _lastPost, _nextAllowed, _rateLimits, _stunTries;
+            public int Posts { get; private set; }
+            public string GaveUp { get; private set; }   // why we stopped this round, or null
+
+            public void Reset(int now) { _start = now; _lastPost = now - 60000; _nextAllowed = now; _rateLimits = 0; _stunTries = 0; Posts = 0; GaveUp = null; }
+
+            /// <summary>Whether another STUN request may go out; false (and GaveUp set) once MaxStunTries went unanswered.</summary>
+            public bool MayAskStun()
+            {
+                if (GaveUp != null) return false;
+                if (_stunTries >= MaxStunTries) { GaveUp = "no STUN server answered, so we can't tell the host where to punch"; return false; }
+                _stunTries++;
+                return true;
+            }
+
+            /// <summary>Whether a post is due now; false (and GaveUp set) once the round ran out of time.</summary>
+            public bool MayPost(int now)
+            {
+                if (GaveUp != null) return false;
+                if (unchecked(now - _start) >= GiveUpMs) { GaveUp = "the host never answered our direct-join requests"; return false; }
+                if (unchecked(now - _nextAllowed) < 0) return false;
+                return unchecked(now - _lastPost) >= (Posts < 30 ? 4000 : 15000);
+            }
+
+            /// <summary>Records a post's result (null = posted, else the error text).</summary>
+            public void Posted(string err, int now)
+            {
+                _lastPost = now;
+                if (err == null) { Posts++; return; }
+                if (err.Contains("429"))
+                {
+                    if (++_rateLimits >= MaxRateLimits) GaveUp = "ntfy.sh keeps refusing our requests (too many)";
+                    else _nextAllowed = unchecked(now + RateLimitPauseMs);
+                }
+            }
+        }
+
         /// <summary>The ntfy topic a host and its friends meet on: only someone with the address and the password finds it.</summary>
         public static string Topic(IPEndPoint host, string password)
         {

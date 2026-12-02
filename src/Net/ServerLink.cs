@@ -54,6 +54,9 @@ namespace RDR2Coop.Net
         /// isn't up, or (hole punching) a wrong password, which the host can't even refuse because it never hears us.</summary>
         public event Action<string> NoAnswer;
         public const int NoAnswerMs = 20000;
+
+        /// <summary>A port from the settings, or DefaultPort when it isn't 1..65535 (a typo there used to stop the server starting).</summary>
+        public static int ValidPort(int port) => port >= 1 && port <= 65535 ? port : DefaultPort;
         long _callingSinceMs = -1;
         bool _noAnswerSaid;
 
@@ -77,6 +80,8 @@ namespace RDR2Coop.Net
         volatile IPEndPoint _mine;   // our socket's internet address, from STUN (hole punching, Punch.cs)
         volatile byte[] _stunTxA, _stunTxB;
         volatile bool _heardHost;    // any packet from the server since we started calling
+        volatile string _punchGaveUp;   // set by PunchLoop when it stops asking the host to punch; said once by Poll
+        int _stunTurn;
         readonly bool _punching;
 
         public ServerLink(string name, bool preferHost, string password, string serverHost, int port = DefaultPort)
@@ -100,23 +105,35 @@ namespace RDR2Coop.Net
         void PunchLoop()
         {
             string topic = Punch.Topic(_server, _password);
-            int turn = 0, posts = 0, lastPost = Environment.TickCount - 60000;
+            var budget = new Punch.Budget();
+            bool calling = false;
             Punch.Log($"hole punching: joining {_server} from local port {LocalPort}");
             while (_running && Punch.Enabled)
             {
-                if (State == LinkState.Connecting)
+                int now = Environment.TickCount;
+                if (State != LinkState.Connecting) calling = false;
+                else if (!calling) { calling = true; budget.Reset(now); }   // a new round each time we start calling
+                else if (!_heardHost && budget.GaveUp == null)
                 {
                     if (_mine == null)
                     {
-                        var tx = Punch.SendStun(_udp, turn++);
-                        if (tx != null) { _stunTxB = _stunTxA; _stunTxA = tx; }
-                        if (turn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {turn} tries");
+                        if (budget.MayAskStun())
+                        {
+                            var tx = Punch.SendStun(_udp, _stunTurn++);
+                            if (tx != null) { _stunTxB = _stunTxA; _stunTxA = tx; }
+                            if (_stunTurn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {_stunTurn} tries");
+                        }
                     }
-                    else if (unchecked(Environment.TickCount - lastPost) >= (posts < 30 ? 4000 : 15000))   // 2 minutes often, then less (ntfy's free limits)
+                    else if (budget.MayPost(now))
                     {
                         string err = Punch.Post(topic, _mine);
-                        lastPost = Environment.TickCount;
-                        if (err != null || posts++ % 10 == 0) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
+                        budget.Posted(err, Environment.TickCount);
+                        if (err != null || budget.Posts % 10 == 1) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + budget.Posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
+                    }
+                    if (budget.GaveUp != null && !_heardHost)
+                    {
+                        Punch.Log("hole punching: stopped: " + budget.GaveUp);
+                        _punchGaveUp = budget.GaveUp;   // said on the game thread by Poll
                     }
                 }
                 Thread.Sleep(1000);
@@ -142,6 +159,14 @@ namespace RDR2Coop.Net
                 NoAnswer?.Invoke(_punching
                     ? $"no answer from {_server} yet: check the room password (it must match the host's exactly) and that the host's game is loaded in story mode"
                     : $"no answer from {_server} yet: check the address and that the host's game is loaded in story mode");
+            }
+
+            string gaveUp = _punchGaveUp;
+            if (gaveUp != null)
+            {
+                _punchGaveUp = null;
+                if (State == LinkState.Connecting && !_heardHost)
+                    NoAnswer?.Invoke($"can't reach {_server} directly ({gaveUp}): the host needs 0.9.0-beta.17 or newer with HolePunch=Yes, or share a Playit/Tailscale address instead");
             }
 
             if (State == LinkState.Connected && nowMs - _lastHeardMs > TimeoutMs)
@@ -327,7 +352,7 @@ namespace RDR2Coop.Net
                         _mine = me;
                         continue;
                     }
-                    if (from.Equals(_server) && !_heardHost)
+                    if (from.Equals(_server) && !_heardHost && _punching)
                     {
                         _heardHost = true;
                         Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open");

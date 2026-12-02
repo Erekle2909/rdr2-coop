@@ -13,6 +13,16 @@ the server's relay.py together with the mod.
   `Load updated Co-op ... now`). Manual updates and channel switches in `F10` twice
   also hot-reload without needing `Insert`. `AutoUpdate=No` keeps notice + manual
   `F10` update; `UpdateCheck=No` disables update checks.
+- Hole punching: a guest no longer asks the host to punch forever. Players' logs showed
+  guests stuck on "calling" for 40+ minutes when the host ran an older build or had
+  `HolePunch=No`, until ntfy.sh refused them (429). A joining round now stops after
+  3 minutes, after 20 unanswered STUN requests, or after a third 429 (each 429 pauses
+  posting for a minute), and says once in game: the host needs 0.9.0-beta.17 or newer
+  with `HolePunch=Yes`, or a Playit/Tailscale address.
+- Settings: a `Port=` or `HostPort=` outside 1-65535 falls back to 27460 (with a log
+  line) instead of stopping the server from starting.
+- Log: the "first packet from the host" hole punching line is only written when hole
+  punching is in use, not when joining your own server.
 
 ## 0.9.0-beta.17 (beta, 3 Dec 2026) - protocol 14
 - Direct CGNAT & double-router UDP hole punching (#4 — huge shout-out and thanks to

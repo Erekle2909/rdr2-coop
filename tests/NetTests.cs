@@ -2335,6 +2335,19 @@ static class NetTests
         Punch.Enabled = false;
         Check(!Punch.ShouldPunchHost("160.202.36.129", IPAddress.Parse("160.202.36.129")), "HolePunch=No disables guest punching");
         Punch.Enabled = true;
+        var bud = new Punch.Budget(); bud.Reset(0);
+        bool firstDue = bud.MayPost(0); bud.Posted(null, 0);
+        Check(firstDue && !bud.MayPost(3999) && bud.MayPost(4000) && bud.Posts == 1, "punch posts every 4 s at first");
+        bud.Posted("The remote server returned an error: (429) Too Many Requests.", 4000);
+        Check(!bud.MayPost(30000) && bud.MayPost(64000) && bud.GaveUp == null, "a 429 pauses posting for a minute");
+        bud.Posted("(429)", 64000); bud.Posted("(429)", 64001);
+        Check(bud.GaveUp != null && !bud.MayPost(200000), "a third 429 stops posting");
+        bud.Reset(1000);
+        Check(bud.GaveUp == null && bud.MayPost(1000) && !bud.MayPost(1000 + Punch.Budget.GiveUpMs) && bud.GaveUp != null, "a round gives up after GiveUpMs");
+        bud.Reset(0); int stunAsks = 0; while (bud.MayAskStun()) stunAsks++;
+        Check(stunAsks == Punch.Budget.MaxStunTries && bud.GaveUp != null, "STUN requests stop after MaxStunTries");
+        Check(ServerLink.ValidPort(27460) == 27460 && ServerLink.ValidPort(0) == ServerLink.DefaultPort && ServerLink.ValidPort(70000) == ServerLink.DefaultPort
+              && ServerLink.ValidPort(-5) == ServerLink.DefaultPort, "settings ports outside 1-65535 fall back to the default");
         var seenIps = new System.Collections.Generic.Dictionary<IPAddress, int>();
         var win = new System.Collections.Generic.Queue<int>();
         var pub1 = IPAddress.Parse("160.202.36.129");
