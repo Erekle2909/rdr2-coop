@@ -9,13 +9,15 @@ script mods such as enRage.
 [![Downloads](https://img.shields.io/github/downloads/Erekle2909/rdr2-coop/total?color=8b5a2b)](https://github.com/Erekle2909/rdr2-coop/releases)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-555)](LICENSE)
 
+> **Not familiar with GitHub?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** instead (direct Windows download + Host/Friend & Playit/Tailscale tabs).
+
 ![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
 
 ## What this fork adds
 Everything from upstream, plus:
-- **Mission dialogue for guests** *(next release)*: the talk during the host's story missions
+- **Mission dialogue for guests**: the talk during the host's story missions
   (the ride to a job, the banter, the orders) plays in guests' games too, with voices and subtitles.
-- **Mission objectives on guests' maps** *(next release)*: where the host's mission sends you
+- **Mission objectives on guests' maps**: where the host's mission sends you
   shows as a yellow marker, with a GPS route to it.
 - **Play over the internet without opening a port**: Playit or Tailscale; the installer asks for the address.
 - **Friendly fire** (optional, both players opt in), **tackling and grappling** a partner.
@@ -27,10 +29,11 @@ Everything from upstream, plus:
 Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and why: [FORK.md](FORK.md).
 
 ## Quick start
-1. Download `RDR2-Coop-<version>.zip` from [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest).
-2. Unpack it anywhere and run `RDR2CoopSetup.exe`: it finds the game and asks your name, the
-   server and the room password. Every player does this; the one whose story you play hosts.
-3. Load a story save (past Chapter 1 to join someone). Friends find the host with F10 twice (the server browser).
+> **New here or stuck on CGNAT / blocked port forwarding?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** or read **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (also inside the zip as `INSTALL-GUIDE.txt`).
+
+1. Download `RDR2-Coop-<version>.zip` from [the setup page](https://erekle2909.github.io/rdr2-coop/) or [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest) (do **not** download `Source code`).
+2. Right-click the zip -> **Extract All** to a normal folder (not inside the game folder), then double-click `RDR2CoopSetup.exe`: pick **Hosting** or **Joining**, enter your name, password, and Playit/host address, and click **Install / Update**. Every player does this; the one whose story you play hosts.
+3. Load a story save (past Chapter 1 to join someone). Friends join via the saved address or press `F10` twice -> `F` to type the host's address.
 
 Something wrong? [Open an issue](https://github.com/Erekle2909/rdr2-coop/issues) with
 `scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
@@ -61,8 +64,7 @@ co-op link is off.
 - Windows may warn about `RDR2CoopSetup.exe` ("Windows protected your PC") because it isn't
   signed with a paid certificate: click "More info", then "Run anyway". It writes to the game
   folder you pick; ScriptHookRDR2 it downloads from its author's site, checks against a known
-  checksum and keeps a copy in `%LOCALAPPDATA%
-dr2-coop`.
+  checksum and keeps a copy in `%LOCALAPPDATA%\rdr2-coop`.
 - The in-game update installs only files signed with this fork's key, so a changed or
   swapped download is refused.
 - VirusTotal scans of 0.9.0-beta.12's own files (the rest of the zip is Microsoft's .NET
@@ -79,10 +81,9 @@ dr2-coop`.
   folders removed (README-PLAYERS.txt, "IN GAME").
 
 ## Install
-- **Windows:** unpack the mod zip anywhere (not in the game folder) and double-click
-  `RDR2CoopSetup.exe` in it. It finds the game (Steam, Rockstar or Epic), installs or updates
-  ScriptHookRDR2, installs the mod and asks your name, the server, the room password and
-  whether you host. Run it again to change settings or uninstall. Details: README-WINDOWS.txt.
+- **Windows:** extract the mod zip anywhere (not in the game folder) and double-click
+  `RDR2CoopSetup.exe` in it. The setup window finds the game (Steam, Rockstar or Epic), installs or updates
+  ScriptHookRDR2, installs the mod, and lets you pick Hosting/Joining, name, server/Playit address, and password. Run it again to change settings or click **Uninstall**. Details: `README-WINDOWS.txt`.
 
   ![The Windows installer asking its questions](art/screenshots/windows-installer.png)
 - **Linux (Steam + Proton):** unpack the mod zip and the Linux installer zip in the same place and run `python3 setup.py` in
@@ -98,9 +99,7 @@ dr2-coop`.
   there; keep your old ini if you have one: your settings are in it). Details:
   "INSTALL" in README-PLAYERS.txt.
 
-Over the internet when the host's provider shares their address (CGNAT): Playit (only the
-host installs it; put the tunnel's address in `ShareAddress=`) or Tailscale (everyone installs
-it). Guests join with F10, F and the address. Steps: "PLAYING OVER THE INTERNET" in README-PLAYERS.txt.
+Over the internet when the host's provider shares their address (CGNAT) or port forwarding is blocked: **Playit** (only the host installs it; create a **Custom UDP** tunnel to `127.0.0.1:27460` and put the address in `ShareAddress=`) or **Tailscale** (everyone installs it and accepts the host's share link). Guests join with `F10` twice -> `F` and the address. Full step-by-step walkthrough: **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (and "PLAYING OVER THE INTERNET" in `README-PLAYERS.txt`).
 
 Load a story save; a subtitle says when you've joined. Settings live in
 `scripts/RDR2Coop.ini`, the logs in `scripts/` (`RDR2Coop.log` the mod, `RDR2Coop.Host.log` the loader,

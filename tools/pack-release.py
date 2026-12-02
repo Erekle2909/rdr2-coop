@@ -131,6 +131,7 @@ def main():
     shutil.copy2(BUILT_CORE, os.path.join(main_dir, "RDR2Coop", "RDR2Coop.Core.dll"))
     shutil.copy2(os.path.join(REPO, "RDR2Coop.ini"), os.path.join(main_dir, "scripts", "RDR2Coop.ini"))
     shutil.copy2(os.path.join(REPO, "README-PLAYERS.txt"), main_dir)
+    shutil.copy2(os.path.join(REPO, "INSTALL-GUIDE.md"), os.path.join(main_dir, "INSTALL-GUIDE.txt"))
     shutil.copy2(os.path.join(REPO, "CHANGELOG.md"), os.path.join(main_dir, "CHANGELOG.txt"))
     shutil.copy2(os.path.join(REPO, "LICENSE"), os.path.join(main_dir, "LICENSE.txt"))
     shutil.copy2(os.path.join(REPO, "NOTICE"), os.path.join(main_dir, "NOTICE.txt"))
@@ -164,6 +165,7 @@ def main():
     mod_zip = os.path.join(UP, f"RDR2-Coop-{version}.zip")
     zipdir(os.path.join(STAGE, "main"), mod_zip)
     sign(mod_zip, pub)   # the ScriptHookRDR2DotNet build moves onto the loader from this zip (Updater.MoveToLoader)
+    shutil.copy2(mod_zip, os.path.join(UP, "RDR2-Coop-Latest.zip"))
     zipdir(os.path.join(STAGE, "server"), os.path.join(UP, f"RDR2-Coop-Server-{version}.zip"), {"relay.py", "setup-server.sh"})
     zipdir(os.path.join(STAGE, "tools"), os.path.join(UP, f"RDR2-Coop-Linux-Installer-{version}.zip"), {"setup.py", "prepare-prefix.sh"})
 
@@ -187,8 +189,10 @@ def main():
             f"or supported by its author, so please report problems "
             f"[here](https://github.com/Erekle2909/rdr2-coop/issues).\n\n"
             f"### Downloads\n"
-            f"- `RDR2-Coop-{version}.zip`: the mod. On Windows, unpack it anywhere and double-click `RDR2CoopSetup.exe` "
-            f"(see README-WINDOWS.txt): it finds the game, installs ScriptHookRDR2 and asks for your settings. By hand: "
+            f"- **Don't want to deal with GitHub?** Use the **[One-Click Download & Interactive Setup Guide](https://erekle2909.github.io/rdr2-coop/)**.\n"
+            f"- **First time installing or stuck on CGNAT / port forwarding?** Follow the step-by-step [Install & Playit / Tailscale Guide](https://github.com/Erekle2909/rdr2-coop/blob/main/INSTALL-GUIDE.md) (also included in the zip as `INSTALL-GUIDE.txt`).\n"
+            f"- `RDR2-Coop-{version}.zip` (also published as `RDR2-Coop-Latest.zip`): the mod. On Windows, extract it anywhere and double-click `RDR2CoopSetup.exe` "
+            f"(see `README-WINDOWS.txt`): it finds the game, installs ScriptHookRDR2 and sets your co-op options in a simple setup window. By hand: "
             f"`RDR2Coop.asi` and the `RDR2Coop` folder go in the game folder and `scripts/RDR2Coop.ini` in the game's "
             f"`scripts` folder (keep your own ini if you have one), with ScriptHookRDR2 installed.\n"
             f"- `RDR2-Coop-Server-{version}.zip`: the standalone server (optional).\n"

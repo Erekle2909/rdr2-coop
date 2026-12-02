@@ -12,10 +12,17 @@ You need:
     TOGETHER below). A separate server is optional.
 
 INSTALL ON WINDOWS (2 minutes)
-  Double-click RDR2CoopSetup.exe in this download (unpacked anywhere, not in
-  the game folder) and answer its questions: it finds the game, installs
-  ScriptHookRDR2 and the mod, and writes your settings. Windows may warn
-  that it's from an unknown publisher: "More info", then "Run anyway".
+  Step-by-step visual guide (with 1-click download & Playit.gg / Tailscale):
+  https://erekle2909.github.io/rdr2-coop/
+  (Also included in this folder as INSTALL-GUIDE.txt.)
+
+  1. Right-click RDR2-Coop-<version>.zip and click "Extract All..." to unpack
+     it into a normal folder (NOT inside the game folder, and do NOT run
+     RDR2CoopSetup.exe from inside the unopened zip preview).
+  2. Open the extracted RDR2-Coop folder and double-click RDR2CoopSetup.exe.
+     Windows may say "Windows protected your PC": click "More info", then
+     "Run anyway". Pick Hosting or Joining, fill in your name, password, and
+     host/Playit address, and click Install / Update.
   Details: README-WINDOWS.txt. Or install by hand, as below.
 
 INSTALL BY HAND (Windows and Linux, 5 minutes)
@@ -74,25 +81,29 @@ PLAYING OVER THE INTERNET (when the router won't open the port)
   address"). Then friends can't reach your game directly. Two free fixes:
 
   Playit (only the host installs anything; easiest)
-  1. Host: install Playit from https://playit.gg and sign in.
-  2. Add a tunnel: type "UDP", local address 127.0.0.1, local port 27460.
+  1. Host: install Playit from https://playit.gg/download and sign in.
+  2. Click Tunnels -> Add Tunnel. Set Tunnel Type to "Custom UDP" (MUST be UDP,
+     NOT TCP), Local Address 127.0.0.1, Local Port 27460.
      Playit gives it an address like name.ply.gg:12345.
-  3. Put that address in scripts/RDR2Coop.ini: ShareAddress=name.ply.gg:12345
-     (the Windows installer asks for it). F10 then shows it as the address
-     to give your friends. Keep Playit running while you host.
-  4. Friends: F10 twice, F, type name.ply.gg:12345, then the password. Or
-     Server=name.ply.gg:12345 in their RDR2Coop.ini (the port is part of it).
+  3. Copy the WHOLE address INCLUDING :12345 and put it in scripts/RDR2Coop.ini:
+     ShareAddress=name.ply.gg:12345 (the Windows installer asks for it).
+     F10 then shows it as the address to give your friends.
+     Keep the Playit app open in the background while you host!
+  4. Friends (no Playit needed): F10 twice, F, type the FULL name.ply.gg:12345
+     (with its :port), then the password. Or Server=name.ply.gg:12345 in their
+     RDR2Coop.ini.
 
-  Tailscale (everyone installs it; a private network between your PCs)
-  1. Everyone: install Tailscale from https://tailscale.com and sign in. The
-     host invites friends to their tailnet (or shares their PC with them in
-     Tailscale's admin page).
-  2. Host: nothing else to set: F10 shows your Tailscale address
+  Tailscale (everyone installs it; best ping, direct connection when possible)
+  1. Everyone (host and all friends): install Tailscale from
+     https://tailscale.com/download and sign in.
+  2. Host opens https://login.tailscale.com/admin/machines, clicks "..." next
+     to their PC -> Share..., and sends the link to friends. Each friend opens
+     the link and clicks Accept. Keep Tailscale Connected on everyone's PC.
+  3. Host: nothing else to set: F10 shows your Tailscale address
      (100.x.y.z:27460).
-  3. Friends: F10 twice, F, type the host's 100.x.y.z, then the password.
-     Or Server=100.x.y.z in their RDR2Coop.ini.
-  Tailscale connects PCs directly when it can, so it can be faster than a
-  tunnel; Playit is simpler because your friends install nothing.
+  4. Friends: F10 twice, F, type the host's 100.x.y.z, then the password.
+     Or Server=100.x.y.z in their RDR2Coop.ini (Port=27460).
+  Full walkthrough + troubleshooting: INSTALL-GUIDE.txt (in this folder).
 
   Or run a separate server (below) somewhere that can open the port.
 
@@ -142,7 +153,7 @@ IN GAME
   your own game again after joining someone else's, and the server browser.
   When a newer version is out, the mod says so (it checks at the start and
   every 30 minutes while you play) and the menu offers "Update to x": it
-  installs only releases signed by the mod (press Insert to load it).
+  installs only releases signed by the mod (press Insert or Ctrl+Shift+R to load it).
   UpdateCheck=No in RDR2Coop.ini turns that off.
   Co-op logs: the mod asks once whether to send its logs to the fork's
   developer (Y or N). With a yes they go up now and then, with addresses,
@@ -154,7 +165,7 @@ IN GAME
   your game alone until you're done (no fades or moves, your own world around
   you) and tells your partners what you're doing. MiniGames=No in RDR2Coop.ini
   turns that off.
-  Insert reloads the mod, F10 shows co-op status,
+  Insert (or Ctrl+Shift+R) reloads the mod, F10 shows co-op status,
   F7 revives a downed partner, F9 teleports to your partner, F11 (guests) lists the host's enRage nemeses who have a grudge against you.
   F10 also shows the party list for a few seconds (top right: everyone's
   health, who's down, how far and which way); it pops up by itself when
@@ -227,7 +238,7 @@ ENRAGE (optional, host only)
   time it starts, then asks you to restart the game.
 
 UNINSTALL
-  Windows: run RDR2CoopSetup.exe again and type U, or by hand delete
+  Windows: run RDR2CoopSetup.exe again and click Uninstall, or by hand delete
            RDR2Coop.asi, the RDR2Coop folder and scripts\RDR2Coop.ini (on the
            ScriptHookRDR2DotNet version: scripts\RDR2Coop.dll and the ini).
   Linux:   python3 setup.py --uninstall (also puts your official enRage back).

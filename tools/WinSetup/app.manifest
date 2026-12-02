@@ -9,4 +9,10 @@
       </requestedPrivileges>
     </security>
   </trustInfo>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="urn:schemas-microsoft-com:asm.v3">PerMonitorV2, System</dpiAwareness>
+    </windowsSettings>
+  </application>
 </assembly>
