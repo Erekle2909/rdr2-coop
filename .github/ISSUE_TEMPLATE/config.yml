@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to install and play over the internet
+    url: https://github.com/Erekle2909/rdr2-coop#install
+    about: Installer, Playit/Tailscale and joining a friend.
