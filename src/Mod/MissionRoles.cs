@@ -65,8 +65,8 @@ namespace RDR2Coop.Mod
                 foreach (int i in MissionMap.Indices(s))
                 {
                     if (i >= count) break;
-                    int h = (int)(uint)_buf[i];
-                    if (h <= 0 || (_buf[i] >> 32) != 0) continue;   // entity handles are small positive ints
+                    int h = MissionMap.Handle(_buf[i]);
+                    if (h <= 0) continue;   // entity handles are small positive ints
                     _roles[h] = _roles.TryGetValue(h, out var r) ? r | s.Role : s.Role;
                     if (s.Names.Length > 0) _names[h] = s.Names;
                 }

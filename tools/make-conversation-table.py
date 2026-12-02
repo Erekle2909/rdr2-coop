@@ -27,9 +27,14 @@ NOT_SPEAKER = re.compile(r'^(W_|PL_|P_|A_C_|A_M_|A_F_|S_M_|S_F_|G_M_|G_F_|U_M_|U
 
 def missions():
     src = open(os.path.join(REPO, "src", "Mod", "MissionProbe.cs"), encoding="utf-8").read()
-    block = src[src.index("Names ="):]
-    block = block[:block.index("};")]
-    return re.findall(r'"([a-z0-9_]+)"', block)
+    out = []
+    for marker in ("Names =", "StoryRcmNames ="):
+        if marker not in src:
+            continue
+        block = src[src.index(marker):]
+        block = block[:block.index("};")]
+        out.extend(re.findall(r'"([a-z0-9_]+)"', block))
+    return out
 
 
 def pack(names):
@@ -60,11 +65,8 @@ def main():
         if m not in texts:
             raise SystemExit("no script for " + m)
         s = texts[m]
-        roots = sorted(x for x in set(LIT.findall(s)) if count[x] <= 3 and len(x) <= 24)
-        direct = {x for x in DIRECT.findall(s) if re.fullmatch(r"[A-Za-z0-9_]+", x)}
-        missing = direct - set(roots)
-        if missing:
-            raise SystemExit(f"{m}: conversations not in the table: {sorted(missing)}")
+        direct = {x for x in DIRECT.findall(s) if re.fullmatch(r"[A-Za-z0-9_]+", x) and len(x) <= 32}
+        roots = sorted({x for x in set(LIT.findall(s)) if count[x] <= 3 and len(x) <= 24} | direct)
         speakers = sorted({x for x in SPEAKER.findall(s) if not NOT_SPEAKER.match(x) and x not in direct and len(x) <= 24})
         lines.append(f'            "{m}|{pack(roots)}|{",".join(speakers)}",')
     with open(OUT, "w", encoding="utf-8", newline="\n") as o:
