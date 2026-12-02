@@ -33,8 +33,10 @@ N = "RDR2-Coop"                 # top folder in every zip
 STAGE = os.path.join(REPO, "release", ".stage")
 UP = os.path.join(REPO, "release", "upload")
 BUILT = os.path.join(REPO, "src", "bin", "Release", "net9.0", "RDR2Coop.dll")
+BUILT_CORE = os.path.join(REPO, "api", "Core", "bin", "Release", "net9.0", "RDR2Coop.Core.dll")
 SETUP = os.path.join(REPO, "tools", "WinSetup", "bin", "Release", "net48")
-SKIP = {"RDR2Coop.dll.orig", "RDR2Coop.dll.prev", "enrage-coop-patch"}
+SKIP = {"RDR2Coop.dll.orig", "RDR2Coop.dll.prev", "RDR2Coop.Core.dll.prev", "enrage-coop-patch"}
+OPENSSL = shutil.which("openssl") or (r"C:\Program Files\Git\usr\bin\openssl.exe" if os.path.exists(r"C:\Program Files\Git\usr\bin\openssl.exe") else "openssl")
 
 
 def run(*args, **kw):
@@ -46,26 +48,26 @@ def read(path):
 
 
 def check_base():
-    changed = subprocess.run(["git", "diff", "--name-only", BASE_COMMIT, "HEAD", "--", "api", "host"],
+    changed = subprocess.run(["git", "diff", "--name-only", BASE_COMMIT, "HEAD", "--", "host", "api/Api", "api/Compat"],
                              cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
     if changed:
-        sys.exit("api/ or host/ changed since 0.9.0-beta.8.7, so the installed loader is not this source: "
+        sys.exit("host/ or api/Api or api/Compat changed since 0.9.0-beta.8.7, so the installed loader is not this source: "
                  + ", ".join(changed) + "\nbuild them (build.sh) instead of packing the install")
 
 
 def check_key():
-    out = subprocess.check_output(["openssl", "rsa", "-in", KEY, "-noout", "-modulus"], stderr=subprocess.DEVNULL)
+    out = subprocess.check_output([OPENSSL, "rsa", "-in", KEY, "-noout", "-modulus"], stderr=subprocess.DEVNULL)
     modulus = base64.b64encode(bytes.fromhex(out.decode().strip().split("=", 1)[1])).decode()
     if modulus not in read(os.path.join("src", "Net", "UpdateCheck.cs")):
         sys.exit(f"{KEY} isn't the key in src/Net/UpdateCheck.cs: players would refuse this release")
     pub = os.path.join(STAGE, "release-key.pub")
-    subprocess.check_call(["openssl", "rsa", "-in", KEY, "-pubout", "-out", pub], stderr=subprocess.DEVNULL)
+    subprocess.check_call([OPENSSL, "rsa", "-in", KEY, "-pubout", "-out", pub], stderr=subprocess.DEVNULL)
     return pub
 
 
 def sign(path, pub):
-    subprocess.check_call(["openssl", "dgst", "-sha256", "-sign", KEY, "-out", path + ".sig", path])
-    subprocess.check_call(["openssl", "dgst", "-sha256", "-verify", pub, "-signature", path + ".sig", path],
+    subprocess.check_call([OPENSSL, "dgst", "-sha256", "-sign", KEY, "-out", path + ".sig", path])
+    subprocess.check_call([OPENSSL, "dgst", "-sha256", "-verify", pub, "-signature", path + ".sig", path],
                           stdout=subprocess.DEVNULL)
 
 
@@ -111,6 +113,7 @@ def main():
         run("dotnet", "build", os.path.join("src", "RDR2Coop.csproj"), "-c", "Release", "-f", "net9.0", "-nologo", "-v", "q")
         run("dotnet", "build", os.path.join("tools", "WinSetup", "RDR2CoopSetup.csproj"), "-c", "Release", "-nologo", "-v", "q")
     check_private(BUILT)
+    check_private(BUILT_CORE)
     check_private(os.path.join(SETUP, "RDR2CoopSetup.exe"))
 
     shutil.rmtree(STAGE, ignore_errors=True)
@@ -125,8 +128,10 @@ def main():
     shutil.copytree(os.path.join(GAME, "RDR2Coop"), os.path.join(main_dir, "RDR2Coop"),
                     ignore=lambda d, names: [n for n in names if n in SKIP or n.endswith((".log", ".bak", ".orig", ".prev"))])
     shutil.copy2(BUILT, os.path.join(main_dir, "RDR2Coop", "RDR2Coop.dll"))
+    shutil.copy2(BUILT_CORE, os.path.join(main_dir, "RDR2Coop", "RDR2Coop.Core.dll"))
     shutil.copy2(os.path.join(REPO, "RDR2Coop.ini"), os.path.join(main_dir, "scripts", "RDR2Coop.ini"))
     shutil.copy2(os.path.join(REPO, "README-PLAYERS.txt"), main_dir)
+    shutil.copy2(os.path.join(REPO, "INSTALL-GUIDE.md"), os.path.join(main_dir, "INSTALL-GUIDE.txt"))
     shutil.copy2(os.path.join(REPO, "CHANGELOG.md"), os.path.join(main_dir, "CHANGELOG.txt"))
     shutil.copy2(os.path.join(REPO, "LICENSE"), os.path.join(main_dir, "LICENSE.txt"))
     shutil.copy2(os.path.join(REPO, "NOTICE"), os.path.join(main_dir, "NOTICE.txt"))
@@ -160,6 +165,7 @@ def main():
     mod_zip = os.path.join(UP, f"RDR2-Coop-{version}.zip")
     zipdir(os.path.join(STAGE, "main"), mod_zip)
     sign(mod_zip, pub)   # the ScriptHookRDR2DotNet build moves onto the loader from this zip (Updater.MoveToLoader)
+    shutil.copy2(mod_zip, os.path.join(UP, "RDR2-Coop-Latest.zip"))
     zipdir(os.path.join(STAGE, "server"), os.path.join(UP, f"RDR2-Coop-Server-{version}.zip"), {"relay.py", "setup-server.sh"})
     zipdir(os.path.join(STAGE, "tools"), os.path.join(UP, f"RDR2-Coop-Linux-Installer-{version}.zip"), {"setup.py", "prepare-prefix.sh"})
 
@@ -183,8 +189,10 @@ def main():
             f"or supported by its author, so please report problems "
             f"[here](https://github.com/Erekle2909/rdr2-coop/issues).\n\n"
             f"### Downloads\n"
-            f"- `RDR2-Coop-{version}.zip`: the mod. On Windows, unpack it anywhere and double-click `RDR2CoopSetup.exe` "
-            f"(see README-WINDOWS.txt): it finds the game, installs ScriptHookRDR2 and asks for your settings. By hand: "
+            f"- **Don't want to deal with GitHub?** Use the **[One-Click Download & Interactive Setup Guide](https://erekle2909.github.io/rdr2-coop/)**.\n"
+            f"- **First time installing or stuck on CGNAT / port forwarding?** Follow the step-by-step [Install & Playit / Tailscale Guide](https://github.com/Erekle2909/rdr2-coop/blob/main/INSTALL-GUIDE.md) (also included in the zip as `INSTALL-GUIDE.txt`).\n"
+            f"- `RDR2-Coop-{version}.zip` (also published as `RDR2-Coop-Latest.zip`): the mod. On Windows, extract it anywhere and double-click `RDR2CoopSetup.exe` "
+            f"(see `README-WINDOWS.txt`): it finds the game, installs ScriptHookRDR2 and sets your co-op options in a simple setup window. By hand: "
             f"`RDR2Coop.asi` and the `RDR2Coop` folder go in the game folder and `scripts/RDR2Coop.ini` in the game's "
             f"`scripts` folder (keep your own ini if you have one), with ScriptHookRDR2 installed.\n"
             f"- `RDR2-Coop-Server-{version}.zip`: the standalone server (optional).\n"

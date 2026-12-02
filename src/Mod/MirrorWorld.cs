@@ -54,6 +54,7 @@ namespace RDR2Coop.Mod
             public long LastSnapLogMs, LastSnapMs;
             public long FarSinceMs = -1;   // first moment of the current spell more than VehicleBlockedGap off
             public int Blip;
+            public bool Blipped;
             public bool Destroyed;
         }
 
@@ -521,7 +522,8 @@ namespace RDR2Coop.Mod
                 _vehicles[v.Id] = mv;
             }
             if (Cutscenes.Scripted.Contains(mv.Veh)) return;   // in the host's cutscene here
-            Blips.Sync(ref mv.Blip, mv.Veh, (v.Flags & VehicleFlags.Blipped) != 0, "BLIP_STYLE_OBJECTIVE");
+            mv.Blipped = (v.Flags & VehicleFlags.Blipped) != 0;
+            Blips.Sync(ref mv.Blip, mv.Veh, mv.Blipped, "BLIP_STYLE_OBJECTIVE");
             if ((v.Flags & VehicleFlags.Destroyed) != 0)
             {
                 if (!mv.Destroyed)
@@ -796,6 +798,12 @@ namespace RDR2Coop.Mod
             foreach (var kv in _vehicles) if (kv.Value.Veh == handle) return kv.Key;
             if (Sync.Trains) foreach (var kv in _trains) if (kv.Value.Train == handle) return kv.Key;
             return 0;
+        }
+
+        public bool IsBlippedVehicle(int handle)
+        {
+            foreach (var kv in _vehicles) if (kv.Value.Veh == handle) return kv.Value.Blipped;
+            return false;
         }
 
         // Does what the NPC is busy with in the owner's game (sitting, leaning,

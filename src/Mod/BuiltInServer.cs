@@ -76,7 +76,8 @@ namespace RDR2Coop.Mod
                 if (upnp) OpenPort();
                 string friends = FriendsJoin();
                 if (friends != null && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note("Co-op server running: " + friends);
-                long nextRenew = Environment.TickCount + RenewMs;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                long nextRenew = clock.ElapsedMilliseconds + RenewMs;
                 string lastError = "";
                 do
                 {
@@ -88,7 +89,7 @@ namespace RDR2Coop.Mod
                         else if (err == null && lastError != null) CoopScript.Log("listed online as '" + _roomName + "'");
                         lastError = err;
                     }
-                    if (_upnp != null && Environment.TickCount - nextRenew >= 0) { _upnp.Open(_port); nextRenew = Environment.TickCount + RenewMs; }   // keep the lease alive
+                    if (_upnp != null && clock.ElapsedMilliseconds >= nextRenew) { _upnp.Open(_port); nextRenew = clock.ElapsedMilliseconds + RenewMs; }   // keep the lease alive
                 }
                 while (!_stop.WaitOne(_listServer != null ? AnnounceMs : RenewMs));
             }

@@ -26,6 +26,31 @@ namespace RDR2Coop.Mod
             "sadie5", "dreamanim",
         };
 
+        // Story-progression and optional honor missions implemented as rcm_* scripts (outside Global_1835011).
+        internal static readonly string[] StoryRcmNames =
+        {
+            "rcm_abigail11", "rcm_abigail31",
+            "rcm_beau_and_penelope10", "rcm_beau_and_penelope11", "rcm_beau_and_penelope12", "rcm_beau_and_penelope21",
+            "rcm_beechers11", "rcm_beechers12",
+            "rcm_braithwaites01",
+            "rcm_calderon1", "rcm_calderon2", "rcm_calderon21", "rcm_calderon22",
+            "rcm_doctors_opinion1",
+            "rcm_down1", "rcm_down3",
+            "rcm_dutch11", "rcm_dutch21", "rcm_dutch31",
+            "rcm_edith_down21", "rcm_edith_down22",
+            "rcm_gang02",
+            "rcm_jack2",
+            "rcm_mary01", "rcm_marybeth1",
+            "rcm_mob01", "rcm_mob02",
+            "rcm_monroe11",
+            "rcm_mudtown3_1", "rcm_mudtown3_2", "rcm_mudtown3_3",
+            "rcm_native1", "rcm_native2",
+            "rcm_pearson1",
+            "rcm_rains_fall1",
+            "rcm_sadie11",
+            "rcm_strauss11", "rcm_strauss21", "rcm_strauss31", "rcm_strauss33",
+        };
+
         readonly List<(string name, uint hash)> _missions = new List<(string, uint)>();
         long _lastCheckMs = -1000;
         bool _checkedGlobal;
@@ -58,6 +83,7 @@ namespace RDR2Coop.Mod
         public MissionProbe()
         {
             foreach (var n in Names) _missions.Add((n, MISC.GET_HASH_KEY(n)));
+            foreach (var n in StoryRcmNames) _missions.Add((n, MISC.GET_HASH_KEY(n)));
         }
 
         // Returns true when the running mission changed.

@@ -14,12 +14,25 @@ namespace RDR2Coop.Mod
         public const float TeleportDistance = 8f;   // further than this: snap, don't walk
         public static int RetaskEveryMs = 150;      // re-issuing a task every frame resets its animation
 
+        // True when the model is a valid ped or vehicle present in game files.
+        public static bool CanLoad(uint model) =>
+            model != 0 && new Model(model).IsInCdImage
+            && (STREAMING.IS_MODEL_A_PED(model) || STREAMING.IS_MODEL_A_VEHICLE(model));   // no props from the wire
+
+        // Non-blocking model request: starts streaming if needed and returns whether it is ready this tick.
+        public static bool TryLoad(uint model)
+        {
+            if (!CanLoad(model)) return false;
+            if (STREAMING.HAS_MODEL_LOADED(model)) return true;
+            STREAMING.REQUEST_MODEL(model, false);
+            return STREAMING.HAS_MODEL_LOADED(model);
+        }
+
         // Model streaming is asynchronous; ask and check, giving up after a
         // short wait so a bad model can't hang the game tick.
         public static bool Load(uint model)
         {
-            if (model == 0 || !new Model(model).IsInCdImage) return false;
-            if (!STREAMING.IS_MODEL_A_PED(model) && !STREAMING.IS_MODEL_A_VEHICLE(model)) return false;   // no props from the wire
+            if (!CanLoad(model)) return false;
             if (STREAMING.HAS_MODEL_LOADED(model)) return true;
             STREAMING.REQUEST_MODEL(model, false);
             for (int i = 0; i < 20 && !STREAMING.HAS_MODEL_LOADED(model); i++) Script.Yield();
@@ -31,9 +44,14 @@ namespace RDR2Coop.Mod
         // entities like the game's own script peds, so MirrorWorld's hiding of a guest's own script people must skip them.
         public static readonly HashSet<int> Ours = new HashSet<int>();
 
-        public static int Spawn(uint model, Vector3 at, float heading)
+        public static int Spawn(uint model, Vector3 at, float heading) => SpawnInternal(model, at, heading, true);
+
+        public static int TrySpawn(uint model, Vector3 at, float heading) => SpawnInternal(model, at, heading, false);
+
+        static int SpawnInternal(uint model, Vector3 at, float heading, bool blocking)
         {
-            if (!STREAMING.IS_MODEL_A_PED(model) || !Load(model)) return 0;
+            if (!STREAMING.IS_MODEL_A_PED(model)) return 0;
+            if (!(blocking ? Load(model) : TryLoad(model))) return 0;
             int ped = PED.CREATE_PED(model, at, heading, false, false, false, false);
             STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(model);
             if (ped == 0) return 0;
@@ -143,14 +161,28 @@ namespace RDR2Coop.Mod
             return sbyte.MinValue;
         }
 
-        // Puts `ped` in a seat unless it is already there; false while the seat is taken.
+        // Puts `ped` in a seat unless it is already there; falls back to the first free passenger seat when
+        // a requested passenger seat (>= 0) is occupied by another ped. Never steals the driver seat (-1).
         public static bool SitIn(int ped, int vehicle, int seat)
         {
             if (!Exists(ped) || !Exists(vehicle)) return false;
-            if (seat < -1 || seat >= VEHICLE.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(vehicle)) return false;   // a seat from the network it hasn't got
+            int max = VEHICLE.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(vehicle);
+            if (seat < -1 || seat >= max) return false;   // a seat from the network it hasn't got
             int there = VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, seat);
             if (there == ped) return true;
-            if (there != 0) return false;
+            if (there != 0)
+            {
+                if (seat < 0) return false;
+                int fallback = -1;
+                for (int s = 0; s < max; s++)
+                {
+                    int occ = VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, s);
+                    if (occ == ped) return true;
+                    if (occ == 0 && fallback < 0) fallback = s;
+                }
+                if (fallback < 0) return false;
+                seat = fallback;
+            }
             PED.SET_PED_INTO_VEHICLE(ped, vehicle, seat);
             return true;
         }

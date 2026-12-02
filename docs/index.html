@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RDR2 Co-op (Erekle Fork) — One-Click Download &amp; Setup Guide</title>
+  <meta name="description" content="Play Red Dead Redemption 2 Story Mode with up to 3 friends. Direct Windows installer download plus beginner guides for Playit.gg and Tailscale (CGNAT fix).">
+  <link rel="icon" type="image/png" href="assets/icon-1024.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="assets/icon-1024.png" alt="" width="32" height="32">
+        <span>RDR2 Co-op <span class="brand-sub">&bull; Erekle fork</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="#top">Download</a>
+        <a href="#setup">Install</a>
+        <a href="#connect">Playit / Tailscale</a>
+        <a href="#controls">Controls</a>
+        <a href="#troubleshooting">Fixes</a>
+        <a href="https://github.com/Erekle2909/rdr2-coop" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow">1&ndash;4 Players &bull; Story Mode Co-op</span>
+          <h1>Play RDR2 Story Mode With Friends</h1>
+          <p class="hero-lead">
+            One person hosts their story world and up to 3 friends join alongside them.
+            The Windows installer sets up ScriptHookRDR2, your settings, and firewall rules for you &mdash;
+            and includes built-in Playit.gg and Tailscale support when router port forwarding is blocked.
+          </p>
+
+          <div class="download-box">
+            <div class="btn-row">
+              <a id="download-btn" class="btn-primary" href="https://github.com/Erekle2909/rdr2-coop/releases/latest">
+                Download for Windows
+              </a>
+              <a class="btn-secondary" href="#setup">Step-by-step setup</a>
+            </div>
+            <div id="download-meta" class="download-meta">Loading latest release&hellip;</div>
+          </div>
+
+          <ul class="rule-pills">
+            <li>Story Mode only (never Red Dead Online)</li>
+            <li>No manual .NET or ScriptHookRDR2DotNet</li>
+            <li>Works behind CGNAT</li>
+          </ul>
+        </div>
+
+        <figure class="hero-figure">
+          <img src="assets/coop-partner.jpg" alt="Two players standing together at camp in Red Dead Redemption 2 co-op" width="1280" height="720">
+          <figcaption>Host and guest at camp with synced outfits, horses, dialogue, and mission objectives.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="setup" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>1. Install in 3 Steps (Windows)</h2>
+          <p class="section-desc">Both the host and every friend install the mod once. Pick your role below so you only see the exact buttons to click.</p>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Choose your role">
+          <button id="tab-host" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-host" data-tab-key="host">
+            I am HOSTING (1 person)
+          </button>
+          <button id="tab-guest" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-guest" data-tab-key="guest" tabindex="-1">
+            I am JOINING a Friend (Guest)
+          </button>
+        </div>
+
+        <div id="panel-host" class="tabpanel" role="tabpanel" aria-labelledby="tab-host">
+          <div class="steps-grid">
+            <article class="card">
+              <span class="step-num">Step 1 &bull; Extract</span>
+              <h3>Unzip the download first</h3>
+              <ol>
+                <li>Right-click <code>RDR2-Coop-&lt;version&gt;.zip</code> and click <strong>Extract All&hellip;</strong> into a normal folder (like <code>Downloads\RDR2-Coop</code>).</li>
+                <li>Do <strong>not</strong> extract it inside your RDR2 game folder.</li>
+                <li>Do <strong>not</strong> double-click the installer inside the unopened zip preview.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <span class="step-num">Step 2 &bull; Installer</span>
+              <h3>Run RDR2CoopSetup.exe</h3>
+              <ol>
+                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code>. If Windows warns you: <strong>More info &rarr; Run anyway</strong>, then click <strong>Yes</strong>.</li>
+                <li>Pick <strong>I am HOSTING</strong>.</li>
+                <li>Enter your name and pick a simple room password (use <strong>Show</strong> if you want to check spelling).</li>
+                <li>If your ISP blocks port forwarding, paste your Playit tunnel address (Step 2 below) or leave blank for Tailscale / LAN, then click <strong>Install / Update</strong>.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <span class="step-num">Step 3 &bull; Launch</span>
+              <h3>Start Story Mode first</h3>
+              <ol>
+                <li>Launch RDR2 and load into <strong>Story Mode</strong> before your friends join.</li>
+                <li>Wait for the co-op subtitle, then press <code>F10</code> once to confirm your server status and share address.</li>
+                <li>If using Playit.gg, leave the Playit window open in the background while you play.</li>
+              </ol>
+            </article>
+          </div>
+        </div>
+
+        <div id="panel-guest" class="tabpanel" role="tabpanel" aria-labelledby="tab-guest" hidden>
+          <div class="steps-grid">
+            <article class="card">
+              <span class="step-num">Step 1 &bull; Extract</span>
+              <h3>Unzip the download first</h3>
+              <ol>
+                <li>Right-click <code>RDR2-Coop-&lt;version&gt;.zip</code> and click <strong>Extract All&hellip;</strong> into a normal folder (like <code>Downloads\RDR2-Coop</code>).</li>
+                <li>Do <strong>not</strong> extract it inside your RDR2 game folder.</li>
+                <li>Do <strong>not</strong> double-click the installer inside the unopened zip preview.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <span class="step-num">Step 2 &bull; Installer</span>
+              <h3>Run RDR2CoopSetup.exe</h3>
+              <ol>
+                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code> (<strong>More info &rarr; Run anyway</strong>, then <strong>Yes</strong>).</li>
+                <li>Pick <strong>I am JOINING a friend</strong>.</li>
+                <li>Enter your name, the host&rsquo;s room password, and the host&rsquo;s address (Playit <code>name.ply.gg:12345</code> with <code>:port</code>, Tailscale <code>100.x.y.z</code>, or leave blank to enter in game).</li>
+                <li>Click <strong>Install / Update</strong>.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <span class="step-num">Step 3 &bull; Join</span>
+              <h3>Load a save past Chapter 1</h3>
+              <ol>
+                <li>Wait until the host is loaded into Story Mode.</li>
+                <li>Load a Story Mode save <strong>past Chapter 1</strong> (Chapter 2 or later).</li>
+                <li>If you didn&rsquo;t enter the address during setup, press <code>F10</code> twice &rarr; <code>F</code> &rarr; type the host&rsquo;s address and password.</li>
+              </ol>
+            </article>
+          </div>
+
+          <div class="callout callout-gold">
+            <strong>Important for friends:</strong> If you load a Chapter 1 save (in the snowy mountains), the game locks you in Colter. Finish Chapter 1 first or load a Chapter 2+ save before joining. Your own save is backed up automatically and untouched when you leave.
+          </div>
+        </div>
+
+        <div class="details-stack">
+          <details>
+            <summary>Linux / Steam Deck (Steam + Proton) install</summary>
+            <ol>
+              <li>Download both <code>RDR2-Coop-&lt;version&gt;.zip</code> and <code>RDR2-Coop-Linux-Installer-&lt;version&gt;.zip</code> from <a href="https://github.com/Erekle2909/rdr2-coop/releases/latest" target="_blank" rel="noopener">Releases</a> and unpack both into the same folder.</li>
+              <li>Open a terminal in that folder and run <code>python3 setup.py</code>.</li>
+              <li>In Steam &rarr; Red Dead Redemption 2 &rarr; Properties, set Compatibility to <strong>Proton Experimental</strong> and Launch Options to:
+                <div class="kv-value-row" style="margin-top:0.4rem;">
+                  <code>WINEDLLOVERRIDES="dinput8=n,b" %command%</code>
+                  <button class="copy-btn" type="button" data-copy='WINEDLLOVERRIDES="dinput8=n,b" %command%'>Copy</button>
+                </div>
+              </li>
+            </ol>
+          </details>
+
+          <details>
+            <summary>Manual install folder check (what your RDR2 folder should look like)</summary>
+            <p>Do <strong>not</strong> install <code>ScriptHookRDR2DotNet</code> (<code>ScriptHookRDRDotNet.asi</code>) or delete <code>RDR2Coop.ini</code> settings. Next to <code>RDR2.exe</code>, you should have:</p>
+            <pre>Red Dead Redemption 2/
+  RDR2.exe
+  dinput8.dll               &lt;- from ScriptHookRDR2 bin/
+  ScriptHookRDR2.dll        &lt;- from ScriptHookRDR2 bin/
+  RDR2Coop.asi              &lt;- from RDR2-Coop zip
+  RDR2Coop/                 &lt;- folder from RDR2-Coop zip
+  scripts/
+    RDR2Coop.ini            &lt;- settings file</pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="connect" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>2. Playing Over the Internet (CGNAT &amp; Blocked Port Forwarding)</h2>
+          <p class="section-desc">
+            Most home ISPs share one public IP between customers (CGNAT) or put your router behind a provider modem, which blocks normal port forwarding and UPnP.
+            If the game says <em>&ldquo;your provider shares your internet address (CGNAT)&rdquo;</em> or friends time out, pick one of the free methods below.
+          </p>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Choose connection method">
+          <button id="tab-playit" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-playit" data-tab-key="playit">
+            Playit.gg &mdash; Easiest (Host Only)
+          </button>
+          <button id="tab-tailscale" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-tailscale" data-tab-key="tailscale" tabindex="-1">
+            Tailscale &mdash; Best Ping (Everyone)
+          </button>
+          <button id="tab-lan" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-lan" data-tab-key="lan" tabindex="-1">
+            Same Wi-Fi / LAN
+          </button>
+        </div>
+
+        <div id="panel-playit" class="tabpanel" role="tabpanel" aria-labelledby="tab-playit">
+          <div class="kv-grid">
+            <div class="kv-card">
+              <span class="kv-label">Tunnel Type (CRITICAL)</span>
+              <div class="kv-value-row">
+                <span class="kv-value">Custom UDP</span>
+                <button class="copy-btn" type="button" data-copy="Custom UDP">Copy</button>
+              </div>
+            </div>
+            <div class="kv-card">
+              <span class="kv-label">Local IP / Address</span>
+              <div class="kv-value-row">
+                <span class="kv-value">127.0.0.1</span>
+                <button class="copy-btn" type="button" data-copy="127.0.0.1">Copy</button>
+              </div>
+            </div>
+            <div class="kv-card">
+              <span class="kv-label">Local Port</span>
+              <div class="kv-value-row">
+                <span class="kv-value">27460</span>
+                <button class="copy-btn" type="button" data-copy="27460">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <article class="card">
+              <h3>Host steps (only the host installs Playit)</h3>
+              <ol>
+                <li>Download and install Playit from <a href="https://playit.gg/download" target="_blank" rel="noopener">playit.gg/download</a>, open it, and sign in.</li>
+                <li>Click <strong>Tunnels &rarr; Add Tunnel</strong>.</li>
+                <li>Set Tunnel Type to <strong>Custom UDP</strong> (<strong>NOT TCP</strong>), Local Address <code>127.0.0.1</code>, Local Port <code>27460</code>, then click <strong>Add Tunnel</strong>.</li>
+                <li>Copy the <strong>WHOLE</strong> address Playit gives you, <strong>including the <code>:port</code> at the end</strong> (for example <code>example.gl.at.ply.gg:12345</code>).</li>
+                <li>Paste it into the installer&rsquo;s Playit box (or set <code>ShareAddress=...</code> in <code>scripts\RDR2Coop.ini</code>).</li>
+                <li><strong>Keep the Playit app open</strong> while hosting.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <h3>Friend steps (installs nothing extra)</h3>
+              <ol>
+                <li>Do <strong>not</strong> install Playit.</li>
+                <li>Paste the host&rsquo;s full <code>name.ply.gg:12345</code> address (including <code>:12345</code>) and room password into <code>RDR2CoopSetup.exe</code>, <strong>or</strong></li>
+                <li>In game, press <code>F10</code> twice &rarr; press <code>F</code> &rarr; type <code>name.ply.gg:12345</code> &rarr; Enter &rarr; type password &rarr; Enter.</li>
+              </ol>
+              <div class="callout callout-warn">
+                <strong>Common mistake:</strong> Playit gives you a random port like <code>:12345</code> instead of <code>:27460</code>. That is normal! Friends must type that exact <code>:12345</code> port at the end, not <code>27460</code>.
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div id="panel-tailscale" class="tabpanel" role="tabpanel" aria-labelledby="tab-tailscale" hidden>
+          <div class="two-col">
+            <article class="card">
+              <h3>1. Install &amp; connect everyone once</h3>
+              <ol>
+                <li><strong>Host and all friends:</strong> install Tailscale from <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a> and sign in.</li>
+                <li><strong>Host:</strong> open <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">login.tailscale.com/admin/machines</a>, click <code>...</code> next to your gaming PC &rarr; <strong>Share&hellip;</strong>, and send the link to your friends.</li>
+                <li><strong>Friends:</strong> open the share link and click <strong>Accept</strong>.</li>
+                <li>Make sure the Tailscale icon in the Windows system tray (near the clock) says <strong>Connected</strong> on everyone&rsquo;s PC.</li>
+              </ol>
+            </article>
+
+            <article class="card">
+              <h3>2. Host &amp; join in game</h3>
+              <ol>
+                <li><strong>Host:</strong> no extra settings needed in <code>RDR2Coop.ini</code>. Load Story Mode and press <code>F10</code> once &mdash; it shows <code>Tailscale: 100.x.y.z:27460</code>.</li>
+                <li>Give friends that <code>100.x.y.z</code> IP and your password.</li>
+                <li><strong>Friends:</strong> enter <code>100.x.y.z</code> (port <code>27460</code>) in <code>RDR2CoopSetup.exe</code>, or press <code>F10</code> twice &rarr; <code>F</code> in game.</li>
+              </ol>
+            </article>
+          </div>
+        </div>
+
+        <div id="panel-lan" class="tabpanel" role="tabpanel" aria-labelledby="tab-lan" hidden>
+          <article class="card">
+            <h3>Same Wi-Fi / Home Network</h3>
+            <ol>
+              <li>Host launches RDR2 and loads into Story Mode first.</li>
+              <li>Friends load into Story Mode (past Chapter 1) and press <code>F10</code> twice to open the co-op menu.</li>
+              <li>Pick the host&rsquo;s game from the <strong>Games</strong> list, press Enter, and type the room password. (If needed, press <code>F</code> and type the host PC&rsquo;s local IP like <code>192.168.1.50</code>.)</li>
+            </ol>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="controls" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>3. Essential In-Game Controls</h2>
+          <p class="section-desc">Laptop users: if <code>F10</code> changes volume or brightness, press <code>Fn+F10</code> (or change <code>ShowStatus=</code> in <code>scripts\RDR2Coop.ini</code>).</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>F10</code></td>
+                <td>Show co-op status, party list, and your share address (host)</td>
+              </tr>
+              <tr>
+                <td><code>F10</code> twice</td>
+                <td>Open the Co-op Menu &amp; Server Browser (mission party, emotes, updates, logs)</td>
+              </tr>
+              <tr>
+                <td><code>F</code> (inside menu)</td>
+                <td>Type a Playit, Tailscale, or IP address directly to join</td>
+              </tr>
+              <tr>
+                <td><code>F7</code></td>
+                <td>Revive a downed friend standing next to you</td>
+              </tr>
+              <tr>
+                <td><code>F9</code></td>
+                <td>Teleport to a partner (or spectate while you are down/dead)</td>
+              </tr>
+              <tr>
+                <td><code>T</code></td>
+                <td>Open in-game text chat</td>
+              </tr>
+              <tr>
+                <td><code>Insert</code> or <code>Ctrl+Shift+R</code></td>
+                <td>Reload the mod after editing <code>RDR2Coop.ini</code> or updating</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="troubleshooting" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>4. Quick Fixes</h2>
+          <p class="section-desc">Most issues come from one of the items below. Still stuck? Press <code>F10</code> twice &rarr; <strong>More &rarr; Save logs to the Desktop</strong> and attach that zip on <a href="https://github.com/Erekle2909/rdr2-coop/issues" target="_blank" rel="noopener">GitHub Issues</a>.</p>
+        </div>
+
+        <div class="details-stack">
+          <details>
+            <summary>&ldquo;Windows protected your PC&rdquo; / Is it safe?</summary>
+            <p>
+              <code>RDR2CoopSetup.exe</code> is not signed with a paid certificate, so Windows SmartScreen warns once: click <strong>More info &rarr; Run anyway</strong>.
+              Everything is open-source GPL-3.0, in-game updates require a cryptographic signature from this fork&rsquo;s key, and VirusTotal scan links are listed in <a href="https://github.com/Erekle2909/rdr2-coop#is-it-safe" target="_blank" rel="noopener">README.md</a>.
+            </p>
+          </details>
+
+          <details>
+            <summary>The installer says &ldquo;Extract the .zip first&rdquo; or fails to copy files</summary>
+            <p>
+              You opened <code>RDR2CoopSetup.exe</code> directly from inside Windows Explorer&rsquo;s zip preview without extracting.
+              Right-click <code>RDR2-Coop-&lt;version&gt;.zip</code> &rarr; <strong>Extract All&hellip;</strong> into a normal folder (not inside the RDR2 folder), then run <code>RDR2CoopSetup.exe</code> from the extracted folder.
+            </p>
+          </details>
+
+          <details>
+            <summary>F10 does nothing in game</summary>
+            <ul>
+              <li>On a laptop, press <code>Fn+F10</code>.</li>
+              <li>Check that <code>dinput8.dll</code>, <code>ScriptHookRDR2.dll</code>, <code>RDR2Coop.asi</code>, and <code>RDR2Coop\</code> sit directly next to <code>RDR2.exe</code> (not inside an extra subfolder).</li>
+              <li>Delete any old <code>scripts\RDR2Coop.dll</code> and make sure <code>ScriptHookRDRDotNet.asi</code> is disabled (<code>.off</code>).</li>
+            </ul>
+          </details>
+
+          <details>
+            <summary>Playit says connected, but friends time out or cannot join</summary>
+            <ul>
+              <li>In Playit, Tunnel Type <strong>must</strong> be <strong>Custom UDP</strong> (not TCP).</li>
+              <li>Local Port in Playit <strong>must</strong> be <code>27460</code> and Local Address <code>127.0.0.1</code>.</li>
+              <li>Friends must type the <strong>full</strong> <code>name.ply.gg:12345</code> address including Playit&rsquo;s <code>:port</code> at the end.</li>
+              <li>Keep the Playit app open on the host PC, and make sure the host is already loaded into Story Mode.</li>
+              <li>Check Windows Firewall on the host PC and allow <code>RDR2.exe</code> on both Private and Public networks.</li>
+            </ul>
+          </details>
+
+          <details>
+            <summary>Tailscale won&rsquo;t connect</summary>
+            <ul>
+              <li>Check the Windows system tray on every PC and verify Tailscale is <strong>Connected</strong>.</li>
+              <li>Make sure each friend opened the host&rsquo;s Share link from <code>login.tailscale.com/admin/machines</code> and clicked <strong>Accept</strong>.</li>
+              <li>Friends must connect to the host&rsquo;s <code>100.x.y.z</code> Tailscale IP on port <code>27460</code>.</li>
+            </ul>
+          </details>
+
+          <details>
+            <summary>Friend is stuck in the snow (Chapter 1 / Colter)</summary>
+            <p>Friends joining a host must load a Story Mode save past Chapter 1 (Chapter 2 or later). The host can be in any chapter.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <strong>RDR2 Co-op (Erekle fork)</strong> &bull; GPL-3.0 &bull;
+        Based on <a href="https://github.com/BigCheeseThe3st/rdr2-coop" target="_blank" rel="noopener">BigCheeseThe3st/rdr2-coop</a> (0.9.0-beta.8.7).
+        Please report this fork&rsquo;s issues here, not upstream.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Erekle2909/rdr2-coop" target="_blank" rel="noopener">Source Code</a>
+        <a href="https://github.com/Erekle2909/rdr2-coop/releases" target="_blank" rel="noopener">All Releases</a>
+        <a href="https://github.com/Erekle2909/rdr2-coop/blob/main/INSTALL-GUIDE.md" target="_blank" rel="noopener">Markdown Guide</a>
+        <a href="https://github.com/Erekle2909/rdr2-coop/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="copy-status" class="sr-only" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

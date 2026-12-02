@@ -20,19 +20,42 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 OUT = os.path.join(REPO, "src", "Net", "ObjectiveData.cs")
 
-AREAS = {"BLIP_STYLE_RADIUS", "BLIP_STYLE_AVOID_RADIUS", "BLIP_STYLE_AREA_BOUNDS"}   # not objectives, but not on anyone either
+AREAS = {"BLIP_STYLE_RADIUS", "BLIP_STYLE_AVOID_RADIUS", "BLIP_STYLE_AREA_BOUNDS",
+         "BLIP_STYLE_PLAYER_COACH", "BLIP_STYLE_TRAIN", "BLIP_STYLE_CAMP", "BLIP_STYLE_PICKUP_WEAPON"}
 STYLES = {"BLIP_STYLE_OBJECTIVE", "BLIP_STYLE_OBJECTIVE_VOL_ROUND", "BLIP_STYLE_OBJECTIVE_VOL_BOX", "BLIP_STYLE_OBJECTIVE_MINOR",
           "BLIP_STYLE_AREA", "BLIP_STYLE_LOOT_OBJECTIVE", "BLIP_STYLE_BOUNTY_TARGET"}
-ASSIGN = re.compile(r'([a-z]Local_\d+(?:\[[^\]]+\])?(?:\.f_\d+)?(?:\[\d+\])?)\s*=\s*[A-Za-z_:0-9]+\(joaat\("(BLIP_STYLE_[A-Z0-9_]+)"\)')
+ASSIGN = re.compile(r'([a-z]Local_\d+(?:\[[^\]]+\])?(?:\.f_\d+)?(?:\[\d+\])?)\s*=\s*[A-Za-z_:0-9]+\((?:[^(),;\n]*,\s*)?joaat\("(BLIP_STYLE_[A-Z0-9_]+)"\)')
+MOD_OBJ = re.compile(r'MAP::BLIP_ADD_MODIFIER\(\s*([a-z]Local_\d+(?:\[[^\]]+\])?(?:\.f_\d+)?(?:\[\d+\])?)\s*,\s*joaat\("(?:BLIP_MODIFIER_OBJECTIVE|BLIP_MODIFIER_FORCE_GPS)"\)')
 DECL = re.compile(r'^\s*(?:struct<(\d+)>[^ ]* )?[^\n]*?\b[a-z]Local_(\d+)\[(\d+)\]', re.M)
 LHS = re.compile(r'[a-z]Local_(\d+)(?:\[([^\]/]+?)\s*(?:/\*(\d+)\*/)?\])?(?:\.f_(\d+))?(?:\[(\d+)\])?$')
 
 
 def missions():
     src = open(os.path.join(REPO, "src", "Mod", "MissionProbe.cs"), encoding="utf-8").read()
-    block = src[src.index("Names ="):]
-    block = block[:block.index("};")]
-    return re.findall(r'"([a-z0-9_]+)"', block)
+    out = []
+    for marker in ("Names =", "StoryRcmNames ="):
+        if marker not in src:
+            continue
+        block = src[src.index(marker):]
+        block = block[:block.index("};")]
+        out.extend(re.findall(r'"([a-z0-9_]+)"', block))
+    return out
+
+
+def parse_lhs(lhs, sizes):
+    m = LHS.match(lhs)
+    if not m:
+        return None
+    base, idx, stride, field = int(m.group(1)), m.group(2), int(m.group(3) or 1), int(m.group(4) or 0)
+    if m.group(5) is not None:   # sLocal_N.f_m[k]: an array field, its count first
+        field += 1 + int(m.group(5))
+    if idx is None:
+        return (base + field, 1, 1)
+    if idx.strip().isdigit():
+        return (base + 1 + stride * int(idx) + field, 1, 1)
+    if base in sizes:
+        return (base + 1 + field, stride, min(sizes[base], 64))
+    return None
 
 
 def slots(text):
@@ -40,24 +63,17 @@ def slots(text):
     sizes = {int(m.group(2)): int(m.group(3)) for m in DECL.finditer(head)}
     out, mixed = set(), set()
     for lhs, style in ASSIGN.findall(text):
-        m = LHS.match(lhs)
-        if not m:
-            continue
-        base, idx, stride, field = int(m.group(1)), m.group(2), int(m.group(3) or 1), int(m.group(4) or 0)
-        if m.group(5) is not None:   # sLocal_N.f_m[k]: an array field, its count first
-            field += 1 + int(m.group(5))
-        if idx is None:
-            key = (base + field, 1, 1)
-        elif idx.strip().isdigit():
-            key = (base + 1 + stride * int(idx) + field, 1, 1)
-        elif base in sizes:
-            key = (base + 1 + field, stride, min(sizes[base], 64))
-        else:
+        key = parse_lhs(lhs, sizes)
+        if not key:
             continue
         if style in STYLES:
             out.add(key)
         elif style not in AREAS:
             mixed.add(key)
+    for lhs in MOD_OBJ.findall(text):
+        key = parse_lhs(lhs, sizes)
+        if key:
+            out.add(key)
     return [(s, s in mixed) for s in sorted(out)]
 
 

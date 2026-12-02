@@ -19,14 +19,14 @@ namespace RDR2Coop.Mod
         public static bool On = true;
         /// <summary>Testing ([Testing] DialogueAsMission=): with no story mission running, look for this mission's conversations.</summary>
         public static string TestMission;
-        const int ScanBatch = 48, LoadMs = 8000, CopyReach = 60;
+        const int ScanBatch = 48, LoadMs = 8000, CopyReach = 60, EndHoldMs = 1000;
 
         // Host
         string _mission, _root, _sentRoot;
         string[] _roots = new string[0];
         int _scanAt, _sentLine = int.MinValue;
         bool _sentPaused;
-        long _lastSentMs, _talkSinceMs = -1;
+        long _lastSentMs, _talkSinceMs = -1, _endSinceMs = -1;
         readonly HashSet<string> _unknownLogged = new HashSet<string>();
 
         // Guest
@@ -39,6 +39,9 @@ namespace RDR2Coop.Mod
         int _lastLine = int.MinValue;
         readonly List<(string name, int ped)> _cast = new List<(string, int)>();
         readonly HashSet<int> _heard = new HashSet<int>();
+
+        public string ActiveRoot => _root ?? _playing;
+        public int ActiveLine => _root != null ? _sentLine : _lastLine;
 
         public void HostTick(ServerLink link, string mission, bool hosting, long now)
         {
@@ -55,7 +58,12 @@ namespace RDR2Coop.Mod
                 bool created = AUDIO._IS_SCRIPTED_CONVERSATION_CREATED(_root), playing = AUDIO.IS_SCRIPTED_CONVERSATION_PLAYING(_root);
                 int line = AUDIO.GET_CURRENT_SCRIPTED_CONVERSATION_LINE(_root);
                 var (ended, paused) = Conversations.State(created, playing, line);
-                if (ended) { HostEnd(link, "over"); return; }
+                // Over once it stays over for a moment: between its lines (and just after it starts) the game can say
+                // "not playing" for a tick, and an end sent then stops the guests' copy while it's still loading.
+                if (ended && _endSinceMs < 0) _endSinceMs = now;
+                if (!ended) _endSinceMs = -1;
+                if (ended && now - _endSinceMs >= EndHoldMs) { HostEnd(link, "over"); return; }
+                if (ended) return;
                 if (line != _sentLine || paused != _sentPaused || now - _lastSentMs >= ConversationMsg.SendEveryMs)
                 {
                     if (paused != _sentPaused) CoopScript.Log($"dialogue: {_root} {(paused ? "paused" : "goes on")} at line {line}");
@@ -103,7 +111,7 @@ namespace RDR2Coop.Mod
                 link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, end);
                 link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, end);
             }
-            _root = null; _sentRoot = null; _sentLine = int.MinValue; _sentPaused = false;
+            _root = null; _sentRoot = null; _sentLine = int.MinValue; _sentPaused = false; _endSinceMs = -1;
         }
 
         public void OnNotice(byte from, string text, ServerLink link, long now)
@@ -139,10 +147,13 @@ namespace RDR2Coop.Mod
             int line = AUDIO.GET_CURRENT_SCRIPTED_CONVERSATION_LINE(_playing);
             if (!_caughtUp && line >= 0)
             {
-                _caughtUp = true;
                 int skip = Conversations.Skip(_last.Line, line);
-                for (int k = 0; k < skip; k++) AUDIO.SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE(_playing);
-                if (skip > 0) CoopScript.Log($"dialogue: {_playing} skipped {skip} line(s) here to catch up with the host's line {_last.Line}");
+                if (skip > 0)
+                {
+                    AUDIO.SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE(_playing);
+                    CoopScript.Log($"dialogue: {_playing} skipping line {line} toward host line {_last.Line}");
+                }
+                else _caughtUp = true;
             }
             foreach (var (name, ped) in _cast)
                 if (Peds.Exists(ped) && AUDIO.IS_ANY_SPEECH_PLAYING(ped) && _heard.Add(ped))
@@ -219,10 +230,12 @@ namespace RDR2Coop.Mod
 
         public void Stop(string why)
         {
-            if (_playing == null) return;
+            if (why == "session ended") { _last = null; _failed = null; }
+            if (_playing == null) { _cast.Clear(); _heard.Clear(); _lastLine = int.MinValue; return; }
             if (why != null) CoopScript.Log($"dialogue: {_playing} stopped here ({why})");
             if (AUDIO._IS_SCRIPTED_CONVERSATION_CREATED(_playing)) AUDIO.STOP_SCRIPTED_CONVERSATION(_playing, false, true);
-            _playing = null; _step = 0; _paused = false;
+            _playing = null; _step = 0; _paused = false; _caughtUp = false; _lastLine = int.MinValue;
+            _cast.Clear(); _heard.Clear();
         }
     }
 }

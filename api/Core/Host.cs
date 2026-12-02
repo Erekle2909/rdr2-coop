@@ -21,6 +21,8 @@ namespace RDR2Coop.Core
 		static ScriptDomain domain;
 		static string gameDir;
 		static bool reloadRequested;
+		static string reloadReason = "Insert";
+		static long nextReloadFileCheckMs;
 		static bool logCleared;
 
 		static Host()
@@ -91,16 +93,33 @@ namespace RDR2Coop.Core
 			}
 		}
 
-		// One frame on the script fiber, between two scriptWait(0): performs a pending Insert reload, then DoTick().
+		// One frame on the script fiber, between two scriptWait(0): performs a pending reload, then DoTick().
 		[UnmanagedCallersOnly]
 		public static void Tick()
 		{
 			try
 			{
+				long now = Environment.TickCount64;
+				if (!reloadRequested && gameDir != null && now >= nextReloadFileCheckMs)
+				{
+					nextReloadFileCheckMs = now + 500;
+					string flag = Path.Combine(gameDir, "scripts", "RDR2Coop.reload");
+					if (File.Exists(flag))
+					{
+						try
+						{
+							File.Delete(flag);
+							reloadReason = "reload file";
+							reloadRequested = true;
+						}
+						catch (Exception) { }
+					}
+				}
+
 				if (reloadRequested)
 				{
 					reloadRequested = false;
-					Log.Message(Log.Level.Info, "Reloading scripts (Insert) ...");
+					Log.Message(Log.Level.Info, "Reloading scripts (", reloadReason, ") ...");
 					Reload();
 				}
 
@@ -111,6 +130,9 @@ namespace RDR2Coop.Core
 				Log.Message(Log.Level.Error, "Tick failed: ", ex.ToString());
 			}
 		}
+
+		internal static bool IsReloadKey(Keys keys) =>
+			keys == Keys.Insert || keys == (Keys.R | Keys.Control | Keys.Shift);
 
 		// key = Win32 VK code (dropped when key == 0 || key >= 256 like SHDN); down/ctrl/shift/alt = 0 or 1.
 		// Same thread as Tick, never concurrent (the loader calls it from ScriptHookRDR2's keyboard handler).
@@ -129,9 +151,10 @@ namespace RDR2Coop.Core
 				if (shift != 0) keys |= Keys.Shift;
 				if (alt != 0) keys |= Keys.Alt;
 
-				// Insert (no modifiers) key-down = reload, not dispatched to scripts, as SHDN's ReloadKey
-				if (down != 0 && keys == Keys.Insert)
+				// Insert (no modifiers) or Ctrl+Shift+R key-down = reload, not dispatched to scripts
+				if (down != 0 && IsReloadKey(keys))
 				{
+					reloadReason = keys == Keys.Insert ? "Insert" : "Ctrl+Shift+R";
 					reloadRequested = true;
 					return;
 				}

@@ -94,7 +94,9 @@ namespace RDR2Coop.Mod
             {
                 _sayNoWaypoints = false;
                 string hostName = Plain(link.NameOf(link.HostId));
-                Say($"Co-op: {hostName}'s mission started - objective waypoints stay on their map, follow {hostName}");
+                Say(MissionObjectives.On
+                    ? $"Co-op: {hostName}'s mission started - follow {hostName} or their yellow objective markers"
+                    : $"Co-op: {hostName}'s mission started - objective waypoints stay on their map, follow {hostName}");
                 CoopScript.Log($"mission waypoints notice shown for {link.NameOf(link.HostId)}'s mission");
             }
             if (!Sync.MissionSteps || !partyMember || !host.HasValue || _theirs.Count == 0) return;

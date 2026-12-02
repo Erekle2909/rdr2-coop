@@ -168,9 +168,21 @@ using RDR2Coop.Net;
 
 static class FakePlayer
 {
-    static int Main(string[] args)
+    static int Main(string[] rawArgs)
     {
-        if (args.Length < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner [mode] [model]"); return 1; }
+        string customName = null;
+        bool jsonSummary = false;
+        int maxSeconds = 0;
+        var posArgs = new List<string>();
+        for (int i = 0; i < rawArgs.Length; i++)
+        {
+            if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
+            if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
+            posArgs.Add(rawArgs[i]);
+        }
+        var args = posArgs.ToArray();
+        if (args.Length < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner [mode] [model] [--name <name>] [--seconds <n>] [--json]"); return 1; }
         string server = args[0], password = args[2], role = args[3];
         int port = int.Parse(args[1]);
         string mode = args.Length > 4 ? args[4] : "walk";
@@ -213,8 +225,12 @@ static class FakePlayer
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
         bool objective = owner && mode == "objective";
+        bool gauntlet = owner && mode == "gauntlet";
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
         bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective);   // markers: the party without the cycle
+        byte gauntletGuest = 0; Vec3? gauntletGuestPos = null; long gauntletStart = -1;
+        int gauntletStageDone = 0; bool gauntletDlgSent = false, gauntletCutSent = false, gauntletObjCleared = false, gauntletRewardSent = false;
+        var gauntletMembers = new List<byte>();
         List<Objective> hostMarkers = null;
         Vec3? onMarker = null; bool joinedSaid = false;
         long lastMarkers = -3000, lastAsk = -15000;
@@ -233,7 +249,8 @@ static class FakePlayer
         var recorder = recordFile != null ? new System.IO.BinaryWriter(System.IO.File.Create(recordFile)) : null;
 
         var clock = Stopwatch.StartNew();
-        var link = new ServerLink(owner ? "FakeOwner" : "FakePartner", owner, password, server, port);
+        string displayName = string.IsNullOrWhiteSpace(customName) ? (owner ? "FakeOwner" : "FakePartner") : customName;
+        var link = new ServerLink(displayName, owner, password, server, port);
         byte other = 0;                         // the real game we stand next to
         PlayerState? otherState = null;
         List<EntityState> world = null;
@@ -242,25 +259,52 @@ static class FakePlayer
         ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0;
         // train: the one it drives, its front (learnt from how it moves) and our speed.
         ushort trainId = 0; Vec3? trainFwd = null; Vec3 trainSeenAt = default; long trainSeenMs = 0, lastTrainReport = 0; float trainSpeed = 0;
-        int snapshots = 0;
+        int snapshots = 0, convNotices = 0, objNotices = 0, cutNotices = 0, partyInvites = 0, hostWorldNotices = 0, disconnects = 0, maxRoster = 0;
+        bool joinedEver = false;
+        string lastDisconnect = null;
         var damage = new Dictionary<ushort, int>();
+        Action emitSummary = () =>
+        {
+            if (!jsonSummary) return;
+            string esc(string v) => v == null ? "null" : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            Console.WriteLine("JSON_SUMMARY " +
+                $"{{\"name\":{esc(displayName)},\"joined\":{(joinedEver ? "true" : "false")},\"id\":{link.MyId},\"host\":{link.HostId}," +
+                $"\"maxRoster\":{maxRoster},\"snapshots\":{snapshots},\"conversations\":{convNotices},\"objectives\":{objNotices}," +
+                $"\"cutscenes\":{cutNotices},\"partyInvites\":{partyInvites},\"hostWorld\":{hostWorldNotices}," +
+                $"\"disconnects\":{disconnects},\"lastDisconnect\":{esc(lastDisconnect)}}}");
+        };
 
         link.Joined += () =>
         {
+            joinedEver = true;
             Console.WriteLine($"joined as player {link.MyId}, host {link.HostId}");
             // partner nemeses: ask the host's enRage for our nemeses, like a guest's F11.
             if (!owner && mode == "nemeses") link.SendNotice(link.HostId, NoticeKind.NemesesRequest, "");
         };
         link.RosterChanged += () =>
         {
+            if (link.Roster.Count > maxRoster) maxRoster = link.Roster.Count;
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} roster: " + string.Join(", ", link.Roster.Select(e => $"{e.Id} {e.Name}{(e.Role == PlayerRole.Host ? " (host)" : "")}")));
             if (party && partyId != 0 && partyStart < 0) { invited = false; other = 0; otherState = null; }   // ask again
+            if (gauntlet && gauntletGuest == 0)
+            {
+                var rg = link.Roster.FirstOrDefault(e => e.Id != link.MyId && e.Name != "Gang2" && e.Name != "Gang3");
+                if (rg.Id != 0)
+                {
+                    gauntletGuest = rg.Id;
+                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet: real guest detected ({rg.Id} {rg.Name})");
+                }
+            }
         };
-        link.Disconnected += r => Console.WriteLine("disconnected: " + r);
+        link.Disconnected += r => { disconnects++; lastDisconnect = r; Console.WriteLine("disconnected: " + r); };
         string heardWaypoint = null;   // the game repeats its waypoint every 10 s: print changes only
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
+            if (n.Kind == NoticeKind.Conversation) convNotices++;
+            if (n.Kind == NoticeKind.Objective) objNotices++;
+            if (n.Kind == NoticeKind.Cutscene) cutNotices++;
             if (hostworld && n.Kind == NoticeKind.WorldShare)
             {
                 var f = n.Text.Split(' ');
@@ -317,6 +361,7 @@ static class FakePlayer
             if (other == 0) Console.WriteLine($"player {from} is at {s.Position}");
             other = from;
             otherState = s;
+            if (gauntlet && from == gauntletGuest) gauntletGuestPos = s.Position;
             if (down && (s.Flags & StateFlags.Downed) != 0 && otherDownSince < 0)
             {
                 otherDownSince = t;
@@ -361,6 +406,7 @@ static class FakePlayer
             // partner: accept the host's mission party invites, like a guest pressing Y.
             if (!owner && m.Kind == PartyKind.Invite && from == link.HostId)
             {
+                partyInvites++;
                 link.SendParty(new PartyMsg { Kind = PartyKind.Accept, PartyId = m.PartyId });
                 Console.WriteLine($"{DateTime.Now:HH:mm:ss} accepted the mission party invite");
             }
@@ -370,6 +416,16 @@ static class FakePlayer
                 partyStart = clock.ElapsedMilliseconds;
                 Console.WriteLine(markers ? "you're in the party: stand on a marker 30 m or more from me"
                                           : "cycle starts: cutscene at 10-18 s, 300 m jump at 30-40 s");
+            }
+            if (gauntlet && m.Kind == PartyKind.Accept && m.PartyId == partyId)
+            {
+                if (!gauntletMembers.Contains(from)) gauntletMembers.Add(from);
+                link.SendParty(new PartyMsg { Kind = PartyKind.Members, PartyId = partyId, Members = new List<byte>(gauntletMembers) });
+                if (from == gauntletGuest && gauntletStart < 0)
+                {
+                    gauntletStart = clock.ElapsedMilliseconds;
+                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet: started (guest {from} accepted)");
+                }
             }
         };
         link.HitReceived += (from, h) =>
@@ -387,7 +443,7 @@ static class FakePlayer
             Console.WriteLine($"player {from} hit NPC {h.EntityId}: {h.Damage}, bone {h.Bone}" +
                               (damage[h.EntityId] >= 100 ? " -> dead" : $" (total {damage[h.EntityId]})"));
         };
-        Console.CancelKeyPress += (o, e) => { e.Cancel = true; recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
+        Console.CancelKeyPress += (o, e) => { e.Cancel = true; emitSummary(); recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
 
         float speed = mode == "ride" ? 7f : mode == "run" ? 4f : mode == "tables" ? 0f : 1.4f;   // at a table it stands still
         uint horseModel = ToolUtil.Joaat("a_c_horse_morgan_bay");
@@ -426,6 +482,13 @@ static class FakePlayer
         while (true)
         {
             long now = clock.ElapsedMilliseconds;
+            if (maxSeconds > 0 && now >= maxSeconds * 1000L)
+            {
+                emitSummary();
+                recorder?.Dispose();
+                link.Dispose();
+                return 0;
+            }
             if (pauseS > 0 && link.State == LinkState.Connected)
             {
                 if (pausedAt < 0 && now - lastPauseEnd > 40000)
@@ -465,10 +528,104 @@ static class FakePlayer
                 if (owner)
                 {
                     // Stand still 8 m from where the real player first appeared; run our own area.
-                    if (anchor == null && otherState != null) anchor = otherState.Value.Position;
+                    if (!gauntlet && anchor == null && otherState != null) anchor = otherState.Value.Position;
+                    if (gauntlet && gauntletGuestPos.HasValue && anchor == null) anchor = gauntletGuestPos.Value;
                     var a = anchor ?? centre;
                     s.Position = new Vec3(a.X + 8, a.Y, a.Z);
                     s.Heading = 270;
+                    if (gauntlet && gauntletGuest != 0 && gauntletGuestPos.HasValue && link.IAmHost)
+                    {
+                        s.Flags |= StateFlags.InMission;
+                        if (anchor == null) anchor = gauntletGuestPos.Value;
+                        if (!invited)
+                        {
+                            invited = true;
+                            if (partyId == 0) partyId = (uint)new Random().Next(1, int.MaxValue);
+                            link.SendParty(new PartyMsg { Kind = PartyKind.Invite, PartyId = partyId });
+                            Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet: invited party {partyId}");
+                            if (gauntletStart < 0) gauntletStart = now + 1500;   // start stages even if auto-accept not yet echoed
+                        }
+                        if (gauntletStart >= 0 && now >= gauntletStart)
+                        {
+                            long gt = now - gauntletStart;
+                            var o = anchor.Value;
+                            // Stage 1 (0..6.5s): Dialogue (braithwaites2 BRT2_intro1 line 0 -> 2 -> 5 -> end)
+                            if (gt < 6500)
+                            {
+                                if (now - lastDlg >= ConversationMsg.SendEveryMs)
+                                {
+                                    lastDlg = now;
+                                    int line = gt < 2000 ? 0 : gt < 4000 ? 2 : 5;
+                                    link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation,
+                                        new ConversationMsg { Mission = "braithwaites2", Root = "BRT2_intro1", Line = line }.Write());
+                                    if (!gauntletDlgSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 1: dialogue BRT2_intro1 started");
+                                    gauntletDlgSent = true;
+                                }
+                            }
+                            else if (gauntletDlgSent)
+                            {
+                                gauntletDlgSent = false;
+                                link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, new ConversationMsg { Root = "BRT2_intro1", End = true }.Write());
+                                gauntletStageDone = Math.Max(gauntletStageDone, 1);
+                                Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 1: dialogue over");
+                            }
+                            // Stage 2 (7..13s): Moving Objectives (+5m smooth, +25m recreate, then clear)
+                            if (gt >= 7000 && gt < 13000)
+                            {
+                                if (now - lastObj >= Objectives.SendEveryMs)
+                                {
+                                    lastObj = now;
+                                    float dx = gt < 9000 ? 20f : gt < 11000 ? 25f : 50f;
+                                    string text = Objectives.Encode(new List<Vec3> { new Vec3(o.X + dx, o.Y, o.Z) });
+                                    link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
+                                    if (text != objSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 2: objective dx={dx}");
+                                    objSent = text;
+                                }
+                            }
+                            else if (gt >= 13000 && !gauntletObjCleared)
+                            {
+                                gauntletObjCleared = true;
+                                link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, Objectives.Encode(new List<Vec3>()));
+                                gauntletStageDone = Math.Max(gauntletStageDone, 2);
+                                Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 2: objectives cleared");
+                            }
+                            // Stage 3 (13.5..19.5s): Cutscene (BRT2_INT -> hold 6s -> end)
+                            if (gt >= 13500 && gt < 19500)
+                            {
+                                s.Flags |= StateFlags.InCutscene;
+                                if (now - lastCut >= CutsceneMsg.SendEveryMs)
+                                {
+                                    lastCut = now;
+                                    var cm = new CutsceneMsg { Label = "BRT2_INT", Time = (gt - 13500) / 1000f, List = "MultiStart" };
+                                    cm.Parts.Add(new KeyValuePair<string, ushort>("ARTHUR", CutsceneMsg.Host));
+                                    cm.Parts.Add(new KeyValuePair<string, ushort>("HoseaMatthews", 1));
+                                    link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, cm.Write());
+                                    if (!gauntletCutSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 3: cutscene BRT2_INT started");
+                                    gauntletCutSent = true;
+                                }
+                            }
+                            else if (gauntletCutSent)
+                            {
+                                gauntletCutSent = false;
+                                link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, new CutsceneMsg { Label = "BRT2_INT", End = true }.Write());
+                                gauntletStageDone = Math.Max(gauntletStageDone, 3);
+                                Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 3: cutscene over");
+                            }
+                            // Stage 4 (20..25s): Teleport to Horseshoe Overlook + ScreenFaded flash + $1,500 Reward
+                            if (gt >= 20000)
+                            {
+                                s.Position = new Vec3(-118.0f, -35.0f, 96.0f);
+                                if (gt < 22000) s.Flags |= StateFlags.ScreenFaded;
+                                if (gt >= 23000 && !gauntletRewardSent)
+                                {
+                                    gauntletRewardSent = true;
+                                    link.SendParty(new PartyMsg { Kind = PartyKind.Reward, PartyId = partyId, Amount = 150000 });
+                                    gauntletStageDone = 4;
+                                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} gauntlet stage 4: teleported + sent $1500 reward (150000 cents)");
+                                }
+                            }
+                        }
+                    }
                     if (party && otherState != null && !invited && link.IAmHost)
                     {
                         invited = true;
@@ -935,30 +1092,38 @@ static class FakePlayer
                     var a = anchor.Value;
                     npcAngle += 1.4 / 10.0 * 0.05;
                     var list = new List<EntityState>();
-                    for (ushort i = 1; i <= 4; i++)
+                    int walkerCount = gauntlet ? 13 : 4;
+                    for (ushort i = 1; i <= walkerCount; i++)
                     {
-                        double t = npcAngle + i * Math.PI / 2;
+                        double t = npcAngle + i * (2 * Math.PI / walkerCount);
                         var vel = new Vec3(-1.4f * (float)Math.Sin(t), 1.4f * (float)Math.Cos(t), 0);
                         list.Add(Npc(i, otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
-                    bool hostileAlive = (damage.TryGetValue(5, out int hd) ? hd : 0) < 100;
-                    bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
-                    if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
-                    list.Add(Npc(5, otherState.Value.PedModel, new Vec3(a.X, a.Y + 15, a.Z), 180, new Vec3(0, 0, 0), damage,
-                        calm ? EntityFlags.Hostile : EntityFlags.Hostile | EntityFlags.Shooting, calm ? (byte)0 : other,
-                        ToolUtil.Joaat("weapon_revolver_cattleman"), npcShots));
-                    // A stagecoach circling at 4 m/s, NPC 6 driving and NPC 7 riding.
+                    bool hostileAlive = !gauntlet && (damage.TryGetValue(5, out int hd) ? hd : 0) < 100;
+                    if (!gauntlet)
+                    {
+                        bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
+                        if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
+                        list.Add(Npc(5, otherState.Value.PedModel, new Vec3(a.X, a.Y + 15, a.Z), 180, new Vec3(0, 0, 0), damage,
+                            calm ? EntityFlags.Hostile : EntityFlags.Hostile | EntityFlags.Shooting, calm ? (byte)0 : other,
+                            ToolUtil.Joaat("weapon_revolver_cattleman"), npcShots));
+                    }
+                    // A stagecoach (or blipped mission wagon in gauntlet) circling at 4 m/s, 2 NPCs aboard.
                     double c = npcAngle * 4.0 / 1.4 * 10.0 / 25.0;
                     var cvel = new Vec3(-4f * (float)Math.Sin(c), 4f * (float)Math.Cos(c), 0);
                     float cyaw = (float)(Math.Atan2(cvel.Y, cvel.X) * 180 / Math.PI - 90);
                     var coach = new VehicleState
                     {
-                        Id = 100, Model = ToolUtil.Joaat("stagecoach001x"), Flags = VehicleFlags.Draft, HealthPct = 100,
+                        Id = 100,
+                        Model = ToolUtil.Joaat(gauntlet ? "wagon05x" : "stagecoach001x"),
+                        Flags = gauntlet ? (VehicleFlags.Draft | VehicleFlags.Blipped) : VehicleFlags.Draft,
+                        HealthPct = 100,
                         Position = new Vec3(a.X + 25f * (float)Math.Cos(c), a.Y + 25f * (float)Math.Sin(c), a.Z),
                         Rotation = new Vec3(0, 0, cyaw), Velocity = cvel,
                     };
-                    foreach (var (id, seat) in new[] { ((ushort)6, (sbyte)-1), ((ushort)7, (sbyte)0) })
+                    ushort drvId = (ushort)(gauntlet ? 14 : 6), psgId = (ushort)(gauntlet ? 15 : 7);
+                    foreach (var (id, seat) in new[] { (drvId, (sbyte)-1), (psgId, (sbyte)0) })
                     {
                         var p = Npc(id, otherState.Value.PedModel, coach.Position, cyaw, cvel, damage, EntityFlags.None, 0, 0, 0);
                         p.VehicleId = 100;

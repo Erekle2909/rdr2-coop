@@ -3,6 +3,26 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.14 (beta, 2 Dec 2026) - protocol 14
+- 4-player story co-op hardening across Chapters 1-6, Guarma and Epilogue 1-2:
+  deferred mid-mission camp/chapter softsave swaps, Guarma world/water zone and
+  ground-Z teleport settling, 3+ phase cutscenes, stealth crouch guarding,
+  blipped mission vehicle driver protection, combat-only companion takeover,
+  Retry Checkpoint yield when downed, and clean Epilogue Arthur-to-John
+  transitions.
+- Story mission coverage: added objective slots for mudtown1, unblocked utopia2
+  and 25+ missed slots across 20 story missions, added 40 story-line rcm_*
+  missions for objectives and dialogue, and fixed upper-32-bit handle reads in
+  mission roles.
+- 4-player relay and world sync: sequence-reset recovery on reconnect, stale
+  slot eviction for 4-player NAT rebinds, loopback/Playit rate-limit and
+  (IP, name) host reclaim, keepalive roster self-heal, round-robin HostWorld
+  pacing across 3 guests, full 48-entity mission cap, non-blocking model loads,
+  free passenger seat fallback, $25,000 mission reward cap, and UTF-8 safe
+  notice truncation.
+- Core loader: Ctrl+Shift+R now reloads scripts alongside Insert (for keyboards
+  without an Insert key), plus file-triggered reload for automated testing.
+
 ## 0.9.0-beta.13 (beta, 2 Dec 2026) - protocol 14
 - Mission dialogue for guests: the talk during the host's story missions (the
   ride to a job, the banter, the orders) now plays in guests' games too, with

@@ -108,9 +108,11 @@ namespace RDR2Coop.Mod
             return best;
         }
 
+        static readonly HashSet<uint> _loggedEmpty = new HashSet<uint>();
+
         // A mission train is only built once every car's model is loaded.
-        // False if the config lists no cars or a model won't load in time.
-        public static bool LoadCars(uint config)
+        // Non-blocking by default so OnTick never stalls; requests missing car models and returns false until ready.
+        public static bool LoadCars(uint config, bool blocking = false)
         {
             var cars = new List<uint>();
             for (int i = 0; i < 64; i++)
@@ -119,25 +121,34 @@ namespace RDR2Coop.Mod
                 if (m == 0) break;
                 cars.Add(m);
             }
-            if (cars.Count == 0) { CoopScript.Log($"train config {config:X8}: the game lists no cars for it"); return false; }
-            // Train cars stream slowly and don't all answer the usual "is it in
-            // the game files" check, so: request them all, then wait up to ~3 s.
-            var distinct = cars.Distinct().ToList();
-            foreach (uint m in distinct) STREAMING.REQUEST_MODEL(m, false);
-            for (int i = 0; i < 180 && !distinct.All(STREAMING.HAS_MODEL_LOADED); i++) RDR2.Script.Yield();
-            var missing = distinct.Where(m => !STREAMING.HAS_MODEL_LOADED(m)).ToList();
-            if (missing.Count > 0)
+            if (cars.Count == 0)
             {
-                CoopScript.Log($"train config {config:X8}: {missing.Count} of {distinct.Count} car models not loaded yet ({string.Join(",", missing.Select(m => m.ToString("X8")))})");
+                if (_loggedEmpty.Add(config)) CoopScript.Log($"train config {config:X8}: the game lists no cars for it");
                 return false;
             }
-            return true;
+            var distinct = cars.Distinct().ToList();
+            bool ready = true;
+            foreach (uint m in distinct)
+            {
+                if (!STREAMING.HAS_MODEL_LOADED(m)) { STREAMING.REQUEST_MODEL(m, false); ready = false; }
+            }
+            if (!ready && blocking)
+            {
+                for (int i = 0; i < 180 && !distinct.All(STREAMING.HAS_MODEL_LOADED); i++) RDR2.Script.Yield();
+                ready = distinct.All(STREAMING.HAS_MODEL_LOADED);
+                if (!ready)
+                {
+                    var missing = distinct.Where(m => !STREAMING.HAS_MODEL_LOADED(m)).ToList();
+                    CoopScript.Log($"train config {config:X8}: {missing.Count} of {distinct.Count} car models not loaded yet ({string.Join(",", missing.Select(m => m.ToString("X8")))})");
+                }
+            }
+            return ready;
         }
 
-        // Builds a mission train (models loaded first); 0 on failure.
-        public static int Create(uint config, RDR2.Math.Vector3 at, bool direction, bool passengers)
+        // Builds a mission train (models loaded first); 0 while loading or on failure.
+        public static int Create(uint config, RDR2.Math.Vector3 at, bool direction, bool passengers, bool blocking = false)
         {
-            if (!LoadCars(config)) return 0;
+            if (!LoadCars(config, blocking)) return 0;
             int train = VEHICLE._CREATE_MISSION_TRAIN(config, at, direction, passengers, true, false);
             if (train == 0) CoopScript.Log($"train config {config:X8}: _CREATE_MISSION_TRAIN returned nothing at {at}");
             return train;

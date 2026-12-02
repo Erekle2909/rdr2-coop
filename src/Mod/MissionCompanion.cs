@@ -31,22 +31,29 @@ namespace RDR2Coop.Mod
         }
 
         const float GuestRange = 100f;   // further from the host: their own area, not our mission
+        const float VehicleClearance = 6f;   // release/skip companions near wagons, boats, or trains so mission boarding never soft-locks
         readonly Dictionary<byte, Taken> _taken = new Dictionary<byte, Taken>();   // guest -> the companion they play
 
-        public void HostTick(ServerLink link, MissionParty party, Func<byte, PlayerState?> stateOf, Func<byte, Puppet> puppetOf, long now)
+        public void HostTick(ServerLink link, MissionParty party, Func<byte, PlayerState?> stateOf, Func<byte, Puppet> puppetOf, bool combatActive, long now)
         {
-            bool on = link.IAmHost && Sync.CompanionPlay && party.IsHosting && MissionProbe.StoryMission && !MissionProbe.InMissionScene;
+            bool on = link.IAmHost && Sync.CompanionPlay && party.IsHosting && MissionProbe.StoryMission && !MissionProbe.InMissionScene && combatActive;
             if (!on)
             {
-                if (_taken.Count > 0) ReleaseAll(puppetOf, "the mission cut to a scene, ended, or the party is off");
+                if (_taken.Count > 0) ReleaseAll(puppetOf, combatActive ? "the mission cut to a scene, ended, or the party is off" : "combat ended");
                 return;
             }
 
-            // The mission's allies in our group (Dutch, Bill...), alive and on their feet.
+            // The mission's allies in our group (Dutch, Bill...), alive, in combat, and clear of vehicles.
             int group = PLAYER.GET_PLAYER_GROUP(PLAYER.PLAYER_ID());
+            var mePos = Game.Player.Character.Position;
+            var myPos = CoopScript.ToNet(mePos);
+            var vehiclePositions = EntityScan.Vehicles(new[] { mePos }, GuestRange).Where(Peds.Exists).Select(Peds.Position).ToList();
+            var takenPeds = new HashSet<int>(_taken.Values.Select(t => t.Ped));
             var comps = MissionRoles.Allies().Where(h => Peds.Exists(h) && PED.IS_PED_HUMAN(h) && !ENTITY.IS_ENTITY_DEAD(h)
-                                                         && PED.IS_PED_GROUP_MEMBER(h, group, false)).ToList();
-            var myPos = CoopScript.ToNet(Game.Player.Character.Position);
+                                                         && PED.IS_PED_GROUP_MEMBER(h, group, false)
+                                                         && !PED.IS_PED_IN_ANY_VEHICLE(h, false)
+                                                         && (takenPeds.Contains(h) || PED.IS_PED_IN_COMBAT(h, 0))
+                                                         && !NearVehicle(Peds.Position(h), vehiclePositions)).ToList();
             var guests = new List<byte>();
             foreach (byte id in party.Members)
             {
@@ -83,8 +90,8 @@ namespace RDR2Coop.Mod
             var t = new Taken { Ped = ped, Mount = PED.IS_PED_ON_MOUNT(ped) ? PED.GET_MOUNT(ped) : 0 };
             _taken[guest] = t;
             // Out of the world stream: its copy on the guests' screens would double the guest's own stand-in.
-            OwnedWorld.Skip.Add(ped);
-            if (t.Mount != 0) OwnedWorld.Skip.Add(t.Mount);
+            OwnedWorld.CompanionSkip.Add(ped);
+            if (t.Mount != 0) OwnedWorld.CompanionSkip.Add(t.Mount);
             string name = MissionRoles.NameOf(ped) ?? "a companion";
             link.SendNotice(guest, NoticeKind.Companion, name);
             Say($"Co-op: {link.NameOf(guest)} plays {name}");
@@ -97,8 +104,8 @@ namespace RDR2Coop.Mod
             if (!_taken.TryGetValue(guest, out var t)) return;
             _taken.Remove(guest);
             Unhide(t, puppetOf(guest));
-            OwnedWorld.Skip.Remove(t.Ped);
-            if (t.Mount != 0) OwnedWorld.Skip.Remove(t.Mount);
+            OwnedWorld.CompanionSkip.Remove(t.Ped);
+            if (t.Mount != 0) OwnedWorld.CompanionSkip.Remove(t.Mount);
             if (Peds.Exists(t.Ped))
             {
                 TASK.CLEAR_PED_TASKS(t.Ped, false, false);   // the mission's script tasks it again from here
@@ -118,8 +125,8 @@ namespace RDR2Coop.Mod
         {
             foreach (var t in _taken.Values)
             {
-                OwnedWorld.Skip.Remove(t.Ped);
-                if (t.Mount != 0) OwnedWorld.Skip.Remove(t.Mount);
+                OwnedWorld.CompanionSkip.Remove(t.Ped);
+                if (t.Mount != 0) OwnedWorld.CompanionSkip.Remove(t.Mount);
                 if (!Peds.Exists(t.Ped)) continue;
                 TASK.CLEAR_PED_TASKS(t.Ped, false, false);
                 PED.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(t.Ped, false);
@@ -184,6 +191,13 @@ namespace RDR2Coop.Mod
                 ENTITY.SET_ENTITY_COLLISION(horse, true, true);
                 ENTITY.SET_ENTITY_VISIBLE(horse, true);
             }
+        }
+
+        static bool NearVehicle(RDR2.Math.Vector3 pos, List<RDR2.Math.Vector3> vehicles)
+        {
+            for (int i = 0; i < vehicles.Count; i++)
+                if (pos.DistanceTo(vehicles[i]) < VehicleClearance) return true;
+            return false;
         }
 
         static void Say(string text) { if (!TableGames.Hold(text)) RDR2.UI.Screen.DisplaySubtitle(text); }

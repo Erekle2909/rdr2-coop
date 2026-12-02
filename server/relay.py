@@ -53,6 +53,7 @@ VERSION = 14
 MAX_PLAYERS = 4
 TIMEOUT_S = 10.0
 CHALLENGE_TTL_S = 10.0
+STALE_REBIND_S = 2.0   # same IP + name reconnecting from a new port after this much silence replaces the old slot
 LOST_HOST_S = 120.0    # a dropped host who prefers hosting gets the role back if it rejoins within this
 MAX_PENDING = 256      # half-open logins held at once
 BROADCAST = 255
@@ -105,7 +106,7 @@ class Relay:
         self.pending = {}        # addr -> (nonce, role, name, expires)
         self.hello_times = {}    # ip -> recent hello timestamps
         self.last_sweep = 0.0
-        self.lost_host = None    # (ip, until): the last host dropped while preferring the role
+        self.lost_host = None    # (ip, name, until): the last host dropped while preferring the role
 
     # -- helpers ---------------------------------------------------------
     def host(self):
@@ -131,7 +132,8 @@ class Relay:
         times = [t for t in self.hello_times.get(ip, []) if now - t < 10]
         times.append(now)
         self.hello_times[ip] = times
-        return len(times) > 20
+        limit = 20 * MAX_PLAYERS if ip in ("127.0.0.1", "::1") else 20   # Playit / local tunnels share loopback across all players
+        return len(times) > limit
 
     # -- main entry ------------------------------------------------------
     def handle(self, data, addr):
@@ -156,8 +158,8 @@ class Relay:
 
         player.last_heard = now
         if ptype == HELLO:
-            # Our Welcome was lost; say it again.
-            return [(self.welcome(player), addr)]
+            # Resend Welcome and Roster so a dropped UDP Welcome or Roster self-heals on keepalive.
+            return [(self.welcome(player), addr), (self.roster_packet(), addr)]
         if ptype == BYE:
             return self.drop(player, "left")
         if ptype not in (STATE, WORLD, HIT, PARTY, APPEARANCE, OBJECTIVES, ACTION, NOTICE, ENTITY_LOOK):
@@ -199,13 +201,17 @@ class Relay:
         if not hmac.compare_digest(body, hmac.new(self.key, nonce, hashlib.sha256).digest()):
             self.log(f"wrong password from {addr[0]}")
             return self.reject(addr, "wrong password")
+        # Reconnect / NAT rebind: if the same IP and name has a silent slot from an old port, evict it before the full check.
+        stale = next((o for o in self.players.values() if o.addr[0] == addr[0] and o.name == name and now - o.last_heard > STALE_REBIND_S), None)
+        if stale is not None:
+            self.drop(stale, "replaced")
         if len(self.players) >= MAX_PLAYERS:
             return self.reject(addr, "server full (4 players)")
         # The player set up as the host (prefer_host) gets the role back when it rejoins soon after being
         # dropped (a dead link, a suspended machine); the stand-in host hands it over. Not on a first join:
         # a prefer_host player joining someone else's room stays a guest.
         host, lost = self.host(), self.lost_host
-        take_host = host is None or (prefer_host and not host.prefer_host and lost is not None and lost[0] == addr[0] and now <= lost[1])
+        take_host = host is None or (prefer_host and not host.prefer_host and lost is not None and lost[0] == addr[0] and lost[1] == name and now <= lost[2])
         if take_host and host is not None:
             host.role = GUEST
             self.log(f"{host.name} (id {host.id}) hands the host role back to {name}")
@@ -223,7 +229,7 @@ class Relay:
         self.players.pop(player.addr, None)
         self.log(f"{player.name} (id {player.id}) {why}")
         if player.role == HOST and player.prefer_host:
-            self.lost_host = (player.addr[0], self.clock() + LOST_HOST_S)
+            self.lost_host = (player.addr[0], player.name, self.clock() + LOST_HOST_S)
         if player.role == HOST and self.players:
             # Hand the world to whoever prefers hosting, else the longest-joined guest.
             nxt = min(self.players.values(), key=lambda p: (not p.prefer_host, p.id))
