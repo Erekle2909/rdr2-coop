@@ -528,7 +528,8 @@ static class FakePlayer
                 if (owner)
                 {
                     // Stand still 8 m from where the real player first appeared; run our own area.
-                    if (anchor == null && otherState != null) anchor = otherState.Value.Position;
+                    if (!gauntlet && anchor == null && otherState != null) anchor = otherState.Value.Position;
+                    if (gauntlet && gauntletGuestPos.HasValue && anchor == null) anchor = gauntletGuestPos.Value;
                     var a = anchor ?? centre;
                     s.Position = new Vec3(a.X + 8, a.Y, a.Z);
                     s.Heading = 270;

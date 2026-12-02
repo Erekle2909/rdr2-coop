@@ -377,10 +377,10 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
             procs.append(p)
             return p
 
-        host = spawn_g("owner", "gauntlet", "Host", 50)
+        host = spawn_g("owner", "gauntlet", "Host", 135)
         time.sleep(0.6)
-        g2 = spawn_g("partner", "walk", "Gang2", 48)
-        g3 = spawn_g("partner", "walk", "Gang3", 48)
+        g2 = spawn_g("partner", "walk", "Gang2", 133)
+        g3 = spawn_g("partner", "walk", "Gang3", 133)
 
         # Temporarily point RDR2 at 127.0.0.1:27461 as Guest with HostWorld=No.
         patched = patch_ini_text(orig_ini_bytes.decode("utf-8", errors="replace"), {
@@ -395,18 +395,19 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
         core_tail = ingame.LogTail(ingame.CORE_LOG)
         mod_tail = ingame.LogTail(ingame.MOD_LOG)
 
-        # Trigger file reload (or wait up to 20s for user Ctrl+Shift+R).
+        # Trigger file reload (or wait up to 90s for user Ctrl+Shift+R).
         t0 = time.time()
         try:
             with open(ingame.RELOAD_TRIGGER, "w", encoding="utf-8") as f:
                 f.write("reload\n")
         except OSError:
             pass
-        reloaded = core_tail.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", 20)
+        print("Waiting up to 90s for RDR2 reload (Ctrl+Shift+R)...", flush=True)
+        reloaded = core_tail.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", 90)
         record(results, "guest-reload", bool(reloaded), time.time() - t0,
-               "reloaded into guest mode" if reloaded else "timed out waiting 20s for reload")
+               "reloaded into guest mode" if reloaded else "timed out waiting 90s for reload")
 
-        # Poll TestBridge status periodically while gauntlet runs (~32s).
+        # Poll TestBridge status periodically while gauntlet runs (~34s).
         statuses = []
         deadline = time.time() + 34.0
         while time.time() < deadline:
@@ -416,9 +417,12 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
             mod_lines.extend(mod_tail.new())
             time.sleep(1.5)
 
-        out_h, _ = host.communicate(timeout=25)
-        out_2, _ = g2.communicate(timeout=25)
-        out_3, _ = g3.communicate(timeout=25)
+        for p in procs:
+            if p.poll() is None:
+                p.terminate()
+        out_h, _ = host.communicate(timeout=10)
+        out_2, _ = g2.communicate(timeout=10)
+        out_3, _ = g3.communicate(timeout=10)
         mod_lines.extend(mod_tail.new())
 
         joined = any("joined 127.0.0.1:27461" in l and "host 1" in l for l in mod_lines) or ("real guest detected" in out_h)
@@ -459,6 +463,11 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
             f.write(orig_ini_bytes)
         restored_sha = ini_sha256_full()
         record(results, "ini-restored", restored_sha == orig_sha, 0.0, f"sha256={restored_sha[:16]} exact={restored_sha == orig_sha}")
+        try:
+            with open(ingame.RELOAD_TRIGGER, "w", encoding="utf-8") as f:
+                f.write("reload\n")
+        except OSError:
+            pass
     return results
 
 
