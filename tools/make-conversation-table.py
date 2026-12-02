@@ -8,7 +8,8 @@ speaker names it adds people under, read from the public decompiled 1491.50 scri
 Conversation names: the mission's own literals of the shape PREFIX_NAME that at most 3 scripts share (labels every
 script has, such as WS_ and CSTAG_, are left out). That keeps some labels that aren't conversations; asking the game
 about those is harmless. Every literal the mission hands straight to a conversation native is checked to be in.
-Speaker names: literals handed with a ped to a helper, func_N(x, ped, "NAME", 0/1), the shape missions add speakers with.
+Speaker names: literals handed with a ped to a helper, func_N(x, ped, "NAME", 0/1), the shape missions add speakers with;
+some have lower case letters (MUD3_EventPed, VAL_General_Store).
 """
 import os
 import re
@@ -21,8 +22,8 @@ OUT = os.path.join(REPO, "src", "Net", "ConversationData.cs")
 
 LIT = re.compile(r'"([A-Z][A-Z0-9]*_[A-Za-z0-9_]+)"')   # some names have lower case after the prefix: BRT2_intro1
 DIRECT = re.compile(r'AUDIO::[A-Z0-9_]*CONVERSATION[A-Z0-9_]*\("([^"]+)"')
-SPEAKER = re.compile(r'func_[0-9]+\([^,()]+, [^,()]+(?:\([^()]*\))?, "([A-Z][A-Z0-9_]*)", (?:0|1|false|true)\)')
-NOT_SPEAKER = re.compile(r'^(W_|PL_|P_|A_C_|A_M_|A_F_|S_M_|S_F_|G_M_|G_F_|U_M_|U_F_|CS_|HORSE)')
+SPEAKER = re.compile(r'func_[0-9]+\([^,()]+, [^,()]+(?:\([^()]*\))?, "([A-Z][A-Za-z0-9_]*)", (?:0|1|false|true)\)')   # MUD3_EventPed
+NOT_SPEAKER = re.compile(r'^(W_|PL_|P_|A_C_|A_M_|A_F_|S_M_|S_F_|G_M_|G_F_|U_M_|U_F_|CS_|HORSE)', re.I)
 
 
 def missions():

@@ -121,14 +121,15 @@ namespace RDR2Coop.Net
         /// <summary>The conversation names a story mission may use (empty for anything else).</summary>
         public static string[] Roots(string mission) => Of(mission).roots;
 
-        /// <summary>Everyone a guest adds to the host's conversation: the host's character first, then the gang and
-        /// the mission's own speaker names. A speaker missing from a conversation silences their lines or keeps it
-        /// from starting; one ped added under many names voices them all, so more is safer.</summary>
+        /// <summary>Everyone a guest adds to the host's conversation: the host's character first, then the mission's
+        /// own speaker names, then the gang. A speaker missing from a conversation silences their lines or keeps it
+        /// from starting (mudtown3's roadside stranger, MUD3_EventPed); one ped added under many names voices them all,
+        /// so more is safer. The mission's own names go before the gang so the cap never drops them.</summary>
         public static List<string> Cast(string mission, string player)
         {
             var cast = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var n in new[] { player }.Concat(Gang).Concat(Of(mission).speakers))
+            foreach (var n in new[] { player }.Concat(Of(mission).speakers).Concat(Gang))
                 if (!string.IsNullOrEmpty(n) && cast.Count < MaxCast && seen.Add(n)) cast.Add(n);
             return cast;
         }
