@@ -51,14 +51,14 @@ namespace RDR2Coop.Mod
         public void ForceNext() => _forceNext = true;
 
         // followers: the players showing our area, with their puppets here; everyone: every player's puppet here.
-        public void Tick(ServerLink link, IDictionary<byte, Puppet> followers, IEnumerable<Puppet> everyone, IList<Vec3> followerPositions, long now)
+        public void Tick(ServerLink link, IDictionary<byte, Puppet> followers, IEnumerable<Puppet> everyone, IList<Vec3> followerPositions, long now, Func<byte, PoseFlags> poseOf = null)
         {
             _lastIdsNow = now;
             _link = link;
             CoopScript.Trace("owned: shots");
             CountShots(now);
             CoopScript.Trace("owned: stealth");
-            if (MissionProbe.StoryMission) WatchForGuests(followers.Values, now);
+            if (MissionProbe.StoryMission) WatchForGuests(followers, poseOf, now);
             CoopScript.Trace("owned: scan");
             if (followers.Count == 0 || (!_forceNext && now - _lastSendMs < _intervalMs)) return;
             _forceNext = false;
@@ -673,29 +673,47 @@ namespace RDR2Coop.Mod
 
         // Stealth: our mission's scripts only watch for us, so when one of our
         // unfriendly NPCs has a guest in plain sight for a second, it goes for
-        // them, which the mission sees as being found out.
-        const float SpotRange = 40f;
-        const int SpotAfterMs = 1000;
+        // them, which the mission sees as being found out. Respects stealth/crouch
+        // so guest puppets don't blow stealth-fail story missions.
+        const float SpotRange = 40f, CrouchSpotRange = 12f;
+        const int SpotAfterMs = 1000, CrouchSpotAfterMs = 2500;
         readonly Dictionary<int, long> _seeingSince = new Dictionary<int, long>();
         long _lastWatchMs, _lastWatchLog;
 
-        void WatchForGuests(IEnumerable<Puppet> guests, long now)
+        void WatchForGuests(IDictionary<byte, Puppet> guests, Func<byte, PoseFlags> poseOf, long now)
         {
             if (now - _lastWatchMs < 250) return;
             _lastWatchMs = now;
             int me = Game.Player.Character.Handle;
-            var ps = guests.Where(p => p.Exists).ToList();
+            // While the host is sneaking and unspotted in a story mission, suppress puppet auto-aggro
+            // so guests don't inadvertently trigger stealth-fail conditions.
+            if (PED.GET_PED_CROUCH_MOVEMENT(me) && !PED.IS_PED_IN_COMBAT(me, 0)
+                && !_tracked.Any(h => Peds.Exists(h) && !ENTITY.IS_ENTITY_DEAD(h) && PED.IS_PED_IN_COMBAT(h, me)))
+            {
+                _seeingSince.Clear();
+                return;
+            }
+            var ps = guests.Where(kv => kv.Value != null && kv.Value.Exists)
+                .Select(kv => (puppet: kv.Value, crouching: poseOf != null && (poseOf(kv.Key) & PoseFlags.Crouching) != 0))
+                .ToList();
             foreach (int h in _tracked)
             {
                 if (!Peds.Exists(h) || ENTITY.IS_ENTITY_DEAD(h) || !PED.IS_PED_HUMAN(h) || PED.IS_PED_IN_COMBAT(h, 0)) { _seeingSince.Remove(h); continue; }
                 int rel = PED.GET_RELATIONSHIP_BETWEEN_PEDS(h, me);
                 Puppet seen = null;
-                foreach (var p in ps)
+                bool seenCrouching = false;
+                foreach (var g in ps)
                 {
-                    if (Peds.Position(h).DistanceTo(p.Position) > SpotRange) continue;
-                    if (PED.IS_TARGET_PED_IN_PERCEPTION_AREA(h, p.Handle, -1f, -1f, -1f, -1f)
-                        && ENTITY.HAS_ENTITY_CLEAR_LOS_TO_ENTITY(h, p.Handle, 17)
-                        && PED.CAN_PED_SEE_ENTITY(h, p.Handle, true, false) == 1) { seen = p; break; }
+                    float range = g.crouching ? CrouchSpotRange : SpotRange;
+                    if (Peds.Position(h).DistanceTo(g.puppet.Position) > range) continue;
+                    if (PED.IS_TARGET_PED_IN_PERCEPTION_AREA(h, g.puppet.Handle, -1f, -1f, -1f, -1f)
+                        && ENTITY.HAS_ENTITY_CLEAR_LOS_TO_ENTITY(h, g.puppet.Handle, 17)
+                        && PED.CAN_PED_SEE_ENTITY(h, g.puppet.Handle, true, false) == 1)
+                    {
+                        seen = g.puppet;
+                        seenCrouching = g.crouching;
+                        break;
+                    }
                 }
                 if (seen == null) { _seeingSince.Remove(h); continue; }
                 if (rel < 4)   // 4 dislike, 5 hate: only those raise the alarm
@@ -704,7 +722,8 @@ namespace RDR2Coop.Mod
                     continue;
                 }
                 if (!_seeingSince.TryGetValue(h, out long since)) { _seeingSince[h] = now; continue; }
-                if (now - since < SpotAfterMs) continue;
+                int spotMs = seenCrouching ? CrouchSpotAfterMs : SpotAfterMs;
+                if (now - since < spotMs) continue;
                 _seeingSince.Remove(h);
                 TASK.TASK_COMBAT_PED(h, seen.Handle, 0, 16);
                 CoopScript.Log($"stealth: {ENTITY.GET_ENTITY_MODEL(h):X8} spotted a guest");

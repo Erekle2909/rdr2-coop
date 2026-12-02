@@ -40,6 +40,9 @@ namespace RDR2Coop.Mod
         readonly List<(string name, int ped)> _cast = new List<(string, int)>();
         readonly HashSet<int> _heard = new HashSet<int>();
 
+        public string ActiveRoot => _root ?? _playing;
+        public int ActiveLine => _root != null ? _sentLine : _lastLine;
+
         public void HostTick(ServerLink link, string mission, bool hosting, long now)
         {
             mission = mission ?? TestMission;

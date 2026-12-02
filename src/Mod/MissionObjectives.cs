@@ -22,6 +22,7 @@ namespace RDR2Coop.Mod
 
         /// <summary>Guest: the host's objective places we show (empty when none): Waypoints routes to the nearest.</summary>
         public static IList<Vec3> Goals => _shown;
+        public IList<Vec3> ActiveGoals => _sentGoals.Count > 0 ? (IList<Vec3>)_sentGoals : Goals;
         static readonly List<Vec3> _shown = new List<Vec3>();
 
         // Host

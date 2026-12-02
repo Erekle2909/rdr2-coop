@@ -119,6 +119,7 @@ namespace RDR2Coop.Mod
         readonly Campfires _campfires = new Campfires();
         readonly HorseStow _horseStow = new HorseStow();
         readonly TackleSync _tackle = new TackleSync();
+        readonly TestBridge _testBridge = new TestBridge();
         long _lastMountCheck, _lastMountSent;
         uint _mountSig;
         int _lastMount;
@@ -703,6 +704,22 @@ namespace RDR2Coop.Mod
             }
             _missionProbe.Tick(now);
             if (_goToMission.Length > 0) GoToMission();
+            _testBridge.Tick(now,
+                () => new TestBridge.Snapshot
+                {
+                    Mission = _missionProbe.Running,
+                    DialogueRoot = _dialogue.ActiveRoot,
+                    DialogueLine = _dialogue.ActiveLine,
+                    Objectives = _objectives.ActiveGoals,
+                    CutsceneActive = MissionProbe.InMissionScene || Cutscenes.Active,
+                    CutsceneName = Cutscenes.ActiveName,
+                    PlayerCount = _link != null && _link.State == LinkState.Connected ? _link.Roster.Count : 0,
+                    Role = _link == null || _link.State != LinkState.Connected ? "offline" : _link.IAmHost ? "host" : "guest",
+                    HostWorldState = _hostWorld?.StateName ?? "Off",
+                    IsDown = _down.IsDown,
+                },
+                m => { _goToMission = m; GoToMission(); },
+                TravelTo);
             _missionRoles.Tick(now);
             _missionRec?.Tick(now, h => _remotes.Values.Any(r => r.Puppet != null && r.Puppet.Handle == h) ? "partner" : null);
             _missionBlock.Tick(!Sync.OwnMissionsAsGuest && _link != null && _link.State == LinkState.Connected && !_link.IAmHost, now);
@@ -837,6 +854,23 @@ namespace RDR2Coop.Mod
                     }
                     else { s.VehicleOwner = owner; s.VehicleId = owner == myId ? _owned.IdForVehicle(veh) : _mirror.IdOfVehicle(veh); }
                     s.Seat = Peds.SeatOf(veh, me.Handle);
+                    // During a host story mission, don't let guests take seat -1 of a blipped mission vehicle
+                    // (or any vehicle driven by the host): bump them to the first free passenger seat instead.
+                    if (!_link.IAmHost && hostInMission && s.Seat == -1)
+                    {
+                        bool missionVeh = bubble ? _bubbleMirrors.Values.Any(m => m.IsBlippedVehicle(veh)) : _mirror.IsBlippedVehicle(veh);
+                        bool hostDriving = s.VehicleId != 0 && _remotes.TryGetValue(_link.HostId, out var hvr) && hvr.HasLast
+                            && hvr.Last.VehicleId == s.VehicleId && hvr.Last.Seat == -1;
+                        if (missionVeh || hostDriving)
+                        {
+                            int maxSeats = VEHICLE.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(veh);
+                            int freeSeat = -1;
+                            for (int sIdx = 0; sIdx < maxSeats; sIdx++)
+                                if (VEHICLE.GET_PED_IN_VEHICLE_SEAT(veh, sIdx) == 0) { freeSeat = sIdx; break; }
+                            if (freeSeat >= 0) { PED.SET_PED_INTO_VEHICLE(me.Handle, veh, freeSeat); s.Seat = (sbyte)freeSeat; }
+                            else TASK.TASK_LEAVE_VEHICLE(me.Handle, veh, 0, 0);
+                        }
+                    }
                     if (s.Seat == -1)
                     {
                         // We drive: the game that owns the vehicle steers its real one after ours
@@ -990,7 +1024,9 @@ namespace RDR2Coop.Mod
                 bool ourVehicle = VehicleWorld(r.Last, kv.Key) == myId;   // the vehicle is ours: they drive its copy (or our area's one)
                 bool train = ourVehicle && vehicle != 0 && TrainDrive.IsTrain(vehicle);
                 if (train && Sync.Trains && VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, -1) == r.Puppet.Handle) TrainDrive.FollowDriver(vehicle, st);
-                if (ourVehicle && vehicle != 0 && !train && (st.Flags & StateFlags.Driving) != 0
+                bool missionDriverProtected = _link.IAmHost && MissionProbe.StoryMission && MAP._DOES_ENTITY_HAVE_BLIP(vehicle)
+                    && (PED.IS_PED_IN_VEHICLE(me.Handle, vehicle, false) || VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, -1) != r.Puppet.Handle);
+                if (ourVehicle && vehicle != 0 && !train && !missionDriverProtected && (st.Flags & StateFlags.Driving) != 0
                     && VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, -1) == r.Puppet.Handle)
                 {
                     var target = ToGame(st.MountPosition);
@@ -1028,7 +1064,7 @@ namespace RDR2Coop.Mod
                     positions.Add(_remotes[kv.Key].Last.Position);
                 }
                 Trace("tick: owned area");
-                _owned.Tick(_link, followers, puppets.Values, positions, now);
+                _owned.Tick(_link, followers, puppets.Values, positions, now, id => _remotes.TryGetValue(id, out var pr) && pr.HasLast ? pr.Last.Pose : PoseFlags.None);
                 _law.OwnerTick(_link, followers, now);
                 _doors.Tick(_link, owner, positions, now);
                 Trace("tick: take hits");
@@ -1074,7 +1110,7 @@ namespace RDR2Coop.Mod
             _party.Tick(_link, TableGames.Busy ? null : hostState, now);   // at a table: no fading or fetching us
             Trace("tick: cutscenes");
             if (_link.IAmHost) _cutscenes.HostTick(_link, _owned, _missionProbe.Running ?? MissionProbe.TestMission, _party.IsHosting, now);
-            else _cutscenes.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var cr) && cr.Puppet != null && cr.Puppet.Exists ? cr.Puppet.Handle : 0, _link.HostId, now);
+            else _cutscenes.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var cr) && cr.Puppet != null && cr.Puppet.Exists ? cr.Puppet.Handle : 0, _link.HostId, now, hostState.HasValue && (hostState.Value.Flags & StateFlags.InCutscene) != 0);
             Trace("tick: mission dialogue");
             if (_link.IAmHost) _dialogue.HostTick(_link, _missionProbe.Running, _party.IsHosting, now);
             else _dialogue.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var dr) && dr.Puppet != null && dr.Puppet.Exists ? dr.Puppet.Handle : 0, _link.HostId, now);
@@ -1092,8 +1128,9 @@ namespace RDR2Coop.Mod
             if (_link.IAmHost) _env.HostTick(_link, now);
             if (_link.IAmHost) _assist.HostTick(_link, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             else _assist.GuestTick(_link, _party.IsMember, hostState, now);
+            bool hostCombat = _link.IAmHost && (PED.IS_PED_IN_COMBAT(me.Handle, 0) || _owned.CombatNear(me.Position, 60f, now));
             _companions.HostTick(_link, _party, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
-                                 id => _remotes.TryGetValue(id, out var x) ? x.Puppet : null, now);   // no-op unless we're the host mid-mission
+                                 id => _remotes.TryGetValue(id, out var x) ? x.Puppet : null, hostCombat, now);   // no-op unless we're the host mid-mission in combat
 
             Trace("tick: down");
             // Down / revive.
@@ -1212,7 +1249,7 @@ namespace RDR2Coop.Mod
             foreach (var m in _bubbleMirrors.Values) OwnedWorld.Skip.UnionWith(m.MadeHandles());
             OwnedWorld.Skip.UnionWith(_doubles.Hidden);   // our people hidden as doubles: never sent either
             Trace("tick: owned (bubbles)");
-            _owned.Tick(_link, linkedPuppets, puppets.Values, positions, now);
+            _owned.Tick(_link, linkedPuppets, puppets.Values, positions, now, id => _remotes.TryGetValue(id, out var pr) && pr.HasLast ? pr.Last.Pose : PoseFlags.None);
             foreach (var kv in linkedPuppets)
             {
                 kv.Value.TakeHitsSplit(me.Handle, out int npcDmg, out int myDmg, out int bone, OwnedWorld.Skip);   // our NPCs hurting their stand-in: theirs to feel (copies' hits are their own games')

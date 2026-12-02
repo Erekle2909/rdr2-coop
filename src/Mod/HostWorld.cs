@@ -60,7 +60,7 @@ namespace RDR2Coop.Mod
         G _g = G.Off;
         readonly WorldStateAssembler _asm = new WorldStateAssembler();
         ulong[] _world, _pending;      // our view of the host's world; a world waiting to be swapped in
-        bool _pendingOwn, _reasking;   // the pending world is our own (leaving); asking again while already in the host's story
+        bool _pendingOwn, _reasking, _reaskDeferred;   // the pending world is our own (leaving); asking again while already in the host's story
         SaveGuard _guard;              // set = we're (or may be) in someone else's story: saves guarded
         long _connectedMs = -1, _lastAskMs, _lastMissMs, _lastGuardMs, _lastChunkAskMs, _leaveFailedMs = -RetryLeaveMs;
         uint _lastSumsSeq = uint.MaxValue, _lastDiffSeq;
@@ -72,6 +72,7 @@ namespace RDR2Coop.Mod
         public HostWorld(Func<byte, PlayerState?> stateOf) { _stateOf = stateOf; }
 
         public bool InHostStory => _guard != null;
+        public string StateName => _g.ToString();
 
         /// <summary>Every frame, connected or not, host or guest.</summary>
         public void Tick(ServerLink link, long now)
@@ -204,7 +205,13 @@ namespace RDR2Coop.Mod
                 return;
             }
             if (_connectedMs < 0) _connectedMs = now;
-            if (_g == G.Off && !InHostStory && now - _connectedMs > JoinAfterMs && Idle())
+            if (_g == G.Joined && _reaskDeferred && !HostBusy(_host))
+            {
+                _reaskDeferred = false;
+                Reask(link, "the host finished the mission/cutscene");
+                return;
+            }
+            if (_g == G.Off && !InHostStory && now - _connectedMs > JoinAfterMs && Idle() && !HostBusy(link.HostId))
             {
                 if (!Ready()) { CoopScript.Log("host world: this game's globals don't match the 1491.50 layout: staying in our own world"); On = false; return; }
                 StartAsking(link.HostId);
@@ -224,14 +231,20 @@ namespace RDR2Coop.Mod
                 // (a guest pressed Y a minute after joining and got the join-time snapshot instead, 30 Oct; the same
                 // again, 31 Oct). Nor before our own story's autosave: a guest rejoined 1 s after taking it back, so the game
                 // saved the host's story instead and the guard threw that away.
-                if (_pending != null && Idle() && _askRecoverMs < 0 && _autosaveAt < 0) BeginSwap(link, now);
+                if (_pending != null && Idle() && !HostBusy(_host) && _askRecoverMs < 0 && _autosaveAt < 0) BeginSwap(link, now);
             }
+        }
+
+        bool HostBusy(byte host)
+        {
+            var hs = _stateOf(host);
+            return hs.HasValue && (hs.Value.Flags & (StateFlags.InMission | StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0;
         }
 
         void StartAsking(byte host)
         {
             _host = host; _asm.Reset(); _pending = null; _lastAskMs = 0; _lastDiffSeq = 0; _lastSumsSeq = uint.MaxValue;
-            _reasking = InHostStory; _g = G.Asking;
+            _reasking = InHostStory; _reaskDeferred = false; _g = G.Asking;
         }
 
         void GuestNotice(byte from, string text, ServerLink link, long now)
@@ -277,6 +290,16 @@ namespace RDR2Coop.Mod
         void Reask(ServerLink link, string why)
         {
             if (_g != G.Joined) return;
+            if (HostBusy(_host))
+            {
+                if (!_reaskDeferred)
+                {
+                    _reaskDeferred = true;
+                    CoopScript.Log($"host world: {why}: deferring reswap until the host exits the mission/cutscene");
+                }
+                return;
+            }
+            _reaskDeferred = false;
             CoopScript.Log($"host world: {why}: taking their world again");
             StartAsking(_host);
         }
@@ -424,7 +447,7 @@ namespace RDR2Coop.Mod
         void BeginLeave(string why)
         {
             if (why != null) CoopScript.Log($"host world: {why}: taking our own story back");
-            _world = null; _reasking = false; _asm.Reset();
+            _world = null; _reasking = false; _reaskDeferred = false; _asm.Reset();
             try
             {
                 var bytes = File.ReadAllBytes(OwnFile);

@@ -22,6 +22,7 @@ namespace RDR2Coop.Core
 		static string gameDir;
 		static bool reloadRequested;
 		static string reloadReason = "Insert";
+		static long nextReloadFileCheckMs;
 		static bool logCleared;
 
 		static Host()
@@ -98,6 +99,23 @@ namespace RDR2Coop.Core
 		{
 			try
 			{
+				long now = Environment.TickCount64;
+				if (!reloadRequested && gameDir != null && now >= nextReloadFileCheckMs)
+				{
+					nextReloadFileCheckMs = now + 500;
+					string flag = Path.Combine(gameDir, "scripts", "RDR2Coop.reload");
+					if (File.Exists(flag))
+					{
+						try
+						{
+							File.Delete(flag);
+							reloadReason = "reload file";
+							reloadRequested = true;
+						}
+						catch (Exception) { }
+					}
+				}
+
 				if (reloadRequested)
 				{
 					reloadRequested = false;

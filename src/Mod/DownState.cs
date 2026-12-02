@@ -71,6 +71,13 @@ namespace RDR2Coop.Mod
         // mean the fight's over. partners: other players in the session. allOthersDown: every one of them is down.
         public void Tick(bool following, Vector3? ownerPos, bool combat, bool hold, string ownerName, int partners, bool allOthersDown, long now)
         {
+            if (CAM.IS_DEATH_FAIL_CAMERA_RUNNING())
+            {
+                Guard(false);
+                _clearScreenUntil = -1;
+                if (IsDown) GetUp(null, "mission failed");
+                return;
+            }
             var me = Me;
             bool canRevive = partners > 0 && !allOthersDown && !_bledOut;
             Guard(canRevive && !_letGo && !_gaveUp);   // once given up on a death, the hold stays off until we're alive: switched back on every tick it held the game's respawn forever (players stuck dead, 31 Oct)

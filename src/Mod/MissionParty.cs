@@ -22,8 +22,10 @@ namespace RDR2Coop.Mod
         enum Mode { None, Hosting, Member }
 
         const float FarDistance = Authority.LeaveRadius;   // past this we're out of the host's world anyway
+        const float GuarmaY = -4500f;
         const int MaxRewardCents = 2500000;   // one payment: covers late-game story heist payouts up to $25,000
         const int InviteResendMs = 5000, RewardResendMs = 250, RewardDedupMs = 1500;
+        static bool _inGuarmaZone;
 
         Mode _mode;
         uint _partyId;
@@ -35,6 +37,7 @@ namespace RDR2Coop.Mod
         bool _pendingMove;
         long _fadeUntilMs, _settleUntilMs;
         int _settlingMover;
+        Vector3 _settleTarget;
         bool _hostOff;         // the host switched the party off: don't start it again until they switch it on
         readonly FollowPrompt _prompt = new FollowPrompt();
         bool _hidden;          // our screen is faded and we are frozen for the host's cutscene
@@ -202,7 +205,11 @@ namespace RDR2Coop.Mod
             if (_settlingMover != 0)
             {
                 if (Peds.Exists(_settlingMover) && !ENTITY.HAS_COLLISION_LOADED_AROUND_ENTITY(_settlingMover) && now < _settleUntilMs) return;
-                if (Peds.Exists(_settlingMover)) ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);
+                if (Peds.Exists(_settlingMover))
+                {
+                    SnapToGround(_settlingMover, _settleTarget);
+                    ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);
+                }
                 _settlingMover = 0;
                 CAM.DO_SCREEN_FADE_IN(800);
                 Say($"Co-op: brought you back to {link.NameOf(_host)}");
@@ -212,7 +219,7 @@ namespace RDR2Coop.Mod
             {
                 if (!CAM.IS_SCREEN_FADED_OUT() && now < _fadeUntilMs) return;
                 _pendingMove = false;
-                MoveTo(host, link.MyId);
+                _settleTarget = MoveTo(host, link.MyId);
                 _settlingMover = RideDouble.Mover(Game.Player.Character);
                 if (Peds.Exists(_settlingMover)) ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, true);
                 _settleUntilMs = now + 1000;
@@ -311,7 +318,7 @@ namespace RDR2Coop.Mod
 
         // Next to the host (a couple of metres behind them), fanned out laterally by player id
         // so multiple guests don't pile up on the same coordinate.
-        internal static void MoveTo(PlayerState host, byte slot = 0)
+        internal static Vector3 MoveTo(PlayerState host, byte slot = 0)
         {
             var me = Game.Player.Character;
             double r = host.Heading * Math.PI / 180.0;
@@ -320,10 +327,35 @@ namespace RDR2Coop.Mod
                 (float)(Math.Sin(r) * 2.5 + Math.Cos(r) * lateral),
                 (float)(-Math.Cos(r) * 2.5 + Math.Sin(r) * lateral),
                 0f);
+            EnsureWorldZone(at);
             STREAMING.REQUEST_COLLISION_AT_COORD(at);
             int mover = RideDouble.Mover(me);
             ENTITY.SET_ENTITY_COORDS(mover, at, false, false, false, false);
+            SnapToGround(mover, at);
             CoopScript.Log($"party: moved next to the host at {at}");
+            return at;
+        }
+
+        internal static void EnsureWorldZone(Vector3 target)
+        {
+            bool guarma = target.Y < GuarmaY;
+            int wantWater = guarma ? 1 : 0;
+            if (guarma == _inGuarmaZone && WATER._GET_WORLD_WATER_TYPE() == wantWater) return;
+            _inGuarmaZone = guarma;
+            STREAMING._SET_GUARMA_WORLDHORIZON_ACTIVE(guarma);
+            WATER._SET_WORLD_WATER_TYPE(wantWater);
+            CoopScript.Log($"party: switched world zone to {(guarma ? "Guarma" : "mainland")}");
+        }
+
+        static unsafe void SnapToGround(int mover, Vector3 target)
+        {
+            float gz = 0f;
+            if (MISC.GET_GROUND_Z_FOR_3D_COORD(target.X, target.Y, target.Z + 20f, &gz, false))
+            {
+                var cur = Peds.Position(mover);
+                if (cur.Z < gz - 0.5f || Math.Abs(cur.Z - gz) > 5f)
+                    ENTITY.SET_ENTITY_COORDS(mover, new Vector3(target.X, target.Y, gz + 0.5f), false, false, false, false);
+            }
         }
 
         static void Say(string text) { if (!TableGames.Hold(text)) RDR2.UI.Screen.DisplaySubtitle(text); }
