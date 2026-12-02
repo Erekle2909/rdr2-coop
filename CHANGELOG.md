@@ -4,15 +4,18 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
-- Self-updater (`[Coop] AutoUpdate=Yes`, on by default): when a newer release is out,
-  the mod downloads `RDR2Coop.net9.dll` and its RSA signature in the background,
-  verifies the signature and loader metadata, swaps the DLL on disk, and triggers an
-  automatic hot-reload (`scripts\RDR2Coop.reload`) whenever you aren't in an active
-  multiplayer session, guest story swap, cutscene or open menu. If an update arrives
-  mid-session, it stages on disk and waits until your session ends (or `F10` twice >
-  `Load updated Co-op ... now`). Manual updates and channel switches in `F10` twice
-  also hot-reload without needing `Insert`. `AutoUpdate=No` keeps notice + manual
-  `F10` update; `UpdateCheck=No` disables update checks.
+- Self-updater (`[Coop] AutoUpdate=Yes`, on by default): a new release is offered at once
+  (`F10` twice > Update installs it right away) and installs itself a day after the game
+  first saw it, so a broken release can be pulled before it reaches everyone. The mod
+  downloads `RDR2Coop.net9.dll` and its RSA signature, verifies both, swaps the DLL and
+  hot-reloads (`scripts\RDR2Coop.reload`) whenever you aren't in an active multiplayer
+  session, guest story swap, cutscene or open menu; mid-session it waits until the
+  session ends (or `F10` twice > `Load updated Co-op ... now`). Manual updates and
+  channel switches also hot-reload without needing `Insert`. `AutoUpdate=No` keeps the
+  notice and manual update only; `UpdateCheck=No` disables update checks.
+- Going back: every update keeps the version it replaced (`RDR2Coop.dll.prev`);
+  `F10` twice > More > `Go back to ...` puts it back and loads it, and the version you
+  left isn't installed on its own again (a newer one still is).
 - Hole punching: a guest no longer asks the host to punch forever. Players' logs showed
   guests stuck on "calling" for 40+ minutes when the host ran an older build or had
   `HolePunch=No`, until ntfy.sh refused them (429). A joining round now stops after

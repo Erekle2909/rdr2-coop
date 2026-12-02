@@ -130,7 +130,30 @@ namespace RDR2Coop.Net
             !string.IsNullOrWhiteSpace(offered) && offered != refused && offered != alreadyAutoLoaded;
 
         public static string BuildReloadMarker(string kind, string version) =>
-            string.IsNullOrWhiteSpace(version) ? null : (kind == "switch" ? "switched:" : "updated:") + version.Trim();
+            string.IsNullOrWhiteSpace(version) ? null : (kind == "switch" || kind == "rollback" ? "switched:" : "updated:") + version.Trim();
+
+        // The updater's small state file beside the mod: "seen <version> <unix seconds>" (when this game first saw that
+        // release) and "skip <version>" (the version the player went back from: not installed on its own again).
+        public sealed class UpdateState { public string Seen, Skip; public long SeenAt; }
+
+        public static UpdateState ParseUpdateState(string text)
+        {
+            var st = new UpdateState();
+            foreach (var raw in (text ?? "").Split('\n'))
+            {
+                var p = raw.Trim().Split(' ');
+                if (p.Length == 3 && p[0] == "seen" && long.TryParse(p[2], out long at)) { st.Seen = p[1]; st.SeenAt = at; }
+                else if (p.Length == 2 && p[0] == "skip") st.Skip = p[1];
+            }
+            return st;
+        }
+
+        public static string FormatUpdateState(UpdateState st) =>
+            (st.Seen != null ? $"seen {st.Seen} {st.SeenAt}\n" : "") + (st.Skip != null ? $"skip {st.Skip}\n" : "");
+
+        // Whether the offered release has waited long enough (since this game first saw it) to install on its own.
+        public static bool AutoInstallDue(string offered, string seen, long seenAt, long now, long delaySeconds) =>
+            offered != null && offered == seen && now - seenAt >= delaySeconds;
 
         // running: the version now loaded. A marker for another version (left by a build that didn't read it) says nothing.
         public static string FormatReloadedNotice(string marker, string running = null)

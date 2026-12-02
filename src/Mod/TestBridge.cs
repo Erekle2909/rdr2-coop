@@ -92,6 +92,21 @@ namespace RDR2Coop.Mod
                 case "heal":
                     Heal();
                     break;
+                case "menu":   // menu <label start>: what Enter on that co-op menu row does
+                    {
+                        string want = line.Substring(parts[0].Length).Trim();
+                        foreach (var row in ServerBrowser.Extras)
+                        {
+                            string label = null;
+                            try { label = row.Label(); } catch (Exception) { }
+                            if (label == null || want.Length == 0 || !label.StartsWith(want, StringComparison.OrdinalIgnoreCase)) continue;
+                            CoopScript.Log($"test bridge: menu '{label}'");
+                            row.Act();
+                            return;
+                        }
+                        CoopScript.Log($"test bridge: no menu row starts with '{want}'");
+                    }
+                    break;
                 default:
                     CoopScript.Log($"test bridge: unknown command '{verb}'");
                     break;

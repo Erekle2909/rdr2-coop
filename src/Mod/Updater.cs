@@ -1,5 +1,7 @@
 // Self-updater and manual channel switcher. A background check reads the newest release's
-// latest.txt from GitHub at start and every 30 minutes after.
+// latest.txt from GitHub at start and every 30 minutes after. A new release is offered at once
+// (F10 twice > Update) and installs itself only a day after this game first saw it; every update
+// keeps the version it replaced (RDR2Coop.dll.prev) for the More tab's "Go back".
 // With [Coop] AutoUpdate=Yes (default), a newer release's RDR2Coop.net9.dll and RSA signature
 // are downloaded in the background, verified against UpdateCheck.ReleaseKey, written in place
 // of RDR2Coop\RDR2Coop.dll (loaded from bytes, never file-locked), and hot-reloaded automatically
@@ -63,11 +65,36 @@ namespace RDR2Coop.Mod
         const string RcChannel = "/download/rc-channel/latest.txt";
         volatile string _rc;   // on stable: the fixes beta to try; on an rc: the stable to go back to
 
+        public const long AutoDelaySeconds = 24 * 3600;
+        // RDR2Coop.dll.state beside the mod: when this game first saw a release, and the version the player went back from.
+        string StatePath => _dll + ".state";
+        // The mod as it was before the last update (kept for going back) and its version.
+        string PrevPath => _dll + ".prev";
+        readonly string _prev;   // the kept version, read once at the start; null when there's none to go back to
+
+        UpdateCheck.UpdateState ReadState()
+        {
+            try { return File.Exists(StatePath) ? UpdateCheck.ParseUpdateState(File.ReadAllText(StatePath)) : new UpdateCheck.UpdateState(); }
+            catch (Exception) { return new UpdateCheck.UpdateState(); }
+        }
+
+        void WriteState(UpdateCheck.UpdateState st)
+        {
+            try { File.WriteAllText(StatePath, UpdateCheck.FormatUpdateState(st)); }
+            catch (Exception e) { CoopScript.Log("update: couldn't save " + StatePath + ": " + e.Message); }
+        }
+
         public Updater(string dllPath, bool check, bool autoUpdate = true)
         {
             _dll = dllPath;
             _autoUpdate = autoUpdate;
             try { File.Delete(_dll + ".new"); } catch (Exception) { }   // left by an update that stopped half way
+            try
+            {
+                string pv = File.Exists(PrevPath) && File.Exists(PrevPath + ".version") ? File.ReadAllText(PrevPath + ".version").Trim() : null;
+                _prev = string.IsNullOrEmpty(pv) || pv == BuildInfo.Version ? null : pv;
+            }
+            catch (Exception) { _prev = null; }
             if (check) new Thread(CheckLoop) { IsBackground = true, Name = "RDR2Coop.UpdateCheck" }.Start();
         }
 
@@ -145,13 +172,27 @@ namespace RDR2Coop.Mod
             _available = v;
             if (first) CoopScript.Log($"update check: {v} is out; this is {BuildInfo.Version}");
             string looped = AppDomain.CurrentDomain.GetData(AutoLoadedKey) as string;
-            if (_autoUpdate && UpdateCheck.ShouldAutoInstall(v, _refused, looped))
+            // A new release isn't installed on its own for a day after this game first saw it (the user, 3 Dec: an update can
+            // break things too, so a broken release can be pulled before it reaches everyone); F10 twice > Update installs it now.
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            bool due;
+            string skip;
+            lock (_gate)
+            {
+                var st = ReadState();
+                if (st.Seen != v) { st.Seen = v; st.SeenAt = now; WriteState(st); }
+                due = UpdateCheck.AutoInstallDue(v, st.Seen, st.SeenAt, now, AutoDelaySeconds);
+                skip = st.Skip;
+            }
+            if (_autoUpdate && v != skip && due && UpdateCheck.ShouldAutoInstall(v, _refused, looped))
             {
                 Install(v, "auto-update");
                 return;
             }
             if (_autoUpdate && first && v == looped)
                 CoopScript.Log($"update: {v} was auto-loaded already but this is still {BuildInfo.Version}; not auto-updating again until the game restarts");
+            if (first && _autoUpdate && v == skip) CoopScript.Log($"update: {v} isn't installed on its own (you went back from it); F10 twice > Update still offers it");
+            else if (first && _autoUpdate && !due) CoopScript.Log($"update: {v} installs itself a day after it was first seen; F10 twice > Update installs it now");
             if (first) _note = $"Co-op {v} is out (you have {BuildInfo.Version}): F10 twice > Update";
         }
 
@@ -292,6 +333,15 @@ namespace RDR2Coop.Mod
                     }
 #endif
                     File.WriteAllBytes(_dll + ".new", dll);
+                    try   // keep the running version, so the menu can go back to it
+                    {
+                        if (File.Exists(_dll))
+                        {
+                            File.Copy(_dll, PrevPath, true);
+                            File.WriteAllText(PrevPath + ".version", BuildInfo.Version);
+                        }
+                    }
+                    catch (Exception e) { CoopScript.Log("update: couldn't keep the current version to go back to: " + e.Message); }
                     File.Copy(_dll + ".new", _dll, true);
                     File.Delete(_dll + ".new");
                     _installed = v;
@@ -315,6 +365,41 @@ namespace RDR2Coop.Mod
         }
 
 #if !NET48
+        // The More tab's way back: the version kept by the last update, put back and loaded. That version isn't then
+        // installed on its own again (a newer one still is); F10 twice > Update still offers it.
+        public string RollbackLabel => _prev == null || _done ? null : _busy ? null : $"Go back to {_prev} (Enter)";
+
+        public string RollbackHelp => $"Puts back {_prev}, the version you had before the last update, and loads it. Your settings stay. "
+            + $"{BuildInfo.Version} won't install itself again; a newer version still will. Everyone in a session needs the same version.";
+
+        public void Rollback()
+        {
+            lock (_gate)
+            {
+                if (_prev == null || _busy || _done) return;
+                _busy = true;
+            }
+            try
+            {
+                File.Copy(PrevPath, _dll + ".new", true);
+                File.Copy(_dll + ".new", _dll, true);
+                File.Delete(_dll + ".new");
+                lock (_gate) { var st = ReadState(); st.Skip = BuildInfo.Version; WriteState(st); }
+                _installed = _prev;
+                _installedKind = "rollback";
+                _done = true;
+                _reloadPending = true;
+                _forceReload = true;
+                CoopScript.Log($"rollback: {_prev} put back in place of {BuildInfo.Version}; {BuildInfo.Version} won't be auto-installed again");
+            }
+            catch (Exception e)
+            {
+                _note = "Co-op: going back failed: " + e.Message;
+                CoopScript.Log("rollback failed: " + e);
+            }
+            finally { lock (_gate) _busy = false; }
+        }
+
         /// <summary>Called on the script thread once the player character exists: writes scripts\RDR2Coop.reload when safe.</summary>
         public void TickReload(bool canAutoReload, bool inHostStory)
         {

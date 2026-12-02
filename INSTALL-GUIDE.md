@@ -276,7 +276,7 @@ Tailscale creates a private virtual network between your PCs. It attempts a dire
 
 ## Part 5: Updating & Uninstalling
 
-- **Updating:** Updates are automatic (`AutoUpdate=Yes`): when a new release is published, the mod downloads it in the background, verifies that it is signed by this fork's key, and hot-loads it automatically (if you are mid-session with friends, it waits until your session ends or you pick **`F10` twice** -> **`Load updated Co-op ... now`**). Set `AutoUpdate=No` in `scripts\RDR2Coop.ini` if you prefer manual **`F10` twice** -> **`Update`**, or `UpdateCheck=No` to disable checks.
+- **Updating:** When a new release is published, **`F10` twice** -> **`Update`** installs it right away. If you don't, it installs itself (`AutoUpdate=Yes`) a day after your game first saw it, never during a session with friends or a cutscene, and only after checking it is signed by this fork's key. Don't like a new version? **`F10` twice** -> **More** -> **`Go back to ...`** puts your previous version back, and that version won't install itself again. Set `AutoUpdate=No` in `scripts\RDR2Coop.ini` to only update by hand, or `UpdateCheck=No` to disable checks.
 - **Uninstalling:**
   - **Windows:** run `RDR2CoopSetup.exe` again and click **`Uninstall`**.
   - **Linux:** run `python3 setup.py --uninstall`.

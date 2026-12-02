@@ -1998,6 +1998,15 @@ static class NetTests
         Check(!UpdateCheck.ShouldAutoInstall("0.9.0-beta.18", null, "0.9.0-beta.18"), "already auto-loaded version isn't reloaded again (no loop)");
         Check(UpdateCheck.ShouldAutoInstall("0.9.0-beta.19", null, "0.9.0-beta.18"), "a later release still auto-installs");
         Check(!UpdateCheck.ShouldAutoInstall(null, null, null), "nothing offered");
+        const long day = 24 * 3600;
+        Check(!UpdateCheck.AutoInstallDue("0.9.0-beta.19", "0.9.0-beta.19", 1000, 1000 + day - 1, day), "a release waits a day before installing itself");
+        Check(UpdateCheck.AutoInstallDue("0.9.0-beta.19", "0.9.0-beta.19", 1000, 1000 + day, day), "after a day it installs itself");
+        Check(!UpdateCheck.AutoInstallDue("0.9.0-beta.20", "0.9.0-beta.19", 1000, 1000 + 2 * day, day), "a different release starts its own wait");
+        var st = UpdateCheck.ParseUpdateState(UpdateCheck.FormatUpdateState(new UpdateCheck.UpdateState { Seen = "0.9.0-beta.19", SeenAt = 1796256000, Skip = "0.9.0-beta.18" }));
+        Check(st.Seen == "0.9.0-beta.19" && st.SeenAt == 1796256000 && st.Skip == "0.9.0-beta.18", "state file round-trips");
+        var junk = UpdateCheck.ParseUpdateState("garbage\r\nseen x\nskip\n");
+        Check(junk.Seen == null && junk.Skip == null && junk.SeenAt == 0, "broken state file reads as empty");
+        Check(UpdateCheck.FormatReloadedNotice(UpdateCheck.BuildReloadMarker("rollback", "0.9.0-beta.17"), "0.9.0-beta.17") == "Co-op switched to 0.9.0-beta.17", "going back says switched");
         Check(UpdateCheck.FormatReloadedNotice(up, "0.9.0-beta.18") == "Co-op updated to 0.9.0-beta.18", "notice shown by the version it names");
         Check(UpdateCheck.FormatReloadedNotice("updated:0.9.0-beta.17", "0.9.0-beta.18") == null, "stale marker from another version says nothing");
         Check(UpdateCheck.BuildReloadMarker("update", "") == null && UpdateCheck.FormatReloadedNotice("broken") == null && UpdateCheck.FormatReloadedNotice(null) == null, "malformed markers ignored");
