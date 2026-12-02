@@ -30,6 +30,9 @@ SCRIPTS = os.path.join(GAME, "scripts")
 MOD_LOG = os.path.join(SCRIPTS, "RDR2Coop.log")
 CORE_LOG = os.path.join(SCRIPTS, "RDR2Coop.Core.log")
 INI = os.path.join(SCRIPTS, "RDR2Coop.ini")
+RELOAD_TRIGGER = os.path.join(SCRIPTS, "RDR2Coop.reload")
+CMD_FILE = os.path.join(SCRIPTS, "RDR2Coop.cmd")
+STATUS_FILE = os.path.join(SCRIPTS, "RDR2Coop.status.json")
 TITLE = "Red Dead Redemption 2"
 VK = {"insert": 0x2D, "f10": 0x79, "f9": 0x78, "escape": 0x1B, "enter": 0x0D, "backspace": 0x08, "q": 0x51, "e": 0x45,
       "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27}
@@ -119,10 +122,24 @@ def press(name, hold=0.08):
 
 def reload_mod(timeout=60):
     core, mod = LogTail(CORE_LOG), LogTail(MOD_LOG)
-    press("insert")
     seen = []
-    if not core.wait_for(r"Reloading scripts", 10, seen):
-        raise SystemExit("the game did not take the reload key (is Story Mode loaded?)")
+    # Prefer file-triggered reload (works from any isolated desktop without key injection).
+    try:
+        with open(RELOAD_TRIGGER, "w", encoding="utf-8") as f:
+            f.write("reload\n")
+    except OSError:
+        pass
+    triggered = core.wait_for(r"Reloading scripts", 4, seen)
+    if not triggered:
+        if os.path.exists(RELOAD_TRIGGER):
+            try:
+                os.remove(RELOAD_TRIGGER)
+            except OSError:
+                pass
+        press("insert")
+        triggered = core.wait_for(r"Reloading scripts", 10, seen)
+    if not triggered:
+        raise SystemExit("the game did not take the reload trigger (is Story Mode loaded?)")
     after = seen[next(i for i, l in enumerate(seen) if "Reloading scripts" in l) + 1:]
     if not core.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", timeout, after):
         raise SystemExit("the mod did not start again; see " + CORE_LOG)

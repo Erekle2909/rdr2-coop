@@ -168,9 +168,21 @@ using RDR2Coop.Net;
 
 static class FakePlayer
 {
-    static int Main(string[] args)
+    static int Main(string[] rawArgs)
     {
-        if (args.Length < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner [mode] [model]"); return 1; }
+        string customName = null;
+        bool jsonSummary = false;
+        int maxSeconds = 0;
+        var posArgs = new List<string>();
+        for (int i = 0; i < rawArgs.Length; i++)
+        {
+            if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
+            if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
+            posArgs.Add(rawArgs[i]);
+        }
+        var args = posArgs.ToArray();
+        if (args.Length < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner [mode] [model] [--name <name>] [--seconds <n>] [--json]"); return 1; }
         string server = args[0], password = args[2], role = args[3];
         int port = int.Parse(args[1]);
         string mode = args.Length > 4 ? args[4] : "walk";
@@ -233,7 +245,8 @@ static class FakePlayer
         var recorder = recordFile != null ? new System.IO.BinaryWriter(System.IO.File.Create(recordFile)) : null;
 
         var clock = Stopwatch.StartNew();
-        var link = new ServerLink(owner ? "FakeOwner" : "FakePartner", owner, password, server, port);
+        string displayName = string.IsNullOrWhiteSpace(customName) ? (owner ? "FakeOwner" : "FakePartner") : customName;
+        var link = new ServerLink(displayName, owner, password, server, port);
         byte other = 0;                         // the real game we stand next to
         PlayerState? otherState = null;
         List<EntityState> world = null;
@@ -242,25 +255,43 @@ static class FakePlayer
         ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0;
         // train: the one it drives, its front (learnt from how it moves) and our speed.
         ushort trainId = 0; Vec3? trainFwd = null; Vec3 trainSeenAt = default; long trainSeenMs = 0, lastTrainReport = 0; float trainSpeed = 0;
-        int snapshots = 0;
+        int snapshots = 0, convNotices = 0, objNotices = 0, cutNotices = 0, partyInvites = 0, hostWorldNotices = 0, disconnects = 0, maxRoster = 0;
+        bool joinedEver = false;
+        string lastDisconnect = null;
         var damage = new Dictionary<ushort, int>();
+        Action emitSummary = () =>
+        {
+            if (!jsonSummary) return;
+            string esc(string v) => v == null ? "null" : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            Console.WriteLine("JSON_SUMMARY " +
+                $"{{\"name\":{esc(displayName)},\"joined\":{(joinedEver ? "true" : "false")},\"id\":{link.MyId},\"host\":{link.HostId}," +
+                $"\"maxRoster\":{maxRoster},\"snapshots\":{snapshots},\"conversations\":{convNotices},\"objectives\":{objNotices}," +
+                $"\"cutscenes\":{cutNotices},\"partyInvites\":{partyInvites},\"hostWorld\":{hostWorldNotices}," +
+                $"\"disconnects\":{disconnects},\"lastDisconnect\":{esc(lastDisconnect)}}}");
+        };
 
         link.Joined += () =>
         {
+            joinedEver = true;
             Console.WriteLine($"joined as player {link.MyId}, host {link.HostId}");
             // partner nemeses: ask the host's enRage for our nemeses, like a guest's F11.
             if (!owner && mode == "nemeses") link.SendNotice(link.HostId, NoticeKind.NemesesRequest, "");
         };
         link.RosterChanged += () =>
         {
+            if (link.Roster.Count > maxRoster) maxRoster = link.Roster.Count;
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} roster: " + string.Join(", ", link.Roster.Select(e => $"{e.Id} {e.Name}{(e.Role == PlayerRole.Host ? " (host)" : "")}")));
             if (party && partyId != 0 && partyStart < 0) { invited = false; other = 0; otherState = null; }   // ask again
         };
-        link.Disconnected += r => Console.WriteLine("disconnected: " + r);
+        link.Disconnected += r => { disconnects++; lastDisconnect = r; Console.WriteLine("disconnected: " + r); };
         string heardWaypoint = null;   // the game repeats its waypoint every 10 s: print changes only
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
+            if (n.Kind == NoticeKind.Conversation) convNotices++;
+            if (n.Kind == NoticeKind.Objective) objNotices++;
+            if (n.Kind == NoticeKind.Cutscene) cutNotices++;
             if (hostworld && n.Kind == NoticeKind.WorldShare)
             {
                 var f = n.Text.Split(' ');
@@ -361,6 +392,7 @@ static class FakePlayer
             // partner: accept the host's mission party invites, like a guest pressing Y.
             if (!owner && m.Kind == PartyKind.Invite && from == link.HostId)
             {
+                partyInvites++;
                 link.SendParty(new PartyMsg { Kind = PartyKind.Accept, PartyId = m.PartyId });
                 Console.WriteLine($"{DateTime.Now:HH:mm:ss} accepted the mission party invite");
             }
@@ -387,7 +419,7 @@ static class FakePlayer
             Console.WriteLine($"player {from} hit NPC {h.EntityId}: {h.Damage}, bone {h.Bone}" +
                               (damage[h.EntityId] >= 100 ? " -> dead" : $" (total {damage[h.EntityId]})"));
         };
-        Console.CancelKeyPress += (o, e) => { e.Cancel = true; recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
+        Console.CancelKeyPress += (o, e) => { e.Cancel = true; emitSummary(); recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
 
         float speed = mode == "ride" ? 7f : mode == "run" ? 4f : mode == "tables" ? 0f : 1.4f;   // at a table it stands still
         uint horseModel = ToolUtil.Joaat("a_c_horse_morgan_bay");
@@ -426,6 +458,13 @@ static class FakePlayer
         while (true)
         {
             long now = clock.ElapsedMilliseconds;
+            if (maxSeconds > 0 && now >= maxSeconds * 1000L)
+            {
+                emitSummary();
+                recorder?.Dispose();
+                link.Dispose();
+                return 0;
+            }
             if (pauseS > 0 && link.State == LinkState.Connected)
             {
                 if (pausedAt < 0 && now - lastPauseEnd > 40000)
