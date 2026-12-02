@@ -81,6 +81,7 @@ namespace RDR2Coop.Mod
                 }
 #endif
             }
+            if (MissionObjectives.Autopilot) WatchMenus();
             if (GlobalsOk) ReadStage();
             if (GlobalsOk && _storyMission && now - _lastPromptScan > 2000) { _lastPromptScan = now; ReadPrompts(); }
             if (now - _lastCheckMs < 1000) return false;
@@ -115,6 +116,18 @@ namespace RDR2Coop.Mod
                 list.Add((GlobalText(b + 3, 32), new RDR2.Math.Vector3(GFloat(s), GFloat(s + 1), GFloat(s + 2))));
             }
             return list;
+        }
+
+        // Testing ([Testing] MissionAutopilot): the pause menu's state, logged when it changes, so a test driving the
+        // menus by keys can check each step from the log.
+        static readonly uint PauseMenu = MISC.GET_HASH_KEY("pause_menu"), ReplayLauncher = MISC.GET_HASH_KEY("pause_menu_replay_launcher");
+        string _menus;
+        void WatchMenus()
+        {
+            string now = $"pause menu {(HUD.IS_PAUSE_MENU_ACTIVE() ? "open" : "closed")}, pause_menu threads {SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(PauseMenu)}, replay launcher threads {SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(ReplayLauncher)}";
+            if (now == _menus) return;
+            _menus = now;
+            CoopScript.Log("menus: " + now);
         }
 
         // Story cutscenes are anim scenes (not the game's "cutscene" system, so

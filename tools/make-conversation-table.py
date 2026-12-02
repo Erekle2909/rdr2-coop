@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 OUT = os.path.join(REPO, "src", "Net", "ConversationData.cs")
 
-LIT = re.compile(r'"([A-Z][A-Z0-9]*_[A-Z0-9_]+)"')
+LIT = re.compile(r'"([A-Z][A-Z0-9]*_[A-Za-z0-9_]+)"')   # some names have lower case after the prefix: BRT2_intro1
 DIRECT = re.compile(r'AUDIO::[A-Z0-9_]*CONVERSATION[A-Z0-9_]*\("([^"]+)"')
 SPEAKER = re.compile(r'func_[0-9]+\([^,()]+, [^,()]+(?:\([^()]*\))?, "([A-Z][A-Z0-9_]*)", (?:0|1|false|true)\)')
 NOT_SPEAKER = re.compile(r'^(W_|PL_|P_|A_C_|A_M_|A_F_|S_M_|S_F_|G_M_|G_F_|U_M_|U_F_|CS_|HORSE)')
@@ -61,7 +61,7 @@ def main():
             raise SystemExit("no script for " + m)
         s = texts[m]
         roots = sorted(x for x in set(LIT.findall(s)) if count[x] <= 3 and len(x) <= 24)
-        direct = {x for x in DIRECT.findall(s) if re.fullmatch(r"[A-Z0-9_]+", x)}
+        direct = {x for x in DIRECT.findall(s) if re.fullmatch(r"[A-Za-z0-9_]+", x)}
         missing = direct - set(roots)
         if missing:
             raise SystemExit(f"{m}: conversations not in the table: {sorted(missing)}")

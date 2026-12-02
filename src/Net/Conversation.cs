@@ -37,7 +37,8 @@ namespace RDR2Coop.Net
             return new ConversationMsg { Mission = f[1], Root = f[2], Line = line, Paused = f[4] == "w", Player = f[5] };
         }
 
-        static bool Name(string s) => s.Length > 0 && s.Length <= 32 && s.All(c => c == '_' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9');
+        // Some conversation names have lower case letters (BRT2_intro1, BRT2_wait2).
+        static bool Name(string s) => s.Length > 0 && s.Length <= 32 && s.All(c => c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9');
     }
 
     public static class Conversations

@@ -3117,6 +3117,8 @@ static class NetTests
         Check(ConversationMsg.Read(null) == null && ConversationMsg.Read("") == null && ConversationMsg.Read("talk winter1 WNT1_SHORT x p ARTHUR") == null
               && ConversationMsg.Read("talk winter1 WNT1_SHORT 1 q ARTHUR") == null && ConversationMsg.Read("talk winter1 wnt1;x 1 p ARTHUR") == null
               && ConversationMsg.Read("talk winter1 WNT1_SHORT 5000 p ARTHUR") == null && ConversationMsg.Read("end") == null, "bad notices refused");
+        var lc = ConversationMsg.Read(new ConversationMsg { Mission = "braithwaites2", Root = "BRT2_intro1", Line = 0, Player = "ARTHUR" }.Write());
+        Check(lc != null && lc.Root == "BRT2_intro1", "a conversation name with lower case letters goes through");
         Check(ConversationMsg.Read("talk winter1 WNT1_SHORT -1 p ARTHUR")?.Line == -1, "line -1 (between lines) accepted");
 
         var u = Conversations.Unpack("WNT1_SHORT,~GREET,INPUT_MAP,~WNT1_KILL,OPENING");
