@@ -85,7 +85,7 @@ co-op link is off.
 - Besides the games you join or host, your router (UPnP) and a `ListServer=` you set yourself,
   the mod talks to public STUN (`stun.l.google.com` / `stun.cloudflare.com`) and a hashed
   `ntfy.sh` signaling topic for direct CGNAT hole punching (`HolePunch=No` turns both off),
-  to GitHub (to look for updates; `UpdateCheck=No` turns that off) and, if you
+  to GitHub (to check for and install signed updates; `AutoUpdate=No` makes updates manual and `UpdateCheck=No` turns checks off) and, if you
   say yes when it asks, to the fork's log store: logs go with addresses, server names and user
   folders removed (README-PLAYERS.txt, "IN GAME").
 

@@ -60,6 +60,7 @@ namespace RDR2Coop.Mod
         BuiltInServer _builtIn;
         ServerBrowser _browser;
         Updater _updater;
+        string _updatedNotice;
         Keys _browserKey;          // None: the status key pressed twice opens the browser
         int _lastStatusKey;
         string _iniPath, _name = "", _password = "";
@@ -217,7 +218,7 @@ namespace RDR2Coop.Mod
             _browser = new ServerBrowser(listServer, IsOwnServer, () => _builtIn == null, () => _hostPassword,
                                          () => _link != null && _link.IAmHost ? (_party.IsHosting ? "Mission party: on (switch off)" : "Mission party: off (switch on)") : null,
                                          () => _party.Toggle(_link), _browserKey != Keys.None ? _browserKey : _statusKey,
-                                         () => _updater?.MenuLabel, () => _updater?.Begin());
+                                         () => _updater?.MenuLabel, () => { if (_updater?.IsInstalled == true && _browser.IsOpen) _browser.Toggle(); _updater?.Begin(); });
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _emotes.MenuLabel(_link), () => _emotes.Open(), help: () => "Wave, tip your hat, point, clap and more. Your partners see it."));
             // Not while we're in the host's story as a guest: our own story comes back through this version's leave.
@@ -248,8 +249,15 @@ namespace RDR2Coop.Mod
                   + "    this area: " + (_owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game");
             string dll = Path.Combine(BaseDirectory, "RDR2Coop.dll");   // where ScriptHookRDR2DotNet loaded us from
             if (!File.Exists(dll)) dll = Path.Combine(BaseDirectory, "scripts", "RDR2Coop.dll");
+            if (UpdateCheck.FormatReloadedNotice(AppDomain.CurrentDomain.GetData("rdr2coop.updatedTo") as string) is string upNotice)
+            {
+                AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", null);
+                _updatedNotice = upNotice;
+                Log(upNotice);
+            }
             _updater = new Updater(dll,
-                                   !ini.Get("Coop", "UpdateCheck", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase));
+                                   !ini.Get("Coop", "UpdateCheck", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase),
+                                   !ini.Get("Coop", "AutoUpdate", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase));
             var to = ini.Get("Testing", "TravelTo", "-283,790,118").Split(',');
             _travelTo = to.Length == 3 && float.TryParse(to[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tx)
                 && float.TryParse(to[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ty)
@@ -732,7 +740,18 @@ namespace RDR2Coop.Mod
             string note = _builtIn?.TakeNote();
             if (note != null) Say(note);
             var meNow = Game.Player.Character;
-            if (meNow != null && meNow.Exists()) { string un = _updater?.TakeNote(); if (un != null) Say(un); }   // not over a loading screen
+            if (meNow != null && meNow.Exists())   // not over a loading screen
+            {
+                if (_updatedNotice != null && now > 3500) { string n = _updatedNotice; _updatedNotice = null; Say(n); }
+#if !NET48
+                int rosterCount = _link != null && _link.State == LinkState.Connected ? _link.Roster.Count : 0;
+                bool inHostStory = _hostWorld?.InHostStory == true;
+                bool canAutoReload = UpdateCheck.CanAutoReload(_remotes.Count, rosterCount, inHostStory, MissionProbe.InMissionScene || Cutscenes.Active, _browser.IsOpen || PickList.IsOpen || _shdnOff);
+                _updater?.TickReload(canAutoReload, inHostStory);
+#endif
+                string un = _updater?.TakeNote();
+                if (un != null) Say(un);
+            }
             if (meNow != null && meNow.Exists() && !PickList.IsOpen && _updater?.TakeMoved() == true)   // the new loader is in place
                 PickList.Open("Co-op: restart the game", new List<(string, Action)> { ("OK, I'll restart the game", null) }, null,
                               "Co-op moved to its new loader. Close the game and start it again (Insert isn't enough). Settings stay.", 5000);
@@ -1522,7 +1541,7 @@ namespace RDR2Coop.Mod
                                                                             + _tables.Doing(p.Id, _link.MyId, _clock.ElapsedMilliseconds)));
                 string area = _owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game";
                 Say((_byNameNote != null ? _byNameNote + " | " : "") + $"Co-op {BuildInfo.Version}: {_link.State} | players: {players} | this area: {area} | NPC copies: {_mirror.Count} | {_party.Status}" +
-                    (_builtIn != null ? " | " + _builtIn.Status + (_builtIn.FriendsJoin() is string fj ? " | " + fj : "") : "") + (_updater?.Available != null ? $" | {_updater.Available} is out: F10 twice > Update" : "") +
+                    (_builtIn != null ? " | " + _builtIn.Status + (_builtIn.FriendsJoin() is string fj ? " | " + fj : "") : "") + (_updater?.StatusNote is string us ? " | " + us : "") +
                     (_browserKey == Keys.None ? $" | {_statusKey} again: server browser" : "") + (_logs?.Status(_clock.ElapsedMilliseconds) is string ls ? " | " + ls : ""));
             }
             else if (e.KeyCode == _pokerFoldKey) Say(PokerWatch.ArmFold());

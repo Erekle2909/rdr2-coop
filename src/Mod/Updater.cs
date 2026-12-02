@@ -1,18 +1,12 @@
-// The update notice and one-press update (the author, 24 Oct: "notice plus one-press
-// update"). A background check reads the newest release's latest.txt from GitHub at the
-// start and every 30 minutes after (27 Oct: "notify about updates without restarting
-// the game or pressing Insert"); when it names a newer version the player is told once, and the co-op menu (F10 twice)
-// offers "Update to x". Updating downloads that release's RDR2Coop.dll and its
-// signature, checks the signature (UpdateCheck.Verify: only the release key passes)
-// and swaps the file: ScriptHookRDR2DotNet runs a copy of it, so the file isn't
-// locked, and Insert (or the next start) loads the new one. Settings are untouched.
-// A beta also follows the beta channel: the release tagged beta-channel, whose
-// latest.txt names the newest beta (GitHub's "latest" skips pre-releases).
-// The one-press update swaps the mod only: when latest.txt says the release was built
-// against a newer RDR2Coop.Api than the installed one (the loader zip), the player
-// is told to download the zip instead (the .NET 9 build only).
-// The ScriptHookRDR2DotNet build moves itself onto the new loader at its first start (MoveToLoader).
-// [Coop] UpdateCheck=No turns the check off.
+// Self-updater and manual channel switcher. A background check reads the newest release's
+// latest.txt from GitHub at start and every 30 minutes after.
+// With [Coop] AutoUpdate=Yes (default), a newer release's RDR2Coop.net9.dll and RSA signature
+// are downloaded in the background, verified against UpdateCheck.ReleaseKey, written in place
+// of RDR2Coop\RDR2Coop.dll (loaded from bytes, never file-locked), and hot-reloaded automatically
+// via scripts\RDR2Coop.reload whenever the player isn't in an active session, guest story or cutscene
+// (otherwise staged on disk and loaded as soon as the session ends or on next launch).
+// [Coop] AutoUpdate=No keeps the notice + one-press F10 twice > Update flow; [Coop] UpdateCheck=No
+// turns update checks off altogether. Settings in RDR2Coop.ini are never touched.
 using System;
 using System.IO;
 using System.Net;
@@ -46,12 +40,18 @@ namespace RDR2Coop.Mod
             CoopScript.Log($"{what}: no release at {path} (fine: not every channel has one); not checked again this session");
         }
         readonly ManualResetEvent _stop = new ManualResetEvent(false);   // the mod stops: the check loop ends (a sleeping thread kept the old copy in memory after Insert)
-        string _zipSaid;   // a zip-only release: said once
+        readonly object _gate = new object();
+        string _zipSaid, _refused;   // a zip-only or bad-signature release: acted on once
         readonly string _dll;
+        readonly bool _autoUpdate;
         volatile string _available, _note;
         volatile string _other;   // the other channel's version (stable on a beta, the beta on stable), for the menu's switch
         volatile bool _busy, _done;
-        volatile string _installed;   // what the last download put in place (an update or a switch)
+        volatile string _installed, _installedKind;   // what the last download put in place (an update or a switch)
+#if !NET48
+        volatile bool _reloadPending, _forceReload, _reloadTriggered;
+        bool _deferSaid;
+#endif
         // Three tracks: stable, the beta (0.9.0-beta.x, the big new things) and the fixes beta (x.y.z-rc.n, the next
         // stable's small fixes early; the author, 30 Oct: "a 2nd beta that is just a beta for the small fixes"). An rc
         // follows the rc channel and goes on to the stable it leads to; it's never moved onto the beta.
@@ -60,9 +60,10 @@ namespace RDR2Coop.Mod
         const string RcChannel = "/download/rc-channel/latest.txt";
         volatile string _rc;   // on stable: the fixes beta to try; on an rc: the stable to go back to
 
-        public Updater(string dllPath, bool check)
+        public Updater(string dllPath, bool check, bool autoUpdate = true)
         {
             _dll = dllPath;
+            _autoUpdate = autoUpdate;
             try { File.Delete(_dll + ".new"); } catch (Exception) { }   // left by an update that stopped half way
             if (check) new Thread(CheckLoop) { IsBackground = true, Name = "RDR2Coop.UpdateCheck" }.Start();
         }
@@ -73,21 +74,41 @@ namespace RDR2Coop.Mod
         // The newer version on offer, or null (none, or already installed).
         public string Available => _done ? null : _available;
 
+        public bool IsInstalled => _done;
+
+        public string StatusNote =>
+#if !NET48
+            _reloadPending && !_reloadTriggered && _installed != null ? $"{_installed} ready (loads after session, or F10 twice)" :
+#endif
+            Available != null ? $"{Available} is out: F10 twice > Update" : null;
+
         // The co-op menu's row, or null when there's nothing to offer.
         public string MenuLabel => _available == null ? null
-            : _done ? (_installed == _available ? $"Updated to {_available}: press Insert to load it" : null)
+            : _done ? (_installed == _available
+#if NET48
+                ? $"Updated to {_available}: press Insert to load it"
+#else
+                ? (_reloadTriggered ? $"Loading Co-op {_available}..." : $"Load updated Co-op {_available} now (Enter)")
+#endif
+                : null)
             : _busy ? $"Updating to {_available}..." : $"Update to {_available} (Enter)";
 
         // The More tab's switch between stable and the beta (the author, 29 Oct: "easier to switch between stable and beta
         // from the in game F10 menu instead of having to swap out files manually"). The mod file only, like an update;
         // settings stay. null when there's nothing to switch to.
         public string SwitchLabel => _other == null ? null
-            : _done ? (_installed == _other ? $"Switched to {_other}: press Insert to load it" : null)
+            : _done ? (_installed == _other
+#if NET48
+                ? $"Switched to {_other}: press Insert to load it"
+#else
+                ? (_reloadTriggered ? $"Loading {_other}..." : $"Load {_other} now (Enter)")
+#endif
+                : null)
             : _busy ? $"Switching to {_other}..." : IsBeta ? $"Switch to stable {_other} (Enter)" : $"Try the beta {_other} (Enter)";
 
         public string SwitchHelp => IsBeta
-            ? "Goes back to the stable version: downloads it, checks it's signed by the mod, and puts it in place of this beta. Press Insert after. Your settings stay. Everyone in a session needs the same version."
-            : "Tries the newest beta: downloads it, checks it's signed by the mod, and puts it in place. Press Insert after. Your settings stay; the menu offers stable again from the beta. Some beta features also need the beta's own download (the zip).";
+            ? "Goes back to the stable version: downloads it, checks it's signed by the mod, and loads it in place of this beta. Your settings stay. Everyone in a session needs the same version."
+            : "Tries the newest beta: downloads it, checks it's signed by the mod, and loads it in place. Your settings stay; the menu offers stable again from the beta. Some beta features also need the beta's own download (the zip).";
 
         // A line for the screen, once.
         public string TakeNote() { var n = _note; _note = null; return n; }
@@ -116,10 +137,16 @@ namespace RDR2Coop.Mod
             if (v == null && IsRc) v = Offered(RcChannel);
             _rc = IsRc ? Back() : TryRc();   // every track offers the other two (the author, 30 Oct: switch to rc versions the same way)
             _other = Other(IsBeta ? "/latest/download/latest.txt" : "/download/beta-channel/latest.txt");
-            if (v == null || v == _available || _busy) return;   // nothing new since the last check (already said)
+            if (v == null || _busy || _done) return;
+            bool first = v != _available;
             _available = v;
-            _note = $"Co-op {v} is out (you have {BuildInfo.Version}): F10 twice > Update";
-            CoopScript.Log($"update check: {v} is out; this is {BuildInfo.Version}");
+            if (first) CoopScript.Log($"update check: {v} is out; this is {BuildInfo.Version}");
+            if (_autoUpdate && v != _refused)
+            {
+                Install(v, "auto-update");
+                return;
+            }
+            if (first) _note = $"Co-op {v} is out (you have {BuildInfo.Version}): F10 twice > Update";
         }
 
         // The version that latest.txt names when it's newer than this one, else null.
@@ -180,15 +207,27 @@ namespace RDR2Coop.Mod
         }
 
         public string RcLabel => _rc == null ? null
-            : _done ? (_installed == _rc ? $"Switched to {_rc}: press Insert to load it" : null)
+            : _done ? (_installed == _rc
+#if NET48
+                ? $"Switched to {_rc}: press Insert to load it"
+#else
+                ? (_reloadTriggered ? $"Loading {_rc}..." : $"Load {_rc} now (Enter)")
+#endif
+                : null)
             : _busy ? $"Switching to {_rc}..." : IsRc ? $"Switch to stable {_rc} (Enter)" : IsBeta ? $"Switch to the fixes beta {_rc} (Enter)" : $"Try the fixes beta {_rc} (Enter)";
 
         public string RcHelp => IsRc
-            ? "Goes back to the stable version, the same way as an update: signed by the mod, your settings stay. Press Insert after."
-            : "The fixes beta: the stable version plus the next version's small fixes, early, without the beta's big new things. It updates itself to the next stable. Signed by the mod, your settings stay. Press Insert after.";
+            ? "Goes back to the stable version, the same way as an update: signed by the mod, loads right away, your settings stay."
+            : "The fixes beta: the stable version plus the next version's small fixes, early, without the beta's big new things. It updates itself to the next stable. Signed by the mod, loads right away, your settings stay.";
 
         /// <summary>The menu's switch between stable and the fixes beta.</summary>
-        public void SwitchRc() => Install(_rc, "switch");
+        public void SwitchRc()
+        {
+#if !NET48
+            if (_done && _reloadPending && !_reloadTriggered) { _forceReload = true; return; }
+#endif
+            Install(_rc, "switch");
+        }
 
         // Whether the release wants a newer RDR2Coop.Api than the one installed (the mod alone can't be swapped in then).
         static bool NeedsZip(string latest)
@@ -200,16 +239,31 @@ namespace RDR2Coop.Mod
 #endif
         }
 
-        // The menu's Update: download, check the signature, swap the file (all off the game's thread).
-        public void Begin() => Install(_available, "update");
+        // The menu's Update: download, check the signature, swap the file (all off the game's thread), or hot-reload an already staged update.
+        public void Begin()
+        {
+#if !NET48
+            if (_done && _reloadPending && !_reloadTriggered) { _forceReload = true; return; }
+#endif
+            Install(_available, "update");
+        }
 
         /// <summary>The menu's switch to the other channel.</summary>
-        public void Switch() => Install(_other, "switch");
+        public void Switch()
+        {
+#if !NET48
+            if (_done && _reloadPending && !_reloadTriggered) { _forceReload = true; return; }
+#endif
+            Install(_other, "switch");
+        }
 
         void Install(string v, string what)
         {
-            if (v == null || _busy || _done) return;
-            _busy = true;
+            lock (_gate)
+            {
+                if (v == null || _busy || _done) return;
+                _busy = true;
+            }
             new Thread(() =>
             {
                 try
@@ -217,6 +271,7 @@ namespace RDR2Coop.Mod
                     byte[] dll = Get($"{Releases}/download/v{v}/{Asset}"), sig = Get($"{Releases}/download/v{v}/{Asset}.sig");
                     if (!UpdateCheck.Verify(dll, sig, UpdateCheck.ReleaseKey))
                     {
+                        _refused = v;
                         _note = "Co-op update refused: the download isn't signed with the mod's release key";
                         CoopScript.Log($"update: {v} refused, signature doesn't match the release key");
                         return;
@@ -224,6 +279,7 @@ namespace RDR2Coop.Mod
 #if !NET48
                     if (!ReferencesApi(dll))   // both builds are signed with the same key; Core would silently skip the SHDN one
                     {
+                        _refused = v;
                         _note = "Co-op update refused: the download isn't the build for this loader";
                         CoopScript.Log($"update: {v} refused, {Asset} doesn't reference RDR2Coop.Api (the ScriptHookRDR2DotNet build uploaded under the wrong name?)");
                         return;
@@ -233,14 +289,73 @@ namespace RDR2Coop.Mod
                     File.Copy(_dll + ".new", _dll, true);
                     File.Delete(_dll + ".new");
                     _installed = v;
+                    _installedKind = what;
                     _done = true;
+#if NET48
                     _note = $"Co-op {(what == "switch" ? "switched" : "updated")} to {v}: press Insert to load it (or restart the game)";
+#else
+                    _reloadPending = true;
+                    if (what != "auto-update") _forceReload = true;
+#endif
                     CoopScript.Log($"{what}: installed {v} ({dll.Length} bytes, signature good)");
                 }
-                catch (Exception e) { _note = $"Co-op {what} failed: " + e.Message; CoopScript.Log($"{what} failed: " + e); }
-                finally { _busy = false; }
+                catch (Exception e)
+                {
+                    if (what != "auto-update") _note = $"Co-op {what} failed: " + e.Message;
+                    CoopScript.Log($"{what} failed: " + e);
+                }
+                finally { lock (_gate) _busy = false; }
             }) { IsBackground = true, Name = "RDR2Coop.Update" }.Start();
         }
+
+#if !NET48
+        /// <summary>Called on the script thread once the player character exists: writes scripts\RDR2Coop.reload when safe.</summary>
+        public void TickReload(bool canAutoReload, bool inHostStory)
+        {
+            if (!_reloadPending || _reloadTriggered) return;
+            if (_forceReload && inHostStory)
+            {
+                _forceReload = false;
+                _note = $"Co-op {_installed} installed: leave the host's game (or restart RDR2) so your story restores cleanly";
+                return;
+            }
+            if (_forceReload || (_autoUpdate && canAutoReload))
+            {
+                TriggerReload();
+                return;
+            }
+            if (!_deferSaid)
+            {
+                _deferSaid = true;
+                _note = $"Co-op {_installed} downloaded: loads when your session ends (or F10 twice > Load {_installed} now)";
+                CoopScript.Log($"update: {_installed} staged on disk; deferring hot-reload while session or scene is active");
+            }
+        }
+
+        void TriggerReload()
+        {
+            string flag = UpdateCheck.ReloadFlagPath(_dll);
+            if (flag == null) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(flag));
+                AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", UpdateCheck.BuildReloadMarker(_installedKind, _installed));
+                File.WriteAllText(flag, _installed ?? "");
+                _reloadPending = false;
+                _forceReload = false;
+                _reloadTriggered = true;
+                CoopScript.Log($"update: wrote {flag} to hot-reload {_installed}");
+            }
+            catch (Exception e)
+            {
+                AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", null);
+                _reloadPending = false;
+                _forceReload = false;
+                _note = $"Co-op {(_installedKind == "switch" ? "switched" : "updated")} to {_installed}: press Insert or Ctrl+Shift+R to load it";
+                CoopScript.Log("update: couldn't write reload trigger (" + e.Message + "); manual reload needed");
+            }
+        }
+#endif
 
 #if NET48
         // The new loader for every version (the author, 31 Oct: "it should be default now that the new loader is used for all

@@ -151,10 +151,12 @@ IN GAME
   and the host can press Y to join you there.
   F10 twice opens the co-op menu: the mission party switch (host), host
   your own game again after joining someone else's, and the server browser.
-  When a newer version is out, the mod says so (it checks at the start and
-  every 30 minutes while you play) and the menu offers "Update to x": it
-  installs only releases signed by the mod (press Insert or Ctrl+Shift+R to load it).
-  UpdateCheck=No in RDR2Coop.ini turns that off.
+  When a newer version is out, the mod downloads and checks its cryptographic
+  signature in the background (it checks at start and every 30 minutes) and
+  hot-loads it automatically when you're not in an active session or cutscene
+  (during a session it waits until you finish, or F10 twice > Load now).
+  AutoUpdate=No in RDR2Coop.ini switches to manual F10 twice > Update, and
+  UpdateCheck=No turns update checks off.
   Co-op logs: the mod asks once whether to send its logs to the fork's
   developer (Y or N). With a yes they go up now and then, with addresses,
   server names and user folders removed; F10 > More switches it later, and

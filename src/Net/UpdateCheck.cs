@@ -105,5 +105,36 @@ namespace RDR2Coop.Net
             for (int i = 0; i < Math.Min(little.Length, length); i++) big[length - 1 - i] = little[i];
             return big;
         }
+
+        // <game>\scripts\RDR2Coop.reload from either <game>\RDR2Coop\RDR2Coop.dll or <game>\scripts\RDR2Coop.dll.
+        // Core's Host.Tick checks this file every 500 ms and hot-reloads the script domain when it appears.
+        public static string ReloadFlagPath(string dllPath)
+        {
+            if (string.IsNullOrWhiteSpace(dllPath)) return null;
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(dllPath));
+                string game = string.IsNullOrEmpty(dir) ? null : System.IO.Path.GetDirectoryName(dir);
+                return string.IsNullOrEmpty(game) ? null : System.IO.Path.Combine(game, "scripts", "RDR2Coop.reload");
+            }
+            catch (Exception) { return null; }
+        }
+
+        // Safe to hot-reload automatically without interrupting an active multiplayer session, guest story swap, cutscene or open menu.
+        public static bool CanAutoReload(int remotePlayers, int rosterPlayers, bool inHostStory, bool inMissionScene, bool menuOpen) =>
+            remotePlayers == 0 && rosterPlayers <= 1 && !inHostStory && !inMissionScene && !menuOpen;
+
+        public static string BuildReloadMarker(string kind, string version) =>
+            string.IsNullOrWhiteSpace(version) ? null : (kind == "switch" ? "switched:" : "updated:") + version.Trim();
+
+        public static string FormatReloadedNotice(string marker)
+        {
+            if (string.IsNullOrWhiteSpace(marker)) return null;
+            int sep = marker.IndexOf(':');
+            if (sep <= 0 || sep + 1 >= marker.Length) return null;
+            string kind = marker.Substring(0, sep), v = marker.Substring(sep + 1).Trim();
+            if (v.Length == 0) return null;
+            return $"Co-op {(kind == "switched" ? "switched" : "updated")} to {v}";
+        }
     }
 }

@@ -3,6 +3,17 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
+- Self-updater (`[Coop] AutoUpdate=Yes`, on by default): when a newer release is out,
+  the mod downloads `RDR2Coop.net9.dll` and its RSA signature in the background,
+  verifies the signature and loader metadata, swaps the DLL on disk, and triggers an
+  automatic hot-reload (`scripts\RDR2Coop.reload`) whenever you aren't in an active
+  multiplayer session, guest story swap, cutscene or open menu. If an update arrives
+  mid-session, it stages on disk and waits until your session ends (or `F10` twice >
+  `Load updated Co-op ... now`). Manual updates and channel switches in `F10` twice
+  also hot-reload without needing `Insert`. `AutoUpdate=No` keeps notice + manual
+  `F10` update; `UpdateCheck=No` disables update checks.
+
 ## 0.9.0-beta.17 (beta, 3 Dec 2026) - protocol 14
 - Direct CGNAT & double-router UDP hole punching (#4 — huge shout-out and thanks to
   @RAZORRZR0!): the host's server learns its port's internet address via STUN and F10

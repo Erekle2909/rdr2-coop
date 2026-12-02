@@ -429,7 +429,7 @@ namespace RDR2Coop.Mod
 
         (string title, string body) Details(Room r)
         {
-            if (r.Update) return ("Update", "Downloads the new version (only ones signed by the mod) and keeps your settings. Press Insert afterwards to load it.");
+            if (r.Update) return ("Update", "Downloads the new version (only ones signed by the mod), keeps your settings, and loads it for you.");
             if (r.Party) return ("Mission party", "When you start a story mission, your partners are asked to join it and come along. Only the host can switch this. Enter switches it on or off.");
             if (r.HostHere) return ("Host here", "Start your own co-op game on this PC: your story, your world. Friends join you from their co-op menu (give them the password).");
             if (r.Extra >= 0 && r.Extra < Extras.Count)
@@ -455,7 +455,7 @@ namespace RDR2Coop.Mod
             x += 14f;
             int unused = 0;
             string name = r.Name ?? "";
-            if (r.Update) Ui.TextAt(SafeLabel(_updateLabel, "update", ref unused) ?? "Updated: press Insert to load it", x, y, 0.34f, chosen ? Cream : Red, Ui.BodyFont);
+            if (r.Update) Ui.TextAt(SafeLabel(_updateLabel, "update", ref unused) ?? "Updated: loading...", x, y, 0.34f, chosen ? Cream : Red, Ui.BodyFont);
             else if (r.Party) Ui.TextAt(SafeLabel(_partyLabel, "party", ref unused) ?? "Mission party (host only)", x, y, 0.34f, c, Ui.BodyFont);
             else if (r.HostHere) Ui.TextAt("Host your own game here", x, y, 0.34f, c, Ui.BodyFont);
             else if (r.Extra >= 0) Ui.TextAt(name, x, y, 0.34f, c, Ui.BodyFont);

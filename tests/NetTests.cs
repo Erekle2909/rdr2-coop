@@ -107,6 +107,7 @@ static class NetTests
         Run("update check: versions compare figure by figure", UpdateVersions);
         Run("update check: latest.txt read, odd versions refused", UpdateLatestText);
         Run("update check: only the key's own signature passes", UpdateSignature);
+        Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
         Run("built-in server answers padded browser queries only", BrowserQuery);
@@ -1970,6 +1971,29 @@ static class NetTests
         Check(!UpdateCheck.Verify(msg, badSig, TestKey), "changed signature refused");
         Check(!UpdateCheck.Verify(msg, sig, UpdateCheck.ReleaseKey), "another key's signature refused");
         Check(!UpdateCheck.Verify(msg, new byte[0], TestKey), "empty signature refused");
+    }
+
+    static void UpdateAutoReloadRules()
+    {
+        string game = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RDR2CoopReloadTestGame");
+        string expected = System.IO.Path.Combine(game, "scripts", "RDR2Coop.reload");
+        Check(UpdateCheck.ReloadFlagPath(System.IO.Path.Combine(game, "RDR2Coop", "RDR2Coop.dll")) == expected, "net9 loader dll resolves game\\scripts\\RDR2Coop.reload");
+        Check(UpdateCheck.ReloadFlagPath(System.IO.Path.Combine(game, "scripts", "RDR2Coop.dll")) == expected, "scripts dll resolves same reload flag");
+        Check(UpdateCheck.ReloadFlagPath("") == null && UpdateCheck.ReloadFlagPath(null) == null, "empty dll path returns null");
+
+        Check(UpdateCheck.CanAutoReload(0, 0, false, false, false), "offline solo can auto-reload");
+        Check(UpdateCheck.CanAutoReload(0, 1, false, false, false), "solo host with nobody joined can auto-reload");
+        Check(!UpdateCheck.CanAutoReload(1, 2, false, false, false), "remote player present defers auto-reload");
+        Check(!UpdateCheck.CanAutoReload(0, 2, false, false, false), "partner in roster defers auto-reload");
+        Check(!UpdateCheck.CanAutoReload(0, 1, true, false, false), "guest in host story never auto-reloads");
+        Check(!UpdateCheck.CanAutoReload(0, 0, false, true, false), "cutscene/mission scene defers auto-reload");
+        Check(!UpdateCheck.CanAutoReload(0, 0, false, false, true), "open menu defers auto-reload");
+
+        string up = UpdateCheck.BuildReloadMarker("auto-update", "0.9.0-beta.18");
+        string sw = UpdateCheck.BuildReloadMarker("switch", "0.9.0");
+        Check(up == "updated:0.9.0-beta.18" && UpdateCheck.FormatReloadedNotice(up) == "Co-op updated to 0.9.0-beta.18", "update marker round-trips");
+        Check(sw == "switched:0.9.0" && UpdateCheck.FormatReloadedNotice(sw) == "Co-op switched to 0.9.0", "switch marker round-trips");
+        Check(UpdateCheck.BuildReloadMarker("update", "") == null && UpdateCheck.FormatReloadedNotice("broken") == null && UpdateCheck.FormatReloadedNotice(null) == null, "malformed markers ignored");
     }
     // ---- wear and emotes (0.8.0) ----
     static void WearRules()
