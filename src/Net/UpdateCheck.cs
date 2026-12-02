@@ -124,6 +124,11 @@ namespace RDR2Coop.Net
         public static bool CanAutoReload(int remotePlayers, int rosterPlayers, bool inHostStory, bool inMissionScene, bool menuOpen) =>
             remotePlayers == 0 && rosterPlayers <= 1 && !inHostStory && !inMissionScene && !menuOpen;
 
+        // Auto-install the offered version unless its signature was refused, or this process already auto-loaded it
+        // and still runs an older version (the release's dll and latest.txt disagree: no download/reload loop).
+        public static bool ShouldAutoInstall(string offered, string refused, string alreadyAutoLoaded) =>
+            !string.IsNullOrWhiteSpace(offered) && offered != refused && offered != alreadyAutoLoaded;
+
         public static string BuildReloadMarker(string kind, string version) =>
             string.IsNullOrWhiteSpace(version) ? null : (kind == "switch" ? "switched:" : "updated:") + version.Trim();
 

@@ -41,6 +41,9 @@ namespace RDR2Coop.Mod
         }
         readonly ManualResetEvent _stop = new ManualResetEvent(false);   // the mod stops: the check loop ends (a sleeping thread kept the old copy in memory after Insert)
         readonly object _gate = new object();
+        // Process-wide, so it outlives the script reload: the version an auto-update last hot-loaded. If the reloaded mod
+        // still says it's older (a release whose dll doesn't match its latest.txt), it isn't fetched and reloaded again.
+        const string AutoLoadedKey = "rdr2coop.autoLoadedTo";
         string _zipSaid, _refused;   // a zip-only or bad-signature release: acted on once
         readonly string _dll;
         readonly bool _autoUpdate;
@@ -141,11 +144,14 @@ namespace RDR2Coop.Mod
             bool first = v != _available;
             _available = v;
             if (first) CoopScript.Log($"update check: {v} is out; this is {BuildInfo.Version}");
-            if (_autoUpdate && v != _refused)
+            string looped = AppDomain.CurrentDomain.GetData(AutoLoadedKey) as string;
+            if (_autoUpdate && UpdateCheck.ShouldAutoInstall(v, _refused, looped))
             {
                 Install(v, "auto-update");
                 return;
             }
+            if (_autoUpdate && first && v == looped)
+                CoopScript.Log($"update: {v} was auto-loaded already but this is still {BuildInfo.Version}; not auto-updating again until the game restarts");
             if (first) _note = $"Co-op {v} is out (you have {BuildInfo.Version}): F10 twice > Update";
         }
 
@@ -340,6 +346,7 @@ namespace RDR2Coop.Mod
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(flag));
                 AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", UpdateCheck.BuildReloadMarker(_installedKind, _installed));
+                if (_installedKind == "auto-update") AppDomain.CurrentDomain.SetData(AutoLoadedKey, _installed);
                 File.WriteAllText(flag, _installed ?? "");
                 _reloadPending = false;
                 _forceReload = false;

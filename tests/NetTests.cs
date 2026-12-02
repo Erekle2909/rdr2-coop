@@ -1993,6 +1993,11 @@ static class NetTests
         string sw = UpdateCheck.BuildReloadMarker("switch", "0.9.0");
         Check(up == "updated:0.9.0-beta.18" && UpdateCheck.FormatReloadedNotice(up) == "Co-op updated to 0.9.0-beta.18", "update marker round-trips");
         Check(sw == "switched:0.9.0" && UpdateCheck.FormatReloadedNotice(sw) == "Co-op switched to 0.9.0", "switch marker round-trips");
+        Check(UpdateCheck.ShouldAutoInstall("0.9.0-beta.18", null, null), "new release auto-installs");
+        Check(!UpdateCheck.ShouldAutoInstall("0.9.0-beta.18", "0.9.0-beta.18", null), "refused signature isn't retried");
+        Check(!UpdateCheck.ShouldAutoInstall("0.9.0-beta.18", null, "0.9.0-beta.18"), "already auto-loaded version isn't reloaded again (no loop)");
+        Check(UpdateCheck.ShouldAutoInstall("0.9.0-beta.19", null, "0.9.0-beta.18"), "a later release still auto-installs");
+        Check(!UpdateCheck.ShouldAutoInstall(null, null, null), "nothing offered");
         Check(UpdateCheck.BuildReloadMarker("update", "") == null && UpdateCheck.FormatReloadedNotice("broken") == null && UpdateCheck.FormatReloadedNotice(null) == null, "malformed markers ignored");
     }
     // ---- wear and emotes (0.8.0) ----
