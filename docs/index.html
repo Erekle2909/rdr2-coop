@@ -200,8 +200,8 @@
         <div class="section-header">
           <h2>2. Playing Over the Internet (CGNAT &amp; Blocked Port Forwarding)</h2>
           <p class="section-desc">
-            If your connection uses CGNAT or sits behind a second router (double NAT), friends may be unable to reach your game directly. Opening a port only on your own router may not be enough.
-            If the game says <em>&ldquo;your provider shares your internet address (CGNAT)&rdquo;</em> or friends time out, pick one of the free methods below.
+            Starting in <code>0.9.0-beta.17</code>, the mod tries <strong>automatic CGNAT UDP hole punching</strong> first (contributed by <a href="https://github.com/RAZORRZR0" target="_blank" rel="noopener">@RAZORRZR0</a>): press <code>F10</code> as host, and if it shows <code>direct (no Playit needed): ip:port</code>, give friends that address + password &mdash; no extra apps needed on most networks!
+            If your ISP uses strict symmetric CGNAT and friends still time out after 20 s, pick one of the free tools below.
           </p>
         </div>
 
@@ -423,6 +423,7 @@
       <div>
         <strong>RDR2 Co-op (Erekle fork)</strong> &bull; GPL-3.0 &bull;
         Based on <a href="https://github.com/BigCheeseThe3st/rdr2-coop" target="_blank" rel="noopener">BigCheeseThe3st/rdr2-coop</a> (0.9.0-beta.8.7).
+        Special thanks to <a href="https://github.com/RAZORRZR0" target="_blank" rel="noopener">@RAZORRZR0</a> for direct CGNAT UDP hole punching.
         Please report this fork&rsquo;s issues here, not upstream.
       </div>
       <div class="footer-links">

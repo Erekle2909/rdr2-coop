@@ -7,6 +7,7 @@
 // Works when a NAT keeps one public port per socket (most home routers and
 // many CGNATs); one that picks a new port per destination still needs Playit.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -23,35 +24,60 @@ namespace RDR2Coop.Net
         static readonly byte[] Cookie = { 0x21, 0x12, 0xA4, 0x42 };
         public static readonly byte[] Packet = { (byte)'R', (byte)'D', (byte)'C', (byte)'P' };   // not Protocol's magic: Read() ignores it
         public static Action<string> Log = _ => { };   // the mod's log (set by CoopScript); called from background threads
+        public static volatile bool Enabled = true;    // [Coop] HolePunch=No switches STUN + ntfy off
 
         /// <summary>Worth punching to: a public IPv4 (not this PC, a home network, CGNAT or Tailscale range).</summary>
         public static bool Worth(IPAddress a) =>
-            a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && JoinAddress.RouterReach(a.ToString()) == JoinAddress.Reach.Public;
+            a != null && a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)
+            && JoinAddress.RouterReach(a.ToString()) == JoinAddress.Reach.Public;
 
-        /// <summary>A STUN binding request (RFC 5389) from the game's socket; the answer comes back on it.</summary>
-        public static void SendStun(UdpClient udp, int turn)
+        /// <summary>Whether a guest joining serverHost (resolved to ip) should run STUN + ntfy hole punching.
+        /// Tunnel / VPN hostnames (.ply.gg, .playit.gg, .ts.net) resolve to public IPs but are already relays.</summary>
+        public static bool ShouldPunchHost(string serverHost, IPAddress ip)
+        {
+            if (!Enabled || string.IsNullOrEmpty(serverHost)) return false;
+            string h = serverHost.Trim();
+            if (h.EndsWith(".ply.gg", StringComparison.OrdinalIgnoreCase)
+                || h.EndsWith(".playit.gg", StringComparison.OrdinalIgnoreCase)
+                || h.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase))
+                return false;
+            return Worth(ip);
+        }
+
+        /// <summary>A STUN binding request (RFC 5389) from the game's socket; returns the 12-byte transaction ID sent, or null.</summary>
+        public static byte[] SendStun(UdpClient udp, int turn)
         {
             try
             {
                 string[] hp = StunServers[turn % StunServers.Length].Split(':');
                 var ip = Array.Find(Dns.GetHostAddresses(hp[0]), a => a.AddressFamily == AddressFamily.InterNetwork);
-                if (ip == null) return;
+                if (ip == null) return null;
                 var req = new byte[20];
                 req[1] = 1;   // Binding request, no attributes
                 Array.Copy(Cookie, 0, req, 4, 4);
-                using (var rng = RandomNumberGenerator.Create()) { var id = new byte[12]; rng.GetBytes(id); Array.Copy(id, 0, req, 8, 12); }
+                var id = new byte[12];
+                using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(id);
+                Array.Copy(id, 0, req, 8, 12);
                 udp.Send(req, req.Length, new IPEndPoint(ip, int.Parse(hp[1])));
+                return id;
             }
-            catch (Exception e) { Log("hole punching: STUN request failed: " + e.Message); }   // asked again later
+            catch (Exception e)
+            {
+                Log("hole punching: STUN request failed: " + e.Message);
+                return null;
+            }
         }
 
-        /// <summary>A STUN success answer from a STUN port: our address as the internet sees it.</summary>
-        public static bool TryReadStun(byte[] d, IPEndPoint from, out IPEndPoint mapped)
+        /// <summary>A STUN success answer from a STUN port: our address as the internet sees it.
+        /// When expectedTxA or expectedTxB is given, the 12-byte transaction ID in the header must match one of them.</summary>
+        public static bool TryReadStun(byte[] d, IPEndPoint from, out IPEndPoint mapped, byte[] expectedTxA = null, byte[] expectedTxB = null)
         {
             mapped = null;
-            if (from.Port != 19302 && from.Port != 3478) return false;
-            if (d.Length < 20 || d[0] != 0x01 || d[1] != 0x01) return false;
+            if (from == null || (from.Port != 19302 && from.Port != 3478)) return false;
+            if (d == null || d.Length < 20 || d[0] != 0x01 || d[1] != 0x01) return false;
             for (int i = 0; i < 4; i++) if (d[4 + i] != Cookie[i]) return false;
+            if ((expectedTxA != null || expectedTxB != null) && !TxEquals(d, 8, expectedTxA) && !TxEquals(d, 8, expectedTxB))
+                return false;
             for (int i = 20; i + 4 <= d.Length;)
             {
                 int type = d[i] << 8 | d[i + 1], len = d[i + 2] << 8 | d[i + 3];
@@ -66,6 +92,26 @@ namespace RDR2Coop.Net
                 i += 4 + len + (-len & 3);
             }
             return false;
+        }
+
+        static bool TxEquals(byte[] d, int offset, byte[] tx)
+        {
+            if (tx == null || tx.Length != 12 || d.Length < offset + 12) return false;
+            for (int i = 0; i < 12; i++) if (d[offset + i] != tx[i]) return false;
+            return true;
+        }
+
+        /// <summary>Rate-limits and filters incoming punch requests: public IPv4 only, at most once per 3 s per IP and 8 per 5 s overall.</summary>
+        public static bool AllowPunch(IPAddress ip, Dictionary<IPAddress, int> lastByIp, Queue<int> window, int nowTick)
+        {
+            if (!Worth(ip)) return false;
+            while (window.Count > 0 && unchecked(nowTick - window.Peek()) >= 5000) window.Dequeue();
+            if (window.Count >= 8) return false;
+            if (lastByIp.TryGetValue(ip, out int prev) && unchecked(nowTick - prev) < 3000) return false;
+            if (lastByIp.Count > 256) lastByIp.Clear();
+            lastByIp[ip] = nowTick;
+            window.Enqueue(nowTick);
+            return true;
         }
 
         /// <summary>The ntfy topic a host and its friends meet on: only someone with the address and the password finds it.</summary>
@@ -99,29 +145,46 @@ namespace RDR2Coop.Net
         /// and calls punch for each friend who posts. Reconnects when the topic changes or the stream drops.</summary>
         public static void Listen(Func<string> topic, Action<IPEndPoint> punch, WaitHandle stop, Action<string> log)
         {
+            var lastByIp = new Dictionary<IPAddress, int>();
+            var window = new Queue<int>();
             while (!stop.WaitOne(0))
             {
+                if (!Enabled) { stop.WaitOne(2000); continue; }
                 string t = topic();
                 if (t == null) { stop.WaitOne(2000); continue; }
+                HttpWebRequest req = null;
+                RegisteredWaitHandle abortReg = null;
                 try
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                    var req = (HttpWebRequest)WebRequest.Create(Ntfy + t + "/raw");
+                    req = (HttpWebRequest)WebRequest.Create(Ntfy + t + "/raw");
                     req.Timeout = 15000;
                     req.ReadWriteTimeout = 70000;   // ntfy sends a keepalive line every 45 s
+                    abortReg = ThreadPool.RegisterWaitForSingleObject(
+                        stop, (s, _) => { try { ((HttpWebRequest)s).Abort(); } catch (Exception) { } }, req, -1, true);
                     using (var resp = req.GetResponse())
                     using (var r = new StreamReader(resp.GetResponseStream()))
                     {
                         string line;
-                        while ((line = r.ReadLine()) != null && !stop.WaitOne(0) && topic() == t)
+                        while ((line = r.ReadLine()) != null && !stop.WaitOne(0) && Enabled && topic() == t)
                         {
                             if (!JoinAddress.TrySplit(line, 0, out string host, out int port) || port == 0 || !IPAddress.TryParse(host, out var ip)) continue;
+                            if (!AllowPunch(ip, lastByIp, window, Environment.TickCount)) continue;
                             log("hole punching to a friend at " + ip + ":" + port);
                             punch(new IPEndPoint(ip, port));
                         }
                     }
                 }
-                catch (Exception e) { log("hole punching: " + e.Message); stop.WaitOne(5000); }
+                catch (Exception e)
+                {
+                    if (stop.WaitOne(0)) break;
+                    log("hole punching: " + e.Message);
+                    stop.WaitOne(5000);
+                }
+                finally
+                {
+                    if (abortReg != null) abortReg.Unregister(null);
+                }
             }
         }
     }

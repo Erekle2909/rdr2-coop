@@ -2295,6 +2295,32 @@ static class NetTests
               && Punch.Topic(hostEp, "pw") != Punch.Topic(hostEp, "pw2") && Punch.Topic(hostEp, "pw").Length == 41, "host and friend meet on one topic, the password changes it");
         Check(Punch.Worth(IPAddress.Parse("160.202.36.129")) && !Punch.Worth(IPAddress.Loopback) && !Punch.Worth(IPAddress.Parse("192.168.1.5"))
               && !Punch.Worth(IPAddress.Parse("100.80.1.2")) && !Punch.Worth(IPAddress.Parse("10.51.121.8")), "only public addresses are punched to");
+        var txOk = new byte[12];
+        var txBad = new byte[12]; txBad[0] = 9;
+        Check(Punch.TryReadStun(stun, new IPEndPoint(IPAddress.Parse("74.125.250.129"), 19302), out _, txBad, txOk)
+              && !Punch.TryReadStun(stun, new IPEndPoint(IPAddress.Parse("74.125.250.129"), 19302), out _, txBad, null), "STUN transaction ID verified when given");
+        Check(Punch.ShouldPunchHost("160.202.36.129", IPAddress.Parse("160.202.36.129"))
+              && !Punch.ShouldPunchHost("example.gl.at.ply.gg", IPAddress.Parse("160.202.36.129"))
+              && !Punch.ShouldPunchHost("foo.playit.gg", IPAddress.Parse("160.202.36.129"))
+              && !Punch.ShouldPunchHost("node.ts.net", IPAddress.Parse("160.202.36.129")), "Playit and Tailscale hostnames skip STUN/ntfy");
+        Punch.Enabled = false;
+        Check(!Punch.ShouldPunchHost("160.202.36.129", IPAddress.Parse("160.202.36.129")), "HolePunch=No disables guest punching");
+        Punch.Enabled = true;
+        var seenIps = new System.Collections.Generic.Dictionary<IPAddress, int>();
+        var win = new System.Collections.Generic.Queue<int>();
+        var pub1 = IPAddress.Parse("160.202.36.129");
+        Check(!Punch.AllowPunch(IPAddress.Loopback, seenIps, win, 1000) && !Punch.AllowPunch(IPAddress.Parse("192.168.1.1"), seenIps, win, 1000), "never punch loopback or LAN");
+        Check(Punch.AllowPunch(pub1, seenIps, win, 1000) && !Punch.AllowPunch(pub1, seenIps, win, 3999)
+              && Punch.AllowPunch(pub1, seenIps, win, 4000), "per-IP punch cooldown is 3 s");
+        for (int b = 0; b < 6; b++) Check(Punch.AllowPunch(IPAddress.Parse("86.12.34." + (10 + b)), seenIps, win, 4100), "within 8/5s burst");
+        Check(!Punch.AllowPunch(IPAddress.Parse("86.12.34.99"), seenIps, win, 4200)
+              && Punch.AllowPunch(IPAddress.Parse("86.12.34.99"), seenIps, win, 6001), "global 8-per-5s punch cap holds and expires");
+        using (var alreadyStopped = new System.Threading.ManualResetEvent(true))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Punch.Listen(() => "rdr2coop-test", _ => { }, alreadyStopped, _ => { });
+            Check(sw.ElapsedMilliseconds < 500, "Punch.Listen exits immediately when stopped");
+        }
 
         // The game's keyboard may not type ':'.
         Check(JoinAddress.TrySplit("110.235.219.244 27461", 27460, out h, out p) && h == "110.235.219.244" && p == 27461, "space before the port");

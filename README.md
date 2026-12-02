@@ -19,7 +19,9 @@ Everything from upstream, plus:
   (the ride to a job, the banter, the orders) plays in guests' games too, with voices and subtitles.
 - **Mission objectives on guests' maps**: where the host's mission sends you
   shows as a yellow marker, with a GPS route to it.
-- **Play over the internet without opening a port**: Playit or Tailscale; the installer asks for the address.
+- **Play over the internet without opening a port**: automatic **UDP hole punching** across most
+  CGNATs and double routers (contributed by [@RAZORRZR0](https://github.com/RAZORRZR0)), plus
+  built-in **Playit** and **Tailscale** support when an ISP uses strict symmetric NAT.
 - **Friendly fire** (optional, both players opt in), **tackling and grappling** a partner.
 - **Shared campfires**, pelts and bodies on a partner's horse, saddle changes, horse stowing.
 - **Cutscenes stay in sync**, with the scene's own actors standing in when needed.
@@ -45,6 +47,8 @@ Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coo
 0.9.0-beta.8.7; this fork is maintained by Erekle Macharadze. All credit for the
 original mod to its author; this fork isn't made or supported by them, so please
 report its problems here, not upstream.
+
+- **Huge shout-out to [@RAZORRZR0](https://github.com/RAZORRZR0)** ([PR #4](https://github.com/Erekle2909/rdr2-coop/pull/4)) for designing and building direct CGNAT UDP hole punching (`src/Net/Punch.cs`), `:`-free address entry for in-game keyboards, password-box address guards, and the 20-second no-answer check — letting most CGNAT and double-NAT groups connect directly with zero extra software.
 
 ## Download
 From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):
@@ -79,7 +83,9 @@ co-op link is off.
   1 of 69 engines (VirIT: "Trojan.Win32.MSIL_Heur.A", reported to its maker as a false positive
   on 1 Dec 2026); the other 68 found nothing. Its source is `tools/WinSetup/RDR2CoopSetup.cs`.
 - Besides the games you join or host, your router (UPnP) and a `ListServer=` you set yourself,
-  the mod talks only to GitHub (to look for updates; `UpdateCheck=No` turns that off) and, if you
+  the mod talks to public STUN (`stun.l.google.com` / `stun.cloudflare.com`) and a hashed
+  `ntfy.sh` signaling topic for direct CGNAT hole punching (`HolePunch=No` turns both off),
+  to GitHub (to look for updates; `UpdateCheck=No` turns that off) and, if you
   say yes when it asks, to the fork's log store: logs go with addresses, server names and user
   folders removed (README-PLAYERS.txt, "IN GAME").
 

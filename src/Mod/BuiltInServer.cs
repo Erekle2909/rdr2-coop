@@ -40,8 +40,9 @@ namespace RDR2Coop.Mod
             Status = $"server '{roomName}' on UDP {port}";
             if (!upnp) Note($"Co-op server running (UDP {port}). UPnP is off: forward UDP {port} to this PC, or use Playit or Tailscale, for friends over the internet.");
             new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
-            new Thread(() => Punch.Listen(() => _host.Public is IPEndPoint p ? Punch.Topic(p, _password) : null, _host.PunchTo, _stop, l => CoopScript.Log(l)))
-                { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
+            if (Punch.Enabled)
+                new Thread(() => Punch.Listen(() => _host.Public is IPEndPoint p ? Punch.Topic(p, _password) : null, _host.PunchTo, _stop, l => CoopScript.Log(l)))
+                    { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
         }
 
         /// <summary>The addresses friends can join over the internet ("friends join ..."), or null when there's none.
@@ -83,7 +84,8 @@ namespace RDR2Coop.Mod
             try
             {
                 if (upnp) OpenPort();
-                for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); _stop.WaitOne(500); }
+                if (Punch.Enabled)
+                    for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); _stop.WaitOne(500); }
                 if (_host.Public == null && _unreachable != null) Note(_unreachable);
                 else if (_host.Public != null) CoopScript.Log("hole punching: our port is " + _host.Public + " on the internet");
                 string friends = FriendsJoin();
@@ -93,7 +95,7 @@ namespace RDR2Coop.Mod
                 string lastError = "";
                 do
                 {
-                    _host.AskPublic();
+                    if (Punch.Enabled) _host.AskPublic();
                     if (_listServer != null && clock.ElapsedMilliseconds >= nextAnnounce && !(_upnp != null && Shared(_upnp.PublicIp)))   // a shared (CGNAT) address can't be joined: not listed (OpenPort said why)
                     {
                         string err = RoomList.Announce(_listServer, _roomName, _port, _host.PlayerCount, 4, _upnp?.PublicIp, out string listedAs);

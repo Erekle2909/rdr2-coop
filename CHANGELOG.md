@@ -3,18 +3,22 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased - protocol 14
-- Joining a host behind CGNAT or a double router without Playit or Tailscale: UDP
-  hole punching. The host's server learns its port's internet address from a public
-  STUN server and F10 shows it as "friends join direct (no Playit needed)"; a guest
-  joining a public address posts its own STUN address to an ntfy.sh topic made from
-  the host's address and the room password, and the host sends a few packets back so
-  both NATs open. The Playit/Tailscale advice now only shows when this can't work.
-- Joining: a guest that hears nothing from the server for 20 s says so ("check the
-  room password ... and that the host's game is loaded"), instead of "calling" forever.
-- F10 > F: an address can be typed without ':' (the game's keyboard drops it for some
-  players): "1.2.3.4 27460", "1.2.3.4;27460" and "1.2.3.4.27460" work. Typing the
-  address again in the password box is caught and the box asks for the password.
+## 0.9.0-beta.17 (beta, 3 Dec 2026) - protocol 14
+- Direct CGNAT & double-router UDP hole punching (#4 — huge shout-out and thanks to
+  @RAZORRZR0!): the host's server learns its port's internet address via STUN and F10
+  shows it as "friends join direct (no Playit needed)"; a guest joining a public IP
+  posts its STUN address to an ntfy.sh topic derived from the host's address and room
+  password so both NATs open automatically with no extra apps needed. Playit/Tailscale
+  remain built in for symmetric CGNAT, and `[Coop] HolePunch=No` switches hole punching
+  off. Hardened with STUN transaction-ID verification, Playit/Tailscale hostname bypass,
+  per-IP/global punch rate-limiting, and immediate stream abort on reload.
+- Joining (#4, @RAZORRZR0): a guest that hears nothing from the server for 20 s says so
+  ("check the room password ... and that the host's game is loaded"), instead of
+  "calling" forever.
+- F10 > F (#4, @RAZORRZR0): an address can be typed without ':' (the game's keyboard
+  drops it for some players): "1.2.3.4 27460", "1.2.3.4;27460" and "1.2.3.4.27460"
+  work. Typing the address again in the password box is caught and the box reopens
+  asking for the password.
 
 ## 0.9.0-beta.16 (beta, 3 Dec 2026) - protocol 14
 - Windows installer (`RDR2CoopSetup.exe`): fixed the Side-by-Side configuration

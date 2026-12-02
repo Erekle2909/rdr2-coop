@@ -132,7 +132,11 @@ Then open `scripts\RDR2Coop.ini` in Notepad and set:
 ## Part 2: Connecting Over the Internet (Fixing CGNAT & Blocked Port Forwarding)
 
 ### Why doesn't normal port forwarding work for many players?
-If your connection uses **CGNAT** (Carrier-Grade NAT) or sits behind a second router (**double NAT**), friends may be unable to reach your game directly. Opening port `27460` only on your own router may not be enough. Playit and Tailscale provide connection options that do not require manual router port forwarding.
+If your connection uses **CGNAT** (Carrier-Grade NAT) or sits behind a second router (**double NAT**), opening port `27460` on your own router is often not enough.
+
+> **Try Direct Hole Punching First (Zero Extra Apps — `0.9.0-beta.17+`):**
+> Thanks to **[@RAZORRZR0](https://github.com/RAZORRZR0)**, the mod now tries **automatic UDP hole punching** first! When the host loads Story Mode and presses **`F10`**, look for **`direct (no Playit needed): x.x.x.x:port`**. Give friends that address and your room password — on most home routers and CGNATs, they will connect in ~2–4 seconds with **nothing extra installed**!
+> *(If your ISP uses strict symmetric CGNAT or friends still time out after 20 seconds, use **Playit.gg** or **Tailscale** below.)*
 
 When you start the game as host, the mod checks this and tells you in a subtitle:
 - `"Co-op server running, but your provider shares your internet address (..., CGNAT)"`

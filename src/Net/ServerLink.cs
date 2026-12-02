@@ -75,7 +75,9 @@ namespace RDR2Coop.Net
         readonly Queue<(byte, uint)> _seenOrder = new Queue<(byte, uint)>();
         readonly WorldAssembler _assembler = new WorldAssembler();
         volatile IPEndPoint _mine;   // our socket's internet address, from STUN (hole punching, Punch.cs)
+        volatile byte[] _stunTxA, _stunTxB;
         volatile bool _heardHost;    // any packet from the server since we started calling
+        readonly bool _punching;
 
         public ServerLink(string name, bool preferHost, string password, string serverHost, int port = DefaultPort)
         {
@@ -87,9 +89,10 @@ namespace RDR2Coop.Net
             _server = new IPEndPoint(ip, port);
             _udp = new UdpClient(0, ip.AddressFamily) { Client = { ReceiveTimeout = 1000 } };   // the receiver wakes once a second even when nothing arrives
             IgnoreConnectionResets(_udp);
+            _punching = Punch.ShouldPunchHost(serverHost, ip);
             _receiver = new Thread(ReceiveLoop) { IsBackground = true, Name = "RDR2Coop.Receive" };
             _receiver.Start();
-            if (Punch.Worth(ip)) new Thread(PunchLoop) { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
+            if (_punching) new Thread(PunchLoop) { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
         }
 
         // While joining a public address: learn ours from STUN, then ask the host (through ntfy) to punch to it
@@ -99,11 +102,16 @@ namespace RDR2Coop.Net
             string topic = Punch.Topic(_server, _password);
             int turn = 0, posts = 0, lastPost = Environment.TickCount - 60000;
             Punch.Log($"hole punching: joining {_server} from local port {LocalPort}");
-            while (_running)
+            while (_running && Punch.Enabled)
             {
                 if (State == LinkState.Connecting)
                 {
-                    if (_mine == null) { Punch.SendStun(_udp, turn++); if (turn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {turn} tries"); }
+                    if (_mine == null)
+                    {
+                        var tx = Punch.SendStun(_udp, turn++);
+                        if (tx != null) { _stunTxB = _stunTxA; _stunTxA = tx; }
+                        if (turn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {turn} tries");
+                    }
                     else if (unchecked(Environment.TickCount - lastPost) >= (posts < 30 ? 4000 : 15000))   // 2 minutes often, then less (ntfy's free limits)
                     {
                         string err = Punch.Post(topic, _mine);
@@ -131,7 +139,7 @@ namespace RDR2Coop.Net
             else if (!_noAnswerSaid && !_heardHost && nowMs - _callingSinceMs > NoAnswerMs)
             {
                 _noAnswerSaid = true;
-                NoAnswer?.Invoke(Punch.Worth(_server.Address)
+                NoAnswer?.Invoke(_punching
                     ? $"no answer from {_server} yet: check the room password (it must match the host's exactly) and that the host's game is loaded in story mode"
                     : $"no answer from {_server} yet: check the address and that the host's game is loaded in story mode");
             }
@@ -313,9 +321,18 @@ namespace RDR2Coop.Net
                 {
                     var from = any;
                     var data = _udp.Receive(ref from);
-                    if (!from.Equals(_server) && Punch.TryReadStun(data, from, out var me)) { if (_mine == null) Punch.Log("hole punching: STUN says we are " + me); _mine = me; }
-                    else if (from.Equals(_server) && !_heardHost) { _heardHost = true; Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open"); }
-                    else if (!Stalled || KeepWhileStalled(data)) _inbox.Enqueue((from, data));
+                    if (!from.Equals(_server) && Punch.TryReadStun(data, from, out var me, _stunTxA, _stunTxB))
+                    {
+                        if (_mine == null) Punch.Log("hole punching: STUN says we are " + me);
+                        _mine = me;
+                        continue;
+                    }
+                    if (from.Equals(_server) && !_heardHost)
+                    {
+                        _heardHost = true;
+                        Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open");
+                    }
+                    if (!Stalled || KeepWhileStalled(data)) _inbox.Enqueue((from, data));
                 }
                 catch (SocketException) { }   // the 1 s receive timeout, or a reset we couldn't switch off
                 catch (ObjectDisposedException) { return; }

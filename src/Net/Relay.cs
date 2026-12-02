@@ -259,9 +259,14 @@ namespace RDR2Coop.Net
 
         // Hole punching (Punch.cs): our port's address on the internet, from STUN; null until a STUN server answers.
         volatile IPEndPoint _public;
+        volatile byte[] _stunTxA, _stunTxB;
         int _stunTurn;
         public IPEndPoint Public => _public;
-        public void AskPublic() => Punch.SendStun(_udp, _stunTurn++);   // also keeps the NAT's mapping of our port alive
+        public void AskPublic()
+        {
+            var tx = Punch.SendStun(_udp, _stunTurn++);   // also keeps the NAT's mapping of our port alive
+            if (tx != null) { _stunTxB = _stunTxA; _stunTxA = tx; }
+        }
 
         public void PunchTo(IPEndPoint friend)
         {
@@ -295,7 +300,7 @@ namespace RDR2Coop.Net
                 {
                     var from = any;
                     var data = _udp.Receive(ref from);
-                    if (Punch.TryReadStun(data, from, out var me)) _public = me;
+                    if (Punch.TryReadStun(data, from, out var me, _stunTxA, _stunTxB)) _public = me;
                     else lock (_relay) output.AddRange(_relay.Handle(data, from));
                 }
                 catch (SocketException) { }      // timeout, or a reset we couldn't switch off
