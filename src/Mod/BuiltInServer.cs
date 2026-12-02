@@ -119,14 +119,16 @@ namespace RDR2Coop.Mod
             if (u == null)
             {
                 Status += ", no UPnP router";
-                Note($"Co-op server running. No UPnP router answered: forward UDP {_port} to this PC, or use Playit or Tailscale, for friends over the internet (same network: they use this PC's address).");
+                // With hole punching friends usually get in anyway: said only if it finds no address either (Background),
+                // not as a scare at every start (5 players' logs, 2 Dec, while punching worked).
+                NoteUnlessPunching($"Co-op server running. No UPnP router answered: forward UDP {_port} to this PC, or use Playit or Tailscale, for friends over the internet (same network: they use this PC's address).");
                 return;
             }
             string err = u.Open(_port);
             if (err != null)
             {
                 Status += ", UPnP refused";
-                Note($"Co-op server running. The router refused to open UDP {_port} ({err}): forward it to {u.LocalIp} by hand, or use Playit or Tailscale.");
+                NoteUnlessPunching($"Co-op server running. The router refused to open UDP {_port} ({err}): forward it to {u.LocalIp} by hand, or use Playit or Tailscale.");
                 return;
             }
             _upnp = u;
@@ -141,6 +143,12 @@ namespace RDR2Coop.Mod
                 Status += ", port open";
                 Note($"Co-op server open to the internet: friends join {u.PublicIp} port {_port}");
             }
+        }
+
+        void NoteUnlessPunching(string text)
+        {
+            if (Punch.Enabled) { CoopScript.Log(text); _unreachable = text; }
+            else Note(text);
         }
 
         static bool Shared(string ip) => JoinAddress.RouterReach(ip) != JoinAddress.Reach.Public;   // friends can't reach it from outside
