@@ -34,6 +34,7 @@ static class NetTests
         Run("join address: Playit, Tailscale and IP addresses split, room names left alone", JoinAddressTests);
         Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
         Run("mission objectives: table, picking, notice and GPS route", ObjectiveTests);
+        Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 48", WorldCapped);
@@ -49,6 +50,7 @@ static class NetTests
         Run("emotes: a stand-in plays the scenario only while its player stands by it", EmoteWant);
         Run("look: same pieces in another order are the same look; a flickering look is sent once", LookStability);
         Run("assembler: lost parts drop the snapshot, order and repeats handled", AssemblerDropsBrokenSnapshots);
+        Run("assembler: packet-loss, out-of-order, duplicate and mid-stream restart stress", AssemblerPacketLossStress);
         Run("hit round trip", HitRoundTrip);
         Run("objectives + guest actions round trip", ObjectivesActionsRoundTrip);
         Run("mission markers: shown ones from the story table, nearest 8 in table order, sent as a notice", MissionMarkersFromTable);
@@ -2490,6 +2492,65 @@ static class NetTests
         Check(!asm.Add(2, P(1, 0), out _) && asm.Add(2, P(1, 1), out whole) && whole.Seq == 1, "Clear resets all senders");
     }
 
+    static void AssemblerPacketLossStress()
+    {
+        var ents = new System.Collections.Generic.List<EntityState>();
+        for (ushort i = 1; i <= 48; i++) ents.Add(Ent(i, i));
+        var vehs = new System.Collections.Generic.List<VehicleState>();
+        for (ushort i = 100; i < 116; i++) vehs.Add(Veh(i, i));
+
+        var rng = new Random(42);
+        var asm = new WorldAssembler();
+        int[] epochs = { 120, 120, 60 };
+        int totalDelivered = 0;
+
+        for (int ep = 0; ep < epochs.Length; ep++)
+        {
+            uint lastDelivered = 0;
+            int epDelivered = 0;
+            // Ensure seq 1 and the last seq of each epoch have all parts intact so restart recovery is always tested.
+            for (uint seq = 1; seq <= (uint)epochs[ep]; seq++)
+            {
+                var packets = Protocol.World(new WorldSnapshot { Seq = seq, Entities = ents, Vehicles = vehs });
+                var parts = packets.Select(pk => Protocol.Read(pk, pk.Length).World).ToList();
+                bool forceIntact = seq == 1 || seq == (uint)epochs[ep];
+                bool anyDropped = false;
+                var send = new System.Collections.Generic.List<WorldSnapshot>();
+                foreach (var pt in parts)
+                {
+                    if (!forceIntact && rng.NextDouble() < 0.15) { anyDropped = true; continue; }
+                    send.Add(pt);
+                    if (rng.NextDouble() < 0.20) send.Add(pt);   // duplicate part
+                }
+                // Shuffle parts out of order.
+                for (int i = send.Count - 1; i > 0; i--)
+                {
+                    int j = rng.Next(i + 1);
+                    var tmp = send[i]; send[i] = send[j]; send[j] = tmp;
+                }
+                int completed = 0;
+                foreach (var pt in send)
+                {
+                    if (asm.Add(1, pt, out var whole))
+                    {
+                        completed++;
+                        Check(whole.Seq == seq && whole.Entities.Count == 48 && whole.Vehicles.Count == 16,
+                              $"epoch {ep} seq {seq}: intact payload");
+                        Check(whole.Seq > lastDelivered, $"epoch {ep}: monotonic seq {whole.Seq} > {lastDelivered}");
+                        lastDelivered = whole.Seq;
+                    }
+                }
+                Check(anyDropped ? completed == 0 : completed == 1,
+                      $"epoch {ep} seq {seq}: dropped={anyDropped} completed={completed}");
+                epDelivered += completed;
+            }
+            Check(epDelivered > epochs[ep] / 2 && lastDelivered == (uint)epochs[ep],
+                  $"epoch {ep} recovered cleanly: delivered {epDelivered}/{epochs[ep]}, last {lastDelivered}");
+            totalDelivered += epDelivered;
+        }
+        Check(totalDelivered >= 180, "stress delivered expected snapshots across 3 epochs: " + totalDelivered);
+    }
+
     static void HitRoundTrip()
     {
         var bytes = Protocol.HitPacket(new Hit { Seq = 5, EntityId = 12, Damage = 37, Bone = Hit.HeadBone, Weapon = 0xDEADBEEF }, 3);
@@ -3210,6 +3271,46 @@ static class NetTests
         Check(Objectives.Route(false, false, false, new Vec3[0], me, new Vec3(9, 9, 9))?.X == 9, "route: the host's waypoint without objectives");
         Check(Objectives.Route(true, false, false, objs, me, null) == null && Objectives.Route(false, true, false, objs, me, null) == null
               && Objectives.Route(false, false, true, objs, me, null) == null, "route: none for the host, over our own waypoint, or in our own mission");
+    }
+
+    static void StoryTablesIntegrity()
+    {
+        Check(ObjectiveData.Lines.Length == 93, "ObjectiveData has all 93 story + rcm_* missions: " + ObjectiveData.Lines.Length);
+        var objSeen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in ObjectiveData.Lines)
+        {
+            var f = line.Split('|');
+            Check(f.Length == 2 && f[0].Length > 0 && objSeen.Add(f[0]), "unique well-formed objective entry: " + f[0]);
+            var slots = Objectives.Slots(f[0]);
+            Check(slots.Length > 0, "non-empty objective slots for " + f[0]);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Check(slots[i].Index > 0, $"positive slot index for {f[0]}: {slots[i].Index}");
+                if (i > 0) Check(slots[i].Index > slots[i - 1].Index, $"strictly ascending slots for {f[0]}");
+            }
+        }
+
+        Check(ConversationData.Lines.Length == 119, "ConversationData has all 119 story + rcm_* missions: " + ConversationData.Lines.Length);
+        var convSeen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in ConversationData.Lines)
+        {
+            var f = line.Split('|');
+            Check(f.Length == 3 && f[0].Length > 0 && convSeen.Add(f[0]), "unique well-formed conversation entry: " + f[0]);
+            var roots = Conversations.Roots(f[0]);
+            if (f[0] != "dreamanim") Check(roots.Length > 0, "non-empty conversation roots for " + f[0]);
+            foreach (var root in roots)
+                Check(root.Length > 0 && root.Length <= 32 && root.All(c => c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'),
+                      $"valid conversation root in {f[0]}: {root}");
+            foreach (var player in new[] { "ARTHUR", "JOHN" })
+            {
+                var cast = Conversations.Cast(f[0], player);
+                Check(cast.Count > 0 && cast.Count <= Conversations.MaxCast
+                      && cast.Count == cast.Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                      $"valid cast for {f[0]} ({player}): {cast.Count}");
+            }
+        }
+        // Every objective mission is also covered by ConversationData.
+        Check(objSeen.All(m => convSeen.Contains(m)), "all 93 objective missions exist in ConversationData");
     }
 
     static string[] MissionProbe_Names() => new[] { "winter1", "winter2", "mudtown1", "mudtown3", "marston1", "finale2", "beechers2_2", "sadie5" };
