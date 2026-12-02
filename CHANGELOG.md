@@ -3,6 +3,14 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.16 (beta, 3 Dec 2026) - protocol 14
+- Windows installer (`RDR2CoopSetup.exe`): fixed the Side-by-Side configuration
+  crash on launch (`app.manifest` `<dpiAwareness>` XML namespace) and preserved
+  any existing `RDR2Coop\enrage-coop-patch\` folder during upgrades.
+- Docs: clarified in `README-PLAYERS.txt` that this fork does not bundle the
+  unofficial enRage co-op patch, while keeping in-memory patching working if an
+  existing upstream `RDR2Coop\enrage-coop-patch\` folder is present.
+
 ## 0.9.0-beta.15 (beta, 2 Dec 2026) - protocol 14
 - Windows GUI setup installer (`RDR2CoopSetup.exe`): replaced the console prompts
   with a desktop setup window featuring Host/Joining role selection, a Show toggle

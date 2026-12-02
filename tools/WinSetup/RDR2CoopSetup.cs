@@ -128,7 +128,7 @@ static class Setup
             log("RDR2Coop.asi and RDR2Coop\\ are already in the game folder.");
         else
         {
-            ClearKeepingBackup(folder);   // keep backup\ (player saves and checkpoint)
+            ClearKeepingBackup(folder);   // keep backup\ (player saves/checkpoint) and any existing enrage-coop-patch\
             CopyDir(Path.Combine(Here, "RDR2Coop"), folder);
             File.Copy(Path.Combine(Here, "RDR2Coop.asi"), asi, true);
             log("Copied RDR2Coop.asi and RDR2Coop\\.");
@@ -270,8 +270,12 @@ static class Setup
     {
         if (!Directory.Exists(folder)) return;
         foreach (var d in Directory.GetDirectories(folder))
-            if (!string.Equals(Path.GetFileName(d), "backup", StringComparison.OrdinalIgnoreCase))
+        {
+            string name = Path.GetFileName(d);
+            if (!string.Equals(name, "backup", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, "enrage-coop-patch", StringComparison.OrdinalIgnoreCase))
                 Directory.Delete(d, true);
+        }
         foreach (var f in Directory.GetFiles(folder))
             File.Delete(f);
     }

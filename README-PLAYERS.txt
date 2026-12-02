@@ -225,12 +225,14 @@ IN GAME
   model, so setting AppearAs= shows that model's default look instead.
 
 ENRAGE (optional, host only)
-  The unofficial enRage co-op patch comes with the mod, and the mod applies it
-  itself, in memory, each time the game starts. Install the official enRage
-  0.9.6 from Nexus the way its own instructions say (its files go in the
-  game's scripts folder) and that's all: no installer, and your enRage file is
-  never changed. scripts\RDR2Coop.Core.log says whether the patch went on.
-  Another enRage version runs as normal, without the co-op link.
+  This fork doesn't ship the unofficial enRage co-op patch, though the co-op
+  loader still supports it if present. Install the official enRage 0.9.6 from
+  Nexus the way its own instructions say (its files go in the game's scripts
+  folder): it runs on the host through the co-op loader. If you kept an
+  existing RDR2Coop\enrage-coop-patch\ folder from an upstream install, the
+  loader applies it in memory each time the game starts without changing your
+  enRage file (scripts\RDR2Coop.Core.log says whether the patch went on).
+  Without that folder, enRage runs as normal without the co-op link.
   Don't install ScriptHookRDR2DotNet (ScriptHookRDRDotNet.asi) for enRage:
   when it's there, it runs enRage instead and the co-op link is off.
   The installers switch it off (ScriptHookRDRDotNet.asi.off), and the old
