@@ -20,6 +20,12 @@ namespace RDR2Coop.Net
             string t = (text ?? "").Trim();
             if (t.StartsWith("udp://", StringComparison.OrdinalIgnoreCase)) t = t.Substring(6);
             t = t.TrimEnd('/');
+            // The game's on-screen keyboard won't type ':' for some players: "host port", "host;port", "host,port"
+            // and an IPv4 with a fifth number ("1.2.3.4.27460") mean host:port too.
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"^([^\s:;,\[\]]+?)(?:\s+|\s*[;,]\s*)(\d{1,5})$");
+            if (m.Success && m.Groups[1].Value.IndexOf('.') > 0) t = m.Groups[1].Value + ":" + m.Groups[2].Value;   // a dot: not a room name like "Erekle 2"
+            m = System.Text.RegularExpressions.Regex.Match(t, @"^(\d{1,3}(?:\.\d{1,3}){3})\.(\d{1,5})$");
+            if (m.Success) t = m.Groups[1].Value + ":" + m.Groups[2].Value;
             if (t.Length == 0 || t.Any(char.IsWhiteSpace)) return false;
             if (t.StartsWith("["))
             {
