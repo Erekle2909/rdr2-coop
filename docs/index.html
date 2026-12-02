@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RDR2 Co-op (Erekle Fork) — One-Click Download &amp; Setup Guide</title>
-  <meta name="description" content="Play Red Dead Redemption 2 Story Mode with up to 3 friends. Direct Windows installer download plus beginner guides for Playit.gg and Tailscale (CGNAT fix).">
+  <meta name="description" content="Play Red Dead Redemption 2 Story Mode with up to 3 friends using an unofficial early-beta mod. Windows installer and Playit.gg / Tailscale setup guides.">
   <link rel="icon" type="image/png" href="assets/icon-1024.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -30,7 +30,7 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <span class="eyebrow">1&ndash;4 Players &bull; Story Mode Co-op</span>
+          <span class="eyebrow">Unofficial Early Beta &bull; 1&ndash;4 Players</span>
           <h1>Play RDR2 Story Mode With Friends</h1>
           <p class="hero-lead">
             One person hosts their story world and up to 3 friends join alongside them.
@@ -66,7 +66,7 @@
       <div class="container">
         <div class="section-header">
           <h2>1. Install in 3 Steps (Windows)</h2>
-          <p class="section-desc">Both the host and every friend install the mod once. Watch the 60-second walkthrough or pick your role below.</p>
+          <p class="section-desc">Both the host and every friend install the mod once. Watch the quick visual setup overview or pick your role below.</p>
         </div>
 
         <figure class="video-card">
@@ -75,8 +75,8 @@
             Your browser does not support embedded video — <a href="assets/setup-guide.mp4">download setup-guide.mp4</a>.
           </video>
           <figcaption class="video-caption">
-            <span>64-second visual walkthrough: Download &rarr; Extract &rarr; Installer &rarr; Playit / Tailscale &rarr; Launch.</span>
-            <a href="assets/setup-guide.mp4" download>Download MP4 (2.3 MB)</a>
+            <span>Quick visual setup overview: Download &rarr; Extract &rarr; Installer &rarr; Playit / Tailscale &rarr; Launch.</span>
+            <a href="assets/setup-guide.mp4" download>Download MP4</a>
           </figcaption>
         </figure>
 
@@ -105,7 +105,7 @@
               <span class="step-num">Step 2 &bull; Installer</span>
               <h3>Run RDR2CoopSetup.exe</h3>
               <ol>
-                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code>. If Windows warns you: <strong>More info &rarr; Run anyway</strong>, then click <strong>Yes</strong>.</li>
+                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code>. If Windows warns you, pause and verify the <a href="https://github.com/Erekle2909/rdr2-coop/releases/latest" target="_blank" rel="noopener">release source</a> and <a href="https://github.com/Erekle2909/rdr2-coop#is-it-safe" target="_blank" rel="noopener">current security notes</a> before proceeding.</li>
                 <li>Pick <strong>I am HOSTING</strong>.</li>
                 <li>Enter your name and pick a simple room password (use <strong>Show</strong> if you want to check spelling).</li>
                 <li>If your ISP blocks port forwarding, paste your Playit tunnel address (Step 2 below) or leave blank for Tailscale / LAN, then click <strong>Install / Update</strong>.</li>
@@ -140,7 +140,7 @@
               <span class="step-num">Step 2 &bull; Installer</span>
               <h3>Run RDR2CoopSetup.exe</h3>
               <ol>
-                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code> (<strong>More info &rarr; Run anyway</strong>, then <strong>Yes</strong>).</li>
+                <li>Open the extracted folder and double-click <code>RDR2CoopSetup.exe</code>. If Windows warns you, pause and verify the <a href="https://github.com/Erekle2909/rdr2-coop/releases/latest" target="_blank" rel="noopener">release source</a> and <a href="https://github.com/Erekle2909/rdr2-coop#is-it-safe" target="_blank" rel="noopener">current security notes</a> before proceeding.</li>
                 <li>Pick <strong>I am JOINING a friend</strong>.</li>
                 <li>Enter your name, the host&rsquo;s room password, and the host&rsquo;s address (Playit <code>name.ply.gg:12345</code> with <code>:port</code>, Tailscale <code>100.x.y.z</code>, or leave blank to enter in game).</li>
                 <li>Click <strong>Install / Update</strong>.</li>
@@ -159,7 +159,7 @@
           </div>
 
           <div class="callout callout-gold">
-            <strong>Important for friends:</strong> If you load a Chapter 1 save (in the snowy mountains), the game locks you in Colter. Finish Chapter 1 first or load a Chapter 2+ save before joining. Your own save is backed up automatically and untouched when you leave.
+            <strong>Important for friends:</strong> If you load a Chapter 1 save (in the snowy mountains), the game locks you in Colter. Finish Chapter 1 first or load a Chapter 2+ save before joining. Joining does not advance your own campaign, but changes to your cash, items and horse may still be saved.
           </div>
         </div>
 
@@ -199,7 +199,7 @@
         <div class="section-header">
           <h2>2. Playing Over the Internet (CGNAT &amp; Blocked Port Forwarding)</h2>
           <p class="section-desc">
-            Most home ISPs share one public IP between customers (CGNAT) or put your router behind a provider modem, which blocks normal port forwarding and UPnP.
+            If your connection uses CGNAT or sits behind a second router (double NAT), friends may be unable to reach your game directly. Opening a port only on your own router may not be enough.
             If the game says <em>&ldquo;your provider shares your internet address (CGNAT)&rdquo;</em> or friends time out, pick one of the free methods below.
           </p>
         </div>
@@ -209,7 +209,7 @@
             Playit.gg &mdash; Easiest (Host Only)
           </button>
           <button id="tab-tailscale" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-tailscale" data-tab-key="tailscale" tabindex="-1">
-            Tailscale &mdash; Best Ping (Everyone)
+            Tailscale &mdash; Private Network (Everyone)
           </button>
           <button id="tab-lan" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-lan" data-tab-key="lan" tabindex="-1">
             Same Wi-Fi / LAN
@@ -273,11 +273,12 @@
             <article class="card">
               <h3>1. Install &amp; connect everyone once</h3>
               <ol>
-                <li><strong>Host and all friends:</strong> install Tailscale from <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a> and sign in.</li>
-                <li><strong>Host:</strong> open <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">login.tailscale.com/admin/machines</a>, click <code>...</code> next to your gaming PC &rarr; <strong>Share&hellip;</strong>, and send the link to your friends.</li>
-                <li><strong>Friends:</strong> open the share link and click <strong>Accept</strong>.</li>
+                <li><strong>Host and all friends:</strong> install Tailscale from <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a> and sign in to your own accounts.</li>
+                <li><strong>Host:</strong> open <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">login.tailscale.com/admin/machines</a>, click <code>...</code> next to your gaming PC &rarr; <strong>Share&hellip;</strong>. Create a separate invitation for each friend and send each link privately.</li>
+                <li><strong>Friends:</strong> open your invitation while signed in to your own account and click <strong>Accept</strong>.</li>
                 <li>Make sure the Tailscale icon in the Windows system tray (near the clock) says <strong>Connected</strong> on everyone&rsquo;s PC.</li>
               </ol>
+              <p>Tailscale uses a direct connection when possible and a relay otherwise. Latency varies; a lower ping is not guaranteed. Keep invitation links and account passwords private.</p>
             </article>
 
             <article class="card">
@@ -365,8 +366,8 @@
           <details>
             <summary>&ldquo;Windows protected your PC&rdquo; / Is it safe?</summary>
             <p>
-              <code>RDR2CoopSetup.exe</code> is not signed with a paid certificate, so Windows SmartScreen warns once: click <strong>More info &rarr; Run anyway</strong>.
-              Everything is open-source GPL-3.0, in-game updates require a cryptographic signature from this fork&rsquo;s key, and VirusTotal scan links are listed in <a href="https://github.com/Erekle2909/rdr2-coop#is-it-safe" target="_blank" rel="noopener">README.md</a>.
+              <code>RDR2CoopSetup.exe</code> does not have a paid code-signing certificate, and Windows may show a warning. Pause and confirm that you downloaded it from <a href="https://github.com/Erekle2909/rdr2-coop/releases/latest" target="_blank" rel="noopener">this fork&rsquo;s release page</a> before deciding whether to run it.
+              Review the <a href="https://github.com/Erekle2909/rdr2-coop#is-it-safe" target="_blank" rel="noopener">current security notes and version-specific scan links</a>. Historical scan results apply to the linked files, not every later release. The source is available under GPL-3.0, and in-game updates require a cryptographic signature from this fork&rsquo;s key.
             </p>
           </details>
 

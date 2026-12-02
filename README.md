@@ -1,8 +1,8 @@
 # RDR2 Co-op (Erekle fork)
 
-**Play Red Dead Redemption 2's story mode with up to 3 friends.** The host's world, missions and
-save are shared: ride together, fight side by side, join mission parties and revive each other.
-Unofficial mod, early access. Built on ScriptHookRDR2DotNet V2, so it runs alongside other
+**Play Red Dead Redemption 2's story mode with up to 3 friends.** Join the host's world and
+story missions: ride together, fight side by side, join mission parties and revive each other.
+Unofficial mod, early beta. Built on ScriptHookRDR2DotNet V2, so it runs alongside other
 script mods such as enRage.
 
 [![Latest release](https://img.shields.io/github/v/release/Erekle2909/rdr2-coop?label=download&color=b22222)](https://github.com/Erekle2909/rdr2-coop/releases/latest)
@@ -61,14 +61,15 @@ co-op link is off.
 ### Is it safe?
 - Everything in the downloads is built from the source in this repository (GPL-3.0); you can
   read it, build it yourself (BUILDING.md) and compare.
-- Windows may warn about `RDR2CoopSetup.exe` ("Windows protected your PC") because it isn't
-  signed with a paid certificate: click "More info", then "Run anyway". It writes to the game
-  folder you pick; ScriptHookRDR2 it downloads from its author's site, checks against a known
-  checksum and keeps a copy in `%LOCALAPPDATA%\rdr2-coop`.
+- `RDR2CoopSetup.exe` does not have a paid code-signing certificate, and Windows may show
+  a warning. Pause and confirm that you downloaded it from [this fork's release page](https://github.com/Erekle2909/rdr2-coop/releases/latest),
+  then review the release notes and version-specific security information before deciding
+  whether to run it. It writes to the game folder you pick; ScriptHookRDR2 it downloads from
+  its author's site, checks against a known checksum and keeps a copy in `%LOCALAPPDATA%\rdr2-coop`.
 - The in-game update installs only files signed with this fork's key, so a changed or
   swapped download is refused.
-- VirusTotal scans of 0.9.0-beta.12's own files (the rest of the zip is Microsoft's .NET
-  runtime): [RDR2Coop.asi](https://www.virustotal.com/gui/file/776f69e16f771547f644ec80f678f59b4ecfd6515d1242471efb9668b59dfeba),
+- **Historical VirusTotal results for 0.9.0-beta.12** (the rest of that zip is Microsoft's .NET
+  runtime). These results apply to the linked file hashes, not to later releases: [RDR2Coop.asi](https://www.virustotal.com/gui/file/776f69e16f771547f644ec80f678f59b4ecfd6515d1242471efb9668b59dfeba),
   [RDR2Coop.dll](https://www.virustotal.com/gui/file/68d97b1e22365a988a074242a2f7ec8a60dc9e8f0e8afe7e743cc027f34d25b1),
   [RDR2Coop.Core.dll](https://www.virustotal.com/gui/file/83b831c7ed144f685165da2b5410cc8002e1551d563d3e1cb4a2c4d0edfb3135) and
   [RDR2Coop.Api.dll](https://www.virustotal.com/gui/file/4b880a6fa76c83ec9d52c1d67648e8ec8bd731f79d1f1fdbd63ff55777c83340):
@@ -99,14 +100,15 @@ co-op link is off.
   there; keep your old ini if you have one: your settings are in it). Details:
   "INSTALL" in README-PLAYERS.txt.
 
-Over the internet when the host's provider shares their address (CGNAT) or port forwarding is blocked: **Playit** (only the host installs it; create a **Custom UDP** tunnel to `127.0.0.1:27460` and put the address in `ShareAddress=`) or **Tailscale** (everyone installs it and accepts the host's share link). Guests join with `F10` twice -> `F` and the address. Full step-by-step walkthrough: **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (and "PLAYING OVER THE INTERNET" in `README-PLAYERS.txt`).
+Over the internet when the host's provider shares their address (CGNAT) or port forwarding is blocked: **Playit** (only the host installs it; create a **Custom UDP** tunnel to `127.0.0.1:27460` and put the address in `ShareAddress=`) or **Tailscale** (everyone installs it, signs in to their own account and accepts a private device-sharing invitation from the host; create a separate invitation for each friend). Guests join with `F10` twice -> `F` and the address. Full step-by-step walkthrough: **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (and "PLAYING OVER THE INTERNET" in `README-PLAYERS.txt`).
 
 Load a story save; a subtitle says when you've joined. Settings live in
 `scripts/RDR2Coop.ini`, the logs in `scripts/` (`RDR2Coop.log` the mod, `RDR2Coop.Host.log` the loader,
 `RDR2Coop.Core.log` the script host) in the game folder.
 
-Everyone plays their own save, and the host's story is the one you share: the player whose
-story you want to play hosts, and the others come along (their own saves don't change). A save
+Everyone loads their own save, and the host's story is the one you share: the player whose
+story you want to play hosts, and the others come along. Joining does not advance a guest's
+own campaign, but changes to their cash, items and horse may still be saved. A save
 still in Chapter 1 keeps you in the snowy mountains with the map locked, so to join someone, be
 past Chapter 1 (finish it, or load a save from the start of Chapter 2). A host in Chapter 1 is
 fine: the mission party (F10 twice) brings friends to them.

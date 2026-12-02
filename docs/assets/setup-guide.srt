@@ -1,0 +1,39 @@
+1
+00:00:00,000 --> 00:00:09,000
+RDR2 Story Co-op on PC: one host and up to three friends. Unofficial early beta. Original mod by BigCheeseThe3st; independent fork by Erekle Macharadze.
+
+2
+00:00:09,000 --> 00:00:18,000
+Choose whose story to follow: that player hosts. Joining does not advance your own campaign. Guests need a Chapter 2 or later save. Keep a separate save backup for this beta.
+
+3
+00:00:18,000 --> 00:00:27,000
+Every player downloads the mod ZIP from the setup page, extracts it, and runs RDR2CoopSetup.exe. Do not choose Source code. Confirm the RDR2 game folder.
+
+4
+00:00:27,000 --> 00:00:36,000
+In the installer, the host chooses Hosting; friends choose Joining. Use the same room password. Follow one connection method, then click Install / Update.
+
+5
+00:00:36,000 --> 00:00:45,000
+Choose one route. With Playit, only the host installs the networking app. With Tailscale, everyone installs the app and uses their own account. Neither requires manual router port forwarding for this setup.
+
+6
+00:00:45,000 --> 00:00:54,000
+Host: install Playit and add a Custom UDP tunnel. Local address 127.0.0.1, local port 27460. Keep Playit running while hosting and copy the complete public address.
+
+7
+00:00:54,000 --> 00:01:03,000
+Friends: use the host’s complete public address, including its assigned port. The displayed address is an example only. Do not replace the assigned port with 27460. Friends do not need Playit.
+
+8
+00:01:03,000 --> 00:01:12,000
+Everyone installs Tailscale with their own account. Host: share your PC from the Machines page and create an invitation for each friend. Friends accept, then join the host’s Tailscale 100.x.y.z address on port 27460. Direct links are not guaranteed.
+
+9
+00:01:12,000 --> 00:01:21,000
+The host loads Story Mode first. Friends load a Chapter 2 or later save. Use the saved address or press F10 twice, then F, and enter the host’s address and room password.
+
+10
+00:01:21,000 --> 00:01:30,000
+Use the setup page for current downloads and complete instructions. Report this fork’s bugs at github.com/Erekle2909/rdr2-coop/issues. F10 twice, More, Save logs to the Desktop collects logs. Original mod by BigCheeseThe3st. Independent Erekle fork, GPL-3.0, unofficial early beta.

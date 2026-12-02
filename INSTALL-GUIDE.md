@@ -1,6 +1,6 @@
 # RDR2 Co-op (Erekle fork) — Complete Beginner Install & Internet Play Guide
 
-Play Red Dead Redemption 2's Story Mode with up to 3 friends. One person hosts (their story and missions run the world) and up to 3 friends join.
+Play Red Dead Redemption 2's Story Mode with up to 3 friends using this unofficial early-beta mod. One person hosts (their story and missions run the world) and up to 3 friends join.
 
 > **Prefer a 1-click download button and interactive Host/Friend tabs?** Use the **[RDR2 Co-op Setup Website](https://erekle2909.github.io/rdr2-coop/)** instead of browsing GitHub.
 
@@ -27,7 +27,7 @@ Click **Download for Windows** at **https://erekle2909.github.io/rdr2-coop/** (o
 
 1. **Story Mode ONLY.** Never launch Red Dead Online with co-op or ScriptHook files in your game folder.
 2. **Save progress rule (IMPORTANT for friends):**
-   - Everyone loads their own save, and the **host's** story is shared.
+   - Everyone loads their own save, and the **host's** story is shared. Joining does not advance a guest's own campaign, but changes to their cash, items and horse may still be saved.
    - **Friends (guests) MUST load a save past Chapter 1** (Chapter 2 or later — once you are out of the snow and at Horseshoe Overlook or further). If a friend loads a Chapter 1 save, the game keeps them locked in the snowy mountains.
    - The **host** can be in Chapter 1 or any chapter.
 3. **Do NOT install `ScriptHookRDR2DotNet` (`ScriptHookRDRDotNet.asi`) or `.NET` by hand.**
@@ -49,9 +49,8 @@ Every player (both the host and every friend) does this once.
 
 ### Step 2: Run `RDR2CoopSetup.exe`
 1. Open the extracted `RDR2-Coop` folder and double-click **`RDR2CoopSetup.exe`**.
-2. If Windows shows a blue box saying **"Windows protected your PC"**:
-   - Click **More info**, then click **Run anyway**. *(It shows this because the installer isn't signed with a paid certificate. Its source code is public at `tools/WinSetup/RDR2CoopSetup.cs`.)*
-3. When Windows asks **"Do you want to allow this app to make changes to your device?"**, click **Yes** (this lets it copy files into your game folder and add the Windows Firewall rule).
+2. Windows may show a warning. If it does, pause and verify that you used [this fork's linked release](https://github.com/Erekle2909/rdr2-coop/releases/latest), then review the [current security notes and version-specific scan information](https://github.com/Erekle2909/rdr2-coop#is-it-safe) before deciding whether to run that download.
+3. If Windows asks for permission to make changes, review the request before approving it. The installer needs permission to copy files into your chosen game folder and add the game's Windows Firewall rule.
 4. The setup window automatically finds your RDR2 folder (Steam, Rockstar Games Launcher, or Epic). If it wasn't found or you have more than one copy, pick it from the dropdown or click **Browse...** and choose the folder containing `RDR2.exe`.
 
 ### Step 3: Fill in the setup window
@@ -133,7 +132,7 @@ Then open `scripts\RDR2Coop.ini` in Notepad and set:
 ## Part 2: Connecting Over the Internet (Fixing CGNAT & Blocked Port Forwarding)
 
 ### Why doesn't normal port forwarding work for many players?
-Most modern internet providers (and mobile/5G/Starlink/fiber routers) put your home behind **CGNAT** (Carrier-Grade NAT) or a second provider modem (**double NAT**). That means you share one public IP address with other customers, so **router port forwarding and UPnP are physically blocked by your ISP** — even if you open port `27460` in your router settings, friends still cannot reach you.
+If your connection uses **CGNAT** (Carrier-Grade NAT) or sits behind a second router (**double NAT**), friends may be unable to reach your game directly. Opening port `27460` only on your own router may not be enough. Playit and Tailscale provide connection options that do not require manual router port forwarding.
 
 When you start the game as host, the mod checks this and tells you in a subtitle:
 - `"Co-op server running, but your provider shares your internet address (..., CGNAT)"`
@@ -146,8 +145,8 @@ When you start the game as host, the mod checks this and tells you in a subtitle
 
 | Method | Who installs it? | Cost | Best for |
 |---|---|---|---|
-| **Option A: Playit.gg** | **ONLY the Host** (friends install nothing) | Free | Fastest setup, zero effort for friends |
-| **Option B: Tailscale** | **Host + all Friends** | Free | Best ping (direct peer-to-peer connection when possible) |
+| **Option A: Playit.gg** | **ONLY the Host** (friends need no Playit app) | Free | Shareable address; only the host installs the networking app |
+| **Option B: Tailscale** | **Host + all Friends** | Free | Private network; direct connection when possible, relay otherwise |
 | **Option C: Same Wi-Fi / LAN** | Nobody | Free | Playing in the same house |
 
 ---
@@ -190,17 +189,17 @@ Your friends do **NOT** need to install Playit or make an account. Only the **ho
 
 ---
 
-### Option B: Tailscale (Best Ping — Everyone installs Tailscale)
+### Option B: Tailscale (Private Network — Everyone installs Tailscale)
 
-Tailscale creates a private virtual network between your PCs. It bypasses CGNAT and connects directly peer-to-peer whenever possible.
+Tailscale creates a private virtual network between your PCs. It attempts a direct peer-to-peer connection, including across many CGNAT connections, and uses a relay when a direct connection cannot be established. Latency depends on your connections and the route used; a lower ping is not guaranteed.
 
 #### Setup (Host AND every Friend):
-1. Download and install Tailscale from **https://tailscale.com/download** on every player's PC, and sign in (Google, Microsoft, GitHub, etc. — each friend can use their own account).
+1. Download and install Tailscale from **https://tailscale.com/download** on every player's PC, and have everyone sign in to their own account.
 2. **Connect each other (Host does this once per friend):**
    - Go to **https://login.tailscale.com/admin/machines** in your browser.
-   - Click the **`...`** button next to your gaming PC -> click **Share...** -> copy the invite link.
-   - Send that link to your friends. Each friend clicks the link and clicks **Accept** while signed into Tailscale.
-   *(Alternatively, all friends can sign into the same Tailscale account, or be invited to the same Tailnet under Settings -> Users.)*
+   - Click the **`...`** button next to your gaming PC -> click **Share...** -> create and copy an invite link.
+   - Send it privately to one friend. That friend opens the link and clicks **Accept** while signed in to their own Tailscale account.
+   - Create a separate invitation for each additional friend. Keep invitation links private and do not share account passwords.
 3. Check the Windows taskbar (bottom-right tray icons near the clock) on **every player's PC** and make sure Tailscale shows **Connected**.
 
 #### Host steps with Tailscale:
