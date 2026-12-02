@@ -3,10 +3,11 @@
 // time scale is held at 1 every frame, so no game script can slow our game down. Not in story cutscenes (they keep
 // their own timing), under the pause menu or on a loading screen (a time scale of 1 there would run the game under it).
 // The game's own frame time is watched against the real one: when it still runs slow, the log says so (a few times).
-// Frames longer than the game's own cap (a stutter: loading, a partner's model arriving) don't count, and neither does
-// a single slow frame: the two clocks are read at different points of the frame, so one frame in a while measures
-// "slow" with nothing slowing the game (the 2 Dec logs: the line was in 18 of 21 players' logs). Only a run of slow
-// frames (SlowFrames, a third of a second at 60 fps) is slow motion.
+// Frames longer than the game's own cap (a stutter: loading, a partner's model arriving) don't count. The 2 Dec logs
+// (295 lines in 26 players' logs) showed what else didn't belong: a steady x0.80-0.92 during ordinary play, whatever the
+// frame time (the two clocks measure slightly differently: no real slow motion), and the first seconds after the mod
+// starts (loading frames, x0.28). So: under x0.7 only, for a run of frames (SlowFrames, a third of a second at 60 fps),
+// and not in the first StartGraceMs. What's left is real: the kill cam, Dead Eye.
 using RDR2;
 using RDR2.Native;
 
@@ -15,23 +16,25 @@ namespace RDR2Coop.Mod
     static class NoSlowMo
     {
         public static bool On = true;
-        const float SlowBelow = 0.9f;   // game time / real time under this: slow motion
+        const float SlowBelow = 0.7f;   // game time / real time under this: slow motion
         const float CappedAbove = 0.06f;   // the game caps its frame time at 1/15 s (seen: 67 ms of 662 ms on a stutter): a longer frame isn't slow motion
         const int MaxLogged = 6;
         const int SlowFrames = 20;   // this many slow frames in a row: really slow motion, not the clocks' jitter
         static int _logged, _run;
         static float _ratioSum;
         static bool _slow, _said;
+        const int StartGraceMs = 15000;
+        static int _startTick;
 
         public static void Tick()
         {
             if (!On) return;
-            if (!_said) { _said = true; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off)"); }
+            if (!_said) { _said = true; _startTick = System.Environment.TickCount; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off)"); }
             if (Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
             HUD._DISABLE_REDUCED_MENU_TIME_SCALE();
             MISC.SET_TIME_SCALE(1f);
             float real = MISC.GET_SYSTEM_TIME_STEP(), game = MISC.GET_FRAME_TIME();
-            if (real <= 0.0005f || real >= CappedAbove) return;   // a stutter or no clock: says nothing either way
+            if (real <= 0.0005f || real >= CappedAbove || unchecked(System.Environment.TickCount - _startTick) < StartGraceMs) return;   // a stutter or no clock: says nothing either way
             if (game / real < SlowBelow) { _run++; _ratioSum += game / real; }
             else { _run = 0; _ratioSum = 0; _slow = false; }
             if (_run >= SlowFrames && !_slow)

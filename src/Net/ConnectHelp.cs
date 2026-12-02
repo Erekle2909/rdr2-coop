@@ -26,9 +26,9 @@ namespace RDR2Coop.Net
             if (reason.StartsWith("refused: server full", StringComparison.Ordinal))
                 return "Co-op: that game is full (4 players). Join again once someone leaves.";
             if (reason == NotAnswering)
-                return "Co-op: lost the host for 5 s (their game closed, or the connection dropped). Reconnecting by itself...";
+                return "Co-op: lost the host for 5 s (their game closed or crashed, or the connection dropped). Reconnecting by itself...";
             if (reason == Forgot)
-                return "Co-op: the host's server lost your seat (it restarted, or your internet address changed). Rejoining by itself...";
+                return "Co-op: the host's co-op server restarted (they loaded a save or reloaded mods). Rejoining by itself...";
             return "Co-op: " + reason;
         }
 
