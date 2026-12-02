@@ -7,15 +7,16 @@ script mods such as enRage.
 
 [![Latest release](https://img.shields.io/github/v/release/Erekle2909/rdr2-coop?label=download&color=b22222)](https://github.com/Erekle2909/rdr2-coop/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Erekle2909/rdr2-coop/total?color=8b5a2b)](https://github.com/Erekle2909/rdr2-coop/releases)
+[![Nexus Mods](https://img.shields.io/badge/Nexus%20Mods-12039-d98f40)](https://www.nexusmods.com/reddeadredemption2/mods/12039)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-555)](LICENSE)
 
 ![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
 
 ## What this fork adds
 Everything from upstream, plus:
-- **Mission dialogue for guests** *(next release)*: the talk during the host's story missions
+- **Mission dialogue for guests**: the talk during the host's story missions
   (the ride to a job, the banter, the orders) plays in guests' games too, with voices and subtitles.
-- **Mission objectives on guests' maps** *(next release)*: where the host's mission sends you
+- **Mission objectives on guests' maps**: where the host's mission sends you
   shows as a yellow marker, with a GPS route to it.
 - **Play over the internet without opening a port**: Playit or Tailscale; the installer asks for the address.
 - **Friendly fire** (optional, both players opt in), **tackling and grappling** a partner.
@@ -27,7 +28,8 @@ Everything from upstream, plus:
 Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and why: [FORK.md](FORK.md).
 
 ## Quick start
-1. Download `RDR2-Coop-<version>.zip` from [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest).
+1. Download `RDR2-Coop-<version>.zip` from [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest)
+   or [Nexus Mods](https://www.nexusmods.com/reddeadredemption2/mods/12039).
 2. Unpack it anywhere and run `RDR2CoopSetup.exe`: it finds the game and asks your name, the
    server and the room password. Every player does this; the one whose story you play hosts.
 3. Load a story save (past Chapter 1 to join someone). Friends find the host with F10 twice (the server browser).
