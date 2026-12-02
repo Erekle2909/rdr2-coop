@@ -3,6 +3,18 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.15 (beta, 2 Dec 2026) - protocol 14
+- Windows GUI setup installer (`RDR2CoopSetup.exe`): replaced the console prompts
+  with a desktop setup window featuring Host/Joining role selection, a Show toggle
+  for the room password, automatic Playit `:port` extraction, a guard against
+  running from inside an unextracted zip, and an Uninstall button.
+- Beginner documentation & setup website: added `INSTALL-GUIDE.md` (bundled as
+  `INSTALL-GUIDE.txt`), a 64-second setup walkthrough video, and the one-click
+  setup page (`https://erekle2909.github.io/rdr2-coop/`) with step-by-step Playit.gg
+  (`Custom UDP`, `127.0.0.1:27460`) and Tailscale instructions for CGNAT.
+- Release packaging: `tools/pack-release.py` now bundles `INSTALL-GUIDE.txt` inside
+  the mod zip and produces `RDR2-Coop-Latest.zip` for direct links.
+
 ## 0.9.0-beta.14 (beta, 2 Dec 2026) - protocol 14
 - 4-player story co-op hardening across Chapters 1-6, Guarma and Epilogue 1-2:
   deferred mid-mission camp/chapter softsave swaps, Guarma world/water zone and

@@ -569,7 +569,8 @@ static class Setup
             MaximizeBox = false;
             AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = BodyBg;
-            Font = new Font("Segoe UI", 9.5f);
+            var bodyFont = new Font("Segoe UI", 9.5f);
+            Font = bodyFont;
             ClientSize = new Size(600, 710);
 
             _hasPayload = HasModPayload();
@@ -587,7 +588,7 @@ static class Setup
             };
             var subLbl = new Label
             {
-                Text = "Erekle fork  \u2022  Story Mode Co-op Installer (Host & Friends)",
+                Text = "Erekle fork  \u2022  Story Mode Co-op Installer (Host && Friends)",
                 ForeColor = HeaderSub,
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = true,
@@ -628,11 +629,11 @@ static class Setup
 
             // 1. Game folder
             var gameGroup = MakeCard("1. Red Dead Redemption 2 Folder");
-            var gameRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 32, ColumnCount = 2 };
+            var gameRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 32, ColumnCount = 2, Font = bodyFont };
             gameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             gameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96f));
-            _gameBox = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown, Margin = new Padding(0, 2, 8, 0) };
-            _browseBtn = new Button { Text = "Browse...", Dock = DockStyle.Fill, Margin = new Padding(0, 1, 0, 1) };
+            _gameBox = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown, Margin = new Padding(0, 2, 8, 0), Font = bodyFont };
+            _browseBtn = new Button { Text = "Browse...", Dock = DockStyle.Fill, Margin = new Padding(0, 1, 0, 1), Font = bodyFont };
             gameRow.Controls.Add(_gameBox, 0, 0);
             gameRow.Controls.Add(_browseBtn, 1, 0);
             _gameStatus = new Label { Dock = DockStyle.Top, Height = 20, Font = new Font("Segoe UI", 8.5f), Padding = new Padding(0, 3, 0, 0) };
@@ -662,8 +663,8 @@ static class Setup
             roleGroup.Height = 86;
 
             // 3. Player & password
-            var playerGroup = MakeCard("3. Name & Room Password");
-            var playerGrid = new TableLayoutPanel { Dock = DockStyle.Top, Height = 82, ColumnCount = 3 };
+            var playerGroup = MakeCard("3. Name && Room Password");
+            var playerGrid = new TableLayoutPanel { Dock = DockStyle.Top, Height = 82, ColumnCount = 3, Font = bodyFont };
             playerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126f));
             playerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             playerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70f));
@@ -671,11 +672,11 @@ static class Setup
             playerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30f));
             playerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
 
-            var nameLbl = new Label { Text = "In-game name:", TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
-            _nameBox = new TextBox { Dock = DockStyle.Fill, Text = Environment.UserName };
-            var pwLbl = new Label { Text = "Room password:", TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill };
-            _passwordBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
-            _showPwCheck = new CheckBox { Text = "Show", Dock = DockStyle.Fill, Margin = new Padding(8, 2, 0, 0) };
+            var nameLbl = new Label { Text = "In-game name:", TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, Font = bodyFont };
+            _nameBox = new TextBox { Dock = DockStyle.Fill, Text = Environment.UserName, Font = bodyFont };
+            var pwLbl = new Label { Text = "Room password:", TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, Font = bodyFont };
+            _passwordBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true, Font = bodyFont };
+            _showPwCheck = new CheckBox { Text = "Show", Dock = DockStyle.Fill, Margin = new Padding(8, 2, 0, 0), Font = bodyFont };
             _pwHint = new Label { Text = "Ask the host for their room password.", ForeColor = Color.DimGray, Font = new Font("Segoe UI", 8.5f), Dock = DockStyle.Fill };
 
             playerGrid.Controls.Add(nameLbl, 0, 0);
@@ -691,7 +692,7 @@ static class Setup
 
             // 4. Connection (Host Playit/Port OR Guest Server/Port)
             var connGroup = MakeCard("4. Internet / CGNAT Connection");
-            var connGrid = new TableLayoutPanel { Dock = DockStyle.Top, Height = 50, ColumnCount = 2 };
+            var connGrid = new TableLayoutPanel { Dock = DockStyle.Top, Height = 50, ColumnCount = 2, Font = bodyFont };
             connGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             connGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96f));
             connGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 20f));
@@ -699,8 +700,8 @@ static class Setup
 
             _addrLabel = new Label { Text = "Host's address:", Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f) };
             var portLbl = new Label { Text = "Port:", Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f), Margin = new Padding(8, 0, 0, 0) };
-            _addrBox = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
-            _portBox = new TextBox { Dock = DockStyle.Fill, Text = "27460", Margin = new Padding(8, 2, 0, 0) };
+            _addrBox = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0), Font = bodyFont };
+            _portBox = new TextBox { Dock = DockStyle.Fill, Text = "27460", Margin = new Padding(8, 2, 0, 0), Font = bodyFont };
 
             connGrid.Controls.Add(_addrLabel, 0, 0);
             connGrid.Controls.Add(portLbl, 1, 0);
@@ -708,12 +709,13 @@ static class Setup
             connGrid.Controls.Add(_portBox, 1, 1);
 
             _addrHint = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = Color.DimGray, Font = new Font("Segoe UI", 8.5f), Padding = new Padding(0, 4, 0, 0) };
-            _connectGuideLink = new LinkLabel { Text = "Stuck on CGNAT / port forwarding? Open Playit.gg & Tailscale visual guide", Dock = DockStyle.Top, Height = 20, Font = new Font("Segoe UI", 8.5f) };
+            _connectGuideLink = new LinkLabel { Text = "Stuck on CGNAT / port forwarding? Open Playit.gg & Tailscale visual guide", Dock = DockStyle.Top, Height = 20, Font = new Font("Segoe UI", 8.5f), UseMnemonic = false };
             _enrageCheck = new CheckBox
             {
                 Text = "Install enRage (Nexus mod 10967) with the unofficial co-op patch",
                 Dock = DockStyle.Top,
                 Height = 22,
+                Font = bodyFont,
                 Visible = false
             };
 
@@ -903,7 +905,7 @@ static class Setup
                 ? "Pick any password and tell your friends (required to start the server)."
                 : "Ask the host for their exact room password.";
             _addrLabel.Text = host
-                ? "Playit.gg tunnel address (optional — only needed if port forwarding / CGNAT is blocked):"
+                ? "Playit.gg tunnel address (optional, for CGNAT):"
                 : "Host's address (Playit name.ply.gg:12345, Tailscale 100.x.y.z, or IP):";
             _addrHint.Text = host
                 ? "In Playit: Add Tunnel -> Custom UDP -> 127.0.0.1 : 27460 -> paste the full name.ply.gg:12345 here.\r\nUsing Tailscale or same Wi-Fi? Leave Playit blank — press F10 in game for your Tailscale address."
