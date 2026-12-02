@@ -38,6 +38,8 @@ Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and 
 Something wrong? [Open an issue](https://github.com/Erekle2909/rdr2-coop/issues) with
 `scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
 
+**Community Discord:** setup help and finding a posse: https://discord.gg/tYCKrxd7au
+
 ## Credits
 Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop)
 0.9.0-beta.8.7; this fork is maintained by Erekle Macharadze. All credit for the
@@ -146,6 +148,8 @@ Solo test: start the game as host, then
 `tools/FakePlayer.cs`). Insert reloads scripts in-game.
 
 ## Help, ideas, bugs
+[Community Discord](https://discord.gg/tYCKrxd7au) for setup help, finding players and ideas.
+
 [Issues](https://github.com/Erekle2909/rdr2-coop/issues), with `scripts/RDR2Coop.log` from your game folder (and `RDR2Coop.Host.log` + `RDR2Coop.Core.log` if the mod didn't start).
 
 ## Licence
