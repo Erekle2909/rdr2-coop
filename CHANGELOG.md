@@ -28,6 +28,19 @@ the server's relay.py together with the mod.
   punching is in use, not when joining your own server.
 - Mudtown 3: guests hear the roadside stranger's lines; mission opening cutscenes play
   their full length for guests instead of going black.
+- Connection messages: a failed join or a dropped link now says on screen what happened and
+  what to do (wrong or missing room password, older or newer version than the host's, a
+  full game, a host that closed or restarted its server) instead of the bare reason.
+- Rejoining from a new address (a router NAT rebind) replaces the old seat, keeping its id
+  and host role, instead of leaving a ghost copy in the room for 10 seconds (server
+  `relay.py` updated too).
+- Guests whose copy keeps saves outside `Documents\Rockstar Games`, or who have no save
+  yet or several profiles, are told why the host's story stays off; co-op itself goes on.
+- Guests let go of hidden local people more than 250 m away, so riding across the map with
+  the host no longer fills the game's people pool until new player copies can't spawn.
+- Quieter logs: the slow-motion warning only for real slow motion (under x0.7 for a third of
+  a second, not in the first 15 s), and the host's "no UPnP router" note only when hole
+  punching finds no address either.
 
 ## 0.9.0-beta.17 (beta, 3 Dec 2026) - protocol 14
 - Direct CGNAT & double-router UDP hole punching (#4 — huge shout-out and thanks to
