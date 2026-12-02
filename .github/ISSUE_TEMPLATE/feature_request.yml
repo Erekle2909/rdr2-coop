@@ -1,0 +1,19 @@
+name: Idea or request
+description: Something you'd like the co-op to do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Ideas are welcome. The ones that help you play the story together from 1 to 100% come first.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      placeholder: e.g. "Guests should see the host's honor change", "Let partners sit by the camp fire together"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When did you miss it?
+      placeholder: The mission or moment where it would have made a difference.

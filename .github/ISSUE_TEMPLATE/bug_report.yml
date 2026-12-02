@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in the co-op doesn't work or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Every report is read, usually within a day.
+        The quickest way to a fix: in game press **F10 > More > "Save logs to the Desktop"** and attach that zip below
+        (addresses, folders and passwords are removed from it).
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: Shown at the bottom of the F10 menu, or in VERSION in the zip.
+      placeholder: 0.9.0-beta.12
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you hosting or joining?
+      options: [Hosting, Joining, Both / not sure]
+    validations:
+      required: true
+  - type: input
+    id: mission
+    attributes:
+      label: Story mission or place (if any)
+      placeholder: e.g. "Who the Hell is Leviticus Cornwall?", or free roam near Valentine
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: Steps to make it happen again help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Drop the zip from F10 > More > "Save logs to the Desktop" here, or scripts/RDR2Coop.log from the game folder.
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      placeholder: e.g. Steam, Windows 11, other script mods (enRage, ...), Playit/Tailscale/LAN
