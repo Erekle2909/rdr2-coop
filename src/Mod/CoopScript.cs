@@ -251,9 +251,10 @@ namespace RDR2Coop.Mod
                   + "    this area: " + (_owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game");
             string dll = Path.Combine(BaseDirectory, "RDR2Coop.dll");   // where ScriptHookRDR2DotNet loaded us from
             if (!File.Exists(dll)) dll = Path.Combine(BaseDirectory, "scripts", "RDR2Coop.dll");
-            if (UpdateCheck.FormatReloadedNotice(AppDomain.CurrentDomain.GetData("rdr2coop.updatedTo") as string) is string upNotice)
+            string upMarker = AppDomain.CurrentDomain.GetData("rdr2coop.updatedTo") as string;
+            AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", null);
+            if (UpdateCheck.FormatReloadedNotice(upMarker, BuildInfo.Version) is string upNotice)
             {
-                AppDomain.CurrentDomain.SetData("rdr2coop.updatedTo", null);
                 _updatedNotice = upNotice;
                 Log(upNotice);
             }

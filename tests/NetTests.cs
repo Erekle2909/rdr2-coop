@@ -1998,6 +1998,8 @@ static class NetTests
         Check(!UpdateCheck.ShouldAutoInstall("0.9.0-beta.18", null, "0.9.0-beta.18"), "already auto-loaded version isn't reloaded again (no loop)");
         Check(UpdateCheck.ShouldAutoInstall("0.9.0-beta.19", null, "0.9.0-beta.18"), "a later release still auto-installs");
         Check(!UpdateCheck.ShouldAutoInstall(null, null, null), "nothing offered");
+        Check(UpdateCheck.FormatReloadedNotice(up, "0.9.0-beta.18") == "Co-op updated to 0.9.0-beta.18", "notice shown by the version it names");
+        Check(UpdateCheck.FormatReloadedNotice("updated:0.9.0-beta.17", "0.9.0-beta.18") == null, "stale marker from another version says nothing");
         Check(UpdateCheck.BuildReloadMarker("update", "") == null && UpdateCheck.FormatReloadedNotice("broken") == null && UpdateCheck.FormatReloadedNotice(null) == null, "malformed markers ignored");
     }
     // ---- wear and emotes (0.8.0) ----

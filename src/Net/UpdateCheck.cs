@@ -132,13 +132,14 @@ namespace RDR2Coop.Net
         public static string BuildReloadMarker(string kind, string version) =>
             string.IsNullOrWhiteSpace(version) ? null : (kind == "switch" ? "switched:" : "updated:") + version.Trim();
 
-        public static string FormatReloadedNotice(string marker)
+        // running: the version now loaded. A marker for another version (left by a build that didn't read it) says nothing.
+        public static string FormatReloadedNotice(string marker, string running = null)
         {
             if (string.IsNullOrWhiteSpace(marker)) return null;
             int sep = marker.IndexOf(':');
             if (sep <= 0 || sep + 1 >= marker.Length) return null;
             string kind = marker.Substring(0, sep), v = marker.Substring(sep + 1).Trim();
-            if (v.Length == 0) return null;
+            if (v.Length == 0 || (running != null && v != running)) return null;
             return $"Co-op {(kind == "switched" ? "switched" : "updated")} to {v}";
         }
     }
