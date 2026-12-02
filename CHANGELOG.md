@@ -26,6 +26,8 @@ the server's relay.py together with the mod.
   line) instead of stopping the server from starting.
 - Log: the "first packet from the host" hole punching line is only written when hole
   punching is in use, not when joining your own server.
+- Mudtown 3: guests hear the roadside stranger's lines; mission opening cutscenes play
+  their full length for guests instead of going black.
 
 ## 0.9.0-beta.17 (beta, 3 Dec 2026) - protocol 14
 - Direct CGNAT & double-router UDP hole punching (#4 — huge shout-out and thanks to
