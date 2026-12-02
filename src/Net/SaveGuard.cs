@@ -25,7 +25,7 @@ namespace RDR2Coop.Net
             {
                 case NoSaves: return "Co-op: no saved game found yet, so the host's story stays off to keep your progress safe. Save once, then restart the game.";
                 case ManyProfiles: return "Co-op: more than one save profile is in use, so the host's story stays off to keep your saves safe. You still play together.";
-                default: return "Co-op: your saves weren't found in Documents\\Rockstar Games, so the host's story stays off to keep them safe. You still play together.";
+                default: return "Co-op: your copy keeps its saves outside Documents\\Rockstar Games, so the host's story stays off to keep them safe. You still play together.";
             }
         }
         public readonly string Profile, Backup;   // the game's profile folder; this join's backup folder

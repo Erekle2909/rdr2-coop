@@ -298,7 +298,7 @@ namespace RDR2Coop.Mod
                         if (ped == 0)
                         {
                             if (_retry.Failed(e.Model, now, 5000))
-                                CoopScript.Log($"cannot spawn model {e.Model:X8} right now (the game holds {World.GetAllPeds().Length} people, {LiveHidden} of ours hidden, {_mirrors.Count} copies): trying again in 5 s");
+                                CoopScript.Log($"cannot spawn model {e.Model:X8} right now ({LiveHidden} of our own people hidden, {_mirrors.Count} copies): trying again in 5 s");
                             return;
                         }
                     }

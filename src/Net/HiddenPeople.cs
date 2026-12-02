@@ -8,8 +8,8 @@ namespace RDR2Coop.Net
     {
         /// <summary>Beyond this from us a hidden person is let go: shown and unfrozen again, so the game can clean it up
         /// like any other far-away person. The guest clear hides people within 200 m, so this leaves room between the two:
-        /// nobody flickers at the edge.</summary>
-        public const float ReleaseRadius = 300f;
+        /// nobody flickers at the edge. (One guest's log: 22 hidden, then 106 at the first failed copy, 161 three minutes on.)</summary>
+        public const float ReleaseRadius = 250f;
 
         public enum Fate { Keep, Forget, Release }
 

@@ -3807,8 +3807,8 @@ static class NetTests
     static void HiddenPeopleFates()
     {
         Check(HiddenPeople.Decide(false, 0) == HiddenPeople.Fate.Forget, "a handle that's gone is forgotten");
-        Check(HiddenPeople.Decide(true, 50) == HiddenPeople.Fate.Keep && HiddenPeople.Decide(true, 250) == HiddenPeople.Fate.Keep, "near: kept hidden (the clear reaches 200 m)");
-        Check(HiddenPeople.Decide(true, 301) == HiddenPeople.Fate.Release, "far behind: let go");
+        Check(HiddenPeople.Decide(true, 50) == HiddenPeople.Fate.Keep && HiddenPeople.Decide(true, 240) == HiddenPeople.Fate.Keep, "near: kept hidden (the clear reaches 200 m)");
+        Check(HiddenPeople.Decide(true, 251) == HiddenPeople.Fate.Release, "far behind: let go");
         Check(HiddenPeople.ReleaseRadius > 200f, "a gap after the clear's 200 m, so nobody flickers at the edge");
     }
 
