@@ -100,6 +100,7 @@ static class NetTests
         Run("relay: 4-player stale-slot rebind, lost-host name check, and keepalive roster self-heal", RelayFourPlayerStaleRebind);
         Run("relay: a NAT rebind replaces the old seat (same id and role, no ghost); same-name players on one network still get in", RelayNatRebind);
         Run("connect help: refusals and drops say what to do", ConnectHelpTexts);
+        Run("hidden people: gone ones forgotten, far ones let go, near ones kept", HiddenPeopleFates);
         Run("tables: our game goes out at the start, every 5 s, and as \"\" once at the end", TableNotices);
         Run("tables: the house's card players sit, play, settle and make room for a partner", TableHouseBots);
         Run("tables: partners' games from known names only, forgotten after 15 s or when they leave", TablePartners);
@@ -3801,6 +3802,14 @@ static class NetTests
         t += 1; r.Handle(Protocol.State(At(1, 5)), u1);
         var w2 = Join(r, u2, "User");
         Check(w2 != null && w2.MyId == 2 && r.PlayerCount == 2, "a different player with the same name gets in after the wait");
+    }
+
+    static void HiddenPeopleFates()
+    {
+        Check(HiddenPeople.Decide(false, 0) == HiddenPeople.Fate.Forget, "a handle that's gone is forgotten");
+        Check(HiddenPeople.Decide(true, 50) == HiddenPeople.Fate.Keep && HiddenPeople.Decide(true, 250) == HiddenPeople.Fate.Keep, "near: kept hidden (the clear reaches 200 m)");
+        Check(HiddenPeople.Decide(true, 301) == HiddenPeople.Fate.Release, "far behind: let go");
+        Check(HiddenPeople.ReleaseRadius > 200f, "a gap after the clear's 200 m, so nobody flickers at the edge");
     }
 
     static void ConnectHelpTexts()
