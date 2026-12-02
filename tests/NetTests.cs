@@ -3318,6 +3318,16 @@ static class NetTests
         var cast = Conversations.Cast("winter1", "JOHN");
         Check(cast[0] == "JOHN" && cast.Contains("DUTCH") && cast.Contains("WNT1_BRAWLER") && cast.Contains("ARTHUR"), "cast: host's name first, gang and the mission's own: " + string.Join(",", cast));
         Check(cast.Count == cast.Distinct(StringComparer.OrdinalIgnoreCase).Count() && cast.Count <= Conversations.MaxCast, "cast has no repeats and stays under the cap");
+        var mud3 = Conversations.Cast("mudtown3", "ARTHUR");
+        Check(mud3.Contains("MUD3_EventPed") && mud3.Contains("VAL_General_Store") && mud3.Contains("MT3_Guest1") && mud3.Contains("UNCLE"),
+              "mudtown3's speakers with lower case letters (the roadside stranger in MUD3_RE_INITIAL) are in its cast: " + string.Join(",", mud3));
+        foreach (var line in ConversationData.Lines)
+        {
+            var f = line.Split('|');
+            var all = Conversations.Cast(f[0], "JOHN");
+            Check(f[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).All(n => all.Contains(n, StringComparer.OrdinalIgnoreCase)),
+                  "the cap never drops a mission's own speaker: " + f[0]);
+        }
         Check(Conversations.ModelsOf("MICAH_BELL").Contains("CS_micahbell") && Conversations.ModelsOf("WNT1_BRAWLER").Length == 0, "speaker models");
         Check(Conversations.PlayerName(true) == "JOHN" && Conversations.PlayerName(false) == "ARTHUR", "player names");
 
