@@ -174,9 +174,9 @@ namespace RDR2Coop.Mod
                 Blips.Mine.Add(b);
                 Blips.Note(b);
                 _blips.Add(b);
+                _shown.Add(g);
             }
-            _shown.AddRange(want);
-            CoopScript.Log($"objectives: {name} on our map: {string.Join("; ", want)}");
+            CoopScript.Log($"objectives: {name} on our map: {string.Join("; ", _shown)}");
         }
 
         public void Clear()

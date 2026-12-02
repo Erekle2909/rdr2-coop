@@ -52,6 +52,7 @@ namespace RDR2Coop.Mod
         static string _label;
         long _createdMs;
         bool _hidMe;
+        int _hidMount;
         string _failedLabel, _playing;
         readonly HashSet<string> _requested = new HashSet<string>();
         long _endedMs = -1;
@@ -298,6 +299,13 @@ namespace RDR2Coop.Mod
                 ENTITY.SET_ENTITY_VISIBLE(me, false);   // the host's stand-in plays the host's part; we watch
                 ENTITY.SET_ENTITY_COLLISION(me, false, false);
                 _hidMe = true;
+                int mount = PED.IS_PED_ON_MOUNT(me) ? PED.GET_MOUNT(me) : (Game.Player.ActiveHorse?.Handle ?? 0);
+                if (Peds.Exists(mount) && !Scripted.Contains(mount))
+                {
+                    ENTITY.SET_ENTITY_VISIBLE(mount, false);
+                    ENTITY.SET_ENTITY_COLLISION(mount, false, false);
+                    _hidMount = mount;
+                }
                 ANIMSCENE.START_ANIM_SCENE(_scene);
                 _started = true;
                 CoopScript.Log($"cutscene: {_label} started here {now - _createdMs} ms after the notice, the host at {hostTime:0.0} s");
@@ -339,6 +347,7 @@ namespace RDR2Coop.Mod
 
         public void Stop(string why)
         {
+            if (why == "session ended") { _last = null; _failedLabel = null; }
             if (why != null && _scene != 0) CoopScript.Log($"cutscene: {_label} stopped here ({why})");
             if (_scene != 0 && ANIMSCENE.DOES_ANIM_SCENE_EXIST(_scene)) { ANIMSCENE.ABORT_ANIM_SCENE(_scene, false); ANIMSCENE._DELETE_ANIM_SCENE(_scene); }
             _scene = 0; _started = false; _label = null; HostBound = false;
@@ -347,6 +356,15 @@ namespace RDR2Coop.Mod
                     TASK.CLEAR_PED_TASKS(h, false, false);
             Scripted.Clear();
             SuppressedMirrorIds.Clear();
+            if (_hidMount != 0)
+            {
+                if (Peds.Exists(_hidMount))
+                {
+                    ENTITY.SET_ENTITY_COLLISION(_hidMount, true, true);
+                    ENTITY.SET_ENTITY_VISIBLE(_hidMount, true);
+                }
+                _hidMount = 0;
+            }
             if (_hidMe)
             {
                 int me = PLAYER.PLAYER_PED_ID();

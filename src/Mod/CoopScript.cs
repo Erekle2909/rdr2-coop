@@ -314,8 +314,8 @@ namespace RDR2Coop.Mod
                     var rooms = new List<Room>();
                     try { rooms.AddRange(RoomList.QueryLan(ServerLink.DefaultPort)); } catch (Exception e) { Log("room by name, home network: " + e.Message); }
                     try { if (!string.IsNullOrEmpty(_listServer)) rooms.AddRange(RoomList.FetchOnline(_listServer)); } catch (Exception e) { Log("room by name, online list: " + e.Message); }
-                    _roomByName = RoomList.FindByName(rooms, wanted) ?? new Room { Name = null };
                     _roomByNameWanted = wanted;
+                    _roomByName = RoomList.FindByName(rooms, wanted) ?? new Room { Name = null };
                 });
                 server = "127.0.0.1";
             }
@@ -518,6 +518,10 @@ namespace RDR2Coop.Mod
             _companions.Clear();
             _chat.Clear();
             if (_down.IsDown) _down.GetUp(null, "disconnected");
+            _down.Guard(false);
+            _hostWasDeadOrFaded = false;
+            _lastHostPos = null;
+            _ffChecks.Clear();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _remotes.Clear();
             _assist.Clear();
@@ -629,6 +633,9 @@ namespace RDR2Coop.Mod
             {
                 _hostWorld?.OnRosterLeft(id);
                 _owned.DropGuest(id, _clock.ElapsedMilliseconds);   // its migration loans end (its mirror's Clear hands the peds back)
+                if (_bubbleMirrors.TryGetValue(id, out var bm)) { bm.Clear(); _bubbleMirrors.Remove(id); }
+                _linked.Remove(id);
+                _doubles.Forget(id);
                 _remotes[id].Puppet?.Delete();
                 Blips.Remove(ref _remotes[id].FarBlip);
                 _remotes.Remove(id);
@@ -771,7 +778,9 @@ namespace RDR2Coop.Mod
             // Every player in the session has to have it on (StateFlags.Bubbles), or the old shared area runs for everyone
             // (someone still joining, with no state yet, doesn't flip it off for a frame).
             bool everyone = _link.Roster.Where(p => p.Id != myId).All(p => !_remotes.TryGetValue(p.Id, out var br) || !br.HasLast || (br.Last.Flags & StateFlags.Bubbles) != 0);
-            bool bubble = Sync.Bubbles && everyone && !Bubbles.StrictFollow(_link.IAmHost, _party.IsMember, hostInMission, nearHost);
+            bool strictFollow = Bubbles.StrictFollow(_link.IAmHost, _party.IsMember, hostInMission, nearHost)
+                             || Bubbles.StrictFollowHost(_link.IAmHost, _party.IsHosting, MissionProbe.StoryMission);
+            bool bubble = Sync.Bubbles && everyone && !strictFollow;
             if (bubble != _bubbleMode)
             {
                 Log(bubble ? "bubbles: on (our own world runs, linked players' worlds show alongside)"
@@ -888,11 +897,17 @@ namespace RDR2Coop.Mod
                 if (scripted)
                 {
                     Blips.Remove(ref r.FarBlip);
+                    if (Cutscenes.Active && Peds.Exists(r.Puppet.HorseHandle) && !Cutscenes.Scripted.Contains(r.Puppet.HorseHandle))
+                    {
+                        ENTITY.SET_ENTITY_VISIBLE(r.Puppet.HorseHandle, false);
+                        ENTITY.SET_ENTITY_COLLISION(r.Puppet.HorseHandle, false, false);
+                        r.CutsceneHid = true;
+                    }
                     puppets[kv.Key] = r.Puppet;
                     continue;
                 }
-                bool hideUnboundHost = Cutscenes.Active && !_link.IAmHost && kv.Key == _link.HostId && !Cutscenes.HostBound;
-                if (hideUnboundHost)
+                bool hideForCutscene = Cutscenes.Active && !_link.IAmHost;
+                if (hideForCutscene)
                 {
                     if (r.Puppet != null && r.Puppet.Exists)
                     {
@@ -1082,11 +1097,28 @@ namespace RDR2Coop.Mod
 
             Trace("tick: down");
             // Down / revive.
+            if (!_link.IAmHost && hostState.HasValue)
+            {
+                var hs = hostState.Value;
+                bool hostDeadOrFaded = (hs.Flags & (StateFlags.Dead | StateFlags.ScreenFaded)) != 0;
+                bool hostTeleported = _lastHostPos.HasValue && Vec3.Distance(_lastHostPos.Value, hs.Position) > 30f;
+                if (_down.IsDown && _party.IsMember && ((!hostDeadOrFaded && _hostWasDeadOrFaded) || hostTeleported))
+                    _down.GetUp(hostTeleported ? ToGame(hs.Position) + new Vector3(2f, 2f, 0f) : (Vector3?)null, "mission checkpoint restarted");
+                _hostWasDeadOrFaded = hostDeadOrFaded;
+                _lastHostPos = hs.Position;
+            }
             Vector3? ownerPos = owner != myId && _remotes.TryGetValue(owner, out var or) && or.HasLast ? ToGame(or.Last.Position) : (Vector3?)null;
             bool ownerHidden = owner != myId && _remotes.TryGetValue(owner, out var oh) && oh.HasLast && (oh.Last.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0;
             // Party down (26 Oct): everyone in the session can go down; the game's own death only once all are down.
+            // During a host story mission, only nearby party members count so distant players can't stall mission retry.
             var partnerIds = _link.Roster.Where(p => p.Id != myId).Select(p => p.Id).ToList();
-            bool allOthersDown = PartyDown.AllDown(partnerIds.Select(id => _remotes.TryGetValue(id, out var dr) && dr.HasLast && (dr.Last.Flags & (StateFlags.Downed | StateFlags.Dead)) != 0));
+            if (_link.IAmHost && MissionProbe.StoryMission && _party.IsHosting)
+            {
+                partnerIds = partnerIds.Where(id => _party.Members.Contains(id)
+                    && _remotes.TryGetValue(id, out var pr) && pr.HasLast
+                    && Vec3.Distance(pr.Last.Position, myPos) <= Authority.LeaveRadius).ToList();
+            }
+            bool allOthersDown = partnerIds.Count > 0 && PartyDown.AllDown(partnerIds.Select(id => _remotes.TryGetValue(id, out var dr) && dr.HasLast && (dr.Last.Flags & (StateFlags.Downed | StateFlags.Dead)) != 0));
             bool fight = bubble ? _owned.CombatNear(me.Position, 60f, now) || _bubbleMirrors.Values.Any(m => m.CombatNear(me.Position, 150f))
                        : owner != myId ? _mirror.CombatNear(me.Position, 150f) : _owned.CombatNear(me.Position, 60f, now);
             if (!TableGames.Busy) _down.Tick(owner != myId, ownerPos, fight, ownerHidden, _link.NameOf(owner), partnerIds.Count, allOthersDown, now);
@@ -1227,21 +1259,27 @@ namespace RDR2Coop.Mod
         // A partner's shot on us: its bullet is fired at the hit bone for the game's own impact and flinch.
         // Half a second later we check it landed; if it missed (cover, a bone that moved), the damage goes in directly.
         struct FfCheck { public int Health, Damage, Bone, Inflictor; public long AtMs; public bool Applied; }
-        FfCheck _ffCheck;
+        readonly List<FfCheck> _ffChecks = new List<FfCheck>();
+        bool _hostWasDeadOrFaded;
+        Vec3? _lastHostPos;
 
         void CheckFriendlyFireLanded(Ped me, long now)
         {
-            if (_ffCheck.AtMs == 0 || now - _ffCheck.AtMs < 500) return;
-            var c = _ffCheck;
-            _ffCheck = default;
-            if (me == null || !me.Exists()) return;
-            int health = ENTITY.GET_ENTITY_HEALTH(me.Handle);
-            if (!c.Applied && health >= c.Health && !me.IsDead)
+            if (_ffChecks.Count == 0) return;
+            for (int i = _ffChecks.Count - 1; i >= 0; i--)
             {
-                PED.APPLY_DAMAGE_TO_PED(me.Handle, c.Damage, 0, c.Bone, Peds.Exists(c.Inflictor) ? c.Inflictor : 0);
-                Log($"friendly fire: the bullet missed, damage applied directly (health {c.Health} -> {ENTITY.GET_ENTITY_HEALTH(me.Handle)})");
+                var c = _ffChecks[i];
+                if (now - c.AtMs < 500) continue;
+                _ffChecks.RemoveAt(i);
+                if (me == null || !me.Exists()) continue;
+                int health = ENTITY.GET_ENTITY_HEALTH(me.Handle);
+                if (!c.Applied && health >= c.Health && !me.IsDead)
+                {
+                    PED.APPLY_DAMAGE_TO_PED(me.Handle, c.Damage, 0, c.Bone, Peds.Exists(c.Inflictor) ? c.Inflictor : 0);
+                    Log($"friendly fire: the bullet missed, damage applied directly (health {c.Health} -> {ENTITY.GET_ENTITY_HEALTH(me.Handle)})");
+                }
+                else Log($"friendly fire: health {c.Health} -> {health}");
             }
-            else Log($"friendly fire: health {c.Health} -> {health}");
         }
 
         // A hit on one of our NPCs (when our game runs the area), a partner's friendly-fire shot on us,
@@ -1261,7 +1299,7 @@ namespace RDR2Coop.Mod
                     // Burning here: our fire burns it (a partner's fire bottle is made here too), so their copy's burns would count twice.
                     if (Sync.Explosions && Peds.Exists(victim) && FIRE.IS_ENTITY_ON_FIRE(victim)) return;
                     _law.BeforeGuestHit(from, victim, _clock.ElapsedMilliseconds);   // the crime is theirs, not ours
-                    _owned.ApplyHit(hit, r.Puppet);
+                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet));
                 }
                 return;
             }
@@ -1285,7 +1323,7 @@ namespace RDR2Coop.Mod
                 sr.Puppet?.FlashThreat(me.Position);
                 if (_down.WouldFinish(dmg)) { _down.GoDown($"shot by {_link.NameOf(from)}"); return; }
                 bool shotFx = false;
-                _ffCheck = new FfCheck { Health = ENTITY.GET_ENTITY_HEALTH(me.Handle), Damage = dmg, Bone = hit.Bone, Inflictor = inflictor, AtMs = nowMs };
+                var check = new FfCheck { Health = ENTITY.GET_ENTITY_HEALTH(me.Handle), Damage = dmg, Bone = hit.Bone, Inflictor = inflictor, AtMs = nowMs };
                 if (inflictor != 0 && WEAPON.IS_WEAPON_VALID(hit.Weapon) && (WEAPON.IS_WEAPON_A_GUN(hit.Weapon) || WEAPON.IS_WEAPON_BOW(hit.Weapon)))
                 {
                     // Shoot a full-damage bullet through the actual hit bone (default ID_SKEL_SPINE3 = 14413) from the
@@ -1301,7 +1339,9 @@ namespace RDR2Coop.Mod
                     MISC.SHOOT_SINGLE_BULLET_BETWEEN_COORDS(fromPos, toPos, dmg, true, hit.Weapon, inflictor, true, false, -1f, false);
                     shotFx = true;
                 }
-                if (!shotFx) { PED.APPLY_DAMAGE_TO_PED(me.Handle, dmg, 0, hit.Bone, inflictor); _ffCheck.Applied = true; }
+                if (!shotFx) { PED.APPLY_DAMAGE_TO_PED(me.Handle, dmg, 0, hit.Bone, inflictor); check.Applied = true; }
+                if (_ffChecks.Count >= 16) _ffChecks.RemoveAt(0);
+                _ffChecks.Add(check);
                 return;
             }
             // Only the game that runs our area has NPCs that can reach us.
@@ -1416,7 +1456,9 @@ namespace RDR2Coop.Mod
             if (e.KeyCode == _nemesisKey && _enrage.RequestList(_link)) { Say($"Co-op: asking {_link.NameOf(_link.HostId)}'s enRage about your nemeses"); return; }
             if (e.KeyCode == _reviveKey)
             {
-                byte target = DownedNear(Game.Player.Character.Position);
+                var me = Game.Player.Character;
+                if (me == null || !me.Exists()) return;
+                byte target = DownedNear(me.Position);
                 if (target == 0) { Say("Co-op: nobody down within reach"); return; }
                 _link.SendParty(new PartyMsg { Kind = PartyKind.Revive, Members = new List<byte> { target } });
                 Say($"Co-op: you revived {_link.NameOf(target)}");
@@ -1425,7 +1467,7 @@ namespace RDR2Coop.Mod
             }
             if (_ride.OnKey(e.KeyCode)) return;
             if (!Activities.Busy && _assist.OnKey(e.KeyCode)) return;
-            if (e.KeyCode == Keys.Y || e.KeyCode == Keys.N) _party.OnKey(e.KeyCode, _link);
+            if (e.KeyCode == Keys.Y || e.KeyCode == Keys.N) _party.OnKey(e.KeyCode, _link, _clock.ElapsedMilliseconds);
             if (e.KeyCode == _statusKey)
             {
                 if (_browserKey == Keys.None && Environment.TickCount - _lastStatusKey < 3000)
@@ -1457,6 +1499,7 @@ namespace RDR2Coop.Mod
             {
                 // Testing aid: a coach (or cart) with its horses, 8 m ahead.
                 var me = Game.Player.Character;
+                if (me == null || !me.Exists()) return;
                 var at = me.Position + me.ForwardVector * 8f;
                 foreach (var name in new[] { "stagecoach001x", "cart01", "wagon02x" })
                 {
@@ -1475,7 +1518,8 @@ namespace RDR2Coop.Mod
             {
                 // Testing aid: a passenger train at our feet (stand on the rails), rolling at 8 m/s.
                 var me = Game.Player.Character;
-                int train = TrainConfigs.Create(TrainConfigs.Default, me.Position, true, true);
+                if (me == null || !me.Exists()) return;
+                int train = TrainConfigs.Create(TrainConfigs.Default, me.Position, true, true, true);
                 if (train == 0) { Say("Co-op: no train - see RDR2Coop.log"); return; }
                 VEHICLE.SET_TRAIN_SPEED(train, 8f);
                 VEHICLE.SET_TRAIN_CRUISE_SPEED(train, 8f);
@@ -1487,6 +1531,7 @@ namespace RDR2Coop.Mod
             {
                 // To the nearest other player we can see.
                 var me = Game.Player.Character;
+                if (me == null || !me.Exists()) return;
                 var target = _remotes.Values.Where(r => r.Puppet != null && r.Puppet.Exists)
                     .OrderBy(r => r.Puppet.Position.DistanceTo(me.Position)).FirstOrDefault();
                 if (target == null) { Say("Co-op: nobody close enough to teleport to"); return; }
@@ -1523,11 +1568,13 @@ namespace RDR2Coop.Mod
             _modTables.Clear(_link);   // we get up; the table we host closes
             _chat.Clear();
             if (_down != null && _down.IsDown) _down.GetUp(null, "co-op stopped");
+            _down?.Guard(false);
             _link?.Dispose();
             _builtIn?.Dispose();
             _updater?.Stop();
             AppDomain.CurrentDomain.SetData("rdr2coop.puppets", null);
             AppDomain.CurrentDomain.SetData("rdr2coop.copies", null);
+            AppDomain.CurrentDomain.SetData("rdr2coop.puppetNames", null);
         }
 
         // Too far away for a puppet: a named marker at where they are, moved once a

@@ -149,7 +149,7 @@ namespace RDR2Coop.Mod
         }
 
         // While a partner can still revive us, the game's respawn after a death waits and its death camera stays off.
-        void Guard(bool on)
+        public void Guard(bool on)
         {
             if (on) CAM._SET_START_CINEMATIC_DEATH_CAM(false);
             if (on == _guarding) return;

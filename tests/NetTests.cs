@@ -95,6 +95,7 @@ static class NetTests
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
+        Run("relay: 4-player stale-slot rebind, lost-host name check, and keepalive roster self-heal", RelayFourPlayerStaleRebind);
         Run("tables: our game goes out at the start, every 5 s, and as \"\" once at the end", TableNotices);
         Run("tables: the house's card players sit, play, settle and make room for a partner", TableHouseBots);
         Run("tables: partners' games from known names only, forgotten after 15 s or when they leave", TablePartners);
@@ -179,6 +180,7 @@ static class NetTests
                 string s = builtIn ? "built-in server" : "relay.py";
                 Run(s + ": join, roster, first in hosts", () => ServerJoin(server.Port));
                 Run(s + ": positions, NPC updates and hits reach the right game", () => ServerRouting(server.Port));
+                Run(s + ": 4-player mission fan-out: notices, multi-packet world, concurrent hits, mid-mission rejoin", () => ServerFourPlayerMission(server.Port));
                 Run(s + ": friendly fire: the setting and a partner's shot reach the target with weapon and bone", () => ServerFriendlyFire(server.Port));
                 Run(s + ": wrong password refused", () => ServerWrongPassword(server.Port));
                 Run(s + ": alone you stay connected (keepalive); a server that forgot you is rejoined cleanly", () => ServerKeepalive(server));
@@ -2480,6 +2482,12 @@ static class NetTests
         Check(!asm.Add(1, P(2, 0), out _), "repeat after completion ignored");
         Check(!asm.Add(2, P(3, 0), out _) && asm.Add(1, P(3, 0), out _) == false, "senders kept apart");
         Check(asm.Add(2, P(3, 1), out _), "sender 2 completes its own");
+        // Sender restarts and reclaims its id: seq jumps back past SeqResetGap (100) and recovers instead of freezing.
+        Check(!asm.Add(1, P(500, 0), out _) && asm.Add(1, P(500, 1), out whole) && whole.Seq == 500, "seq 500 completes");
+        Check(!asm.Add(1, P(450, 0), out _) && !asm.Add(1, P(450, 1), out _), "normal late seq within gap still dropped");
+        Check(!asm.Add(1, P(1, 0), out _) && asm.Add(1, P(1, 1), out whole) && whole.Seq == 1, "large seq drop treated as sender restart");
+        asm.Clear();
+        Check(!asm.Add(2, P(1, 0), out _) && asm.Add(2, P(1, 1), out whole) && whole.Seq == 1, "Clear resets all senders");
     }
 
     static void HitRoundTrip()
@@ -2514,6 +2522,9 @@ static class NetTests
         Check(p.To == 3 && p.Notice.Kind == NoticeKind.Nemeses && p.Notice.Text == "Bill Dunn - rank 2\nÉmile - rank 1", "fields + utf8");
         var big = Protocol.NoticePacket(new NoticeMsg { Text = new string('x', 5000) }, 255);
         Check(Protocol.Read(big, big.Length).Notice.Text.Length == NoticeMsg.MaxBytes, "cut to the limit when sent");
+        var utf8Cut = Protocol.NoticePacket(new NoticeMsg { Text = new string('x', NoticeMsg.MaxBytes - 1) + "é" }, 255);
+        var utf8Back = Protocol.Read(utf8Cut, utf8Cut.Length).Notice.Text;
+        Check(utf8Back.Length == NoticeMsg.MaxBytes - 1 && !utf8Back.Contains('\uFFFD'), "multi-byte UTF-8 not split at byte limit");
         var raw = (byte[])b.Clone();
         raw[8] = 0xFF; raw[9] = 0xFF;   // claim 65535 bytes of text
         Check(Protocol.Read(raw, raw.Length) == null, "oversized length rejected");
@@ -3139,19 +3150,39 @@ static class NetTests
         Check(Conversations.State(true, true, 2) == (false, false), "playing");
         Check(Conversations.State(true, false, 2) == (false, true), "created, not playing, has a line: paused (as PAUSE leaves it)");
         Check(Conversations.State(true, false, -1) == (true, false), "created, no line, not playing: over");
-        Check(Conversations.Skip(3, 0) == 3 && Conversations.Skip(1, 2) == 0 && Conversations.Skip(4, -1) == 0, "late join skip");
+        Check(Conversations.Skip(3, 0) == 3 && Conversations.Skip(1, 2) == 0 && Conversations.Skip(4, -1) == 0
+              && Conversations.Skip(100, 0) == 50 && Conversations.Skip(20, 5) == 15, "late join skip and cap");
+        Check(ConversationMsg.Read("talk winter1 " + new string('A', 32) + " 999 p ARTHUR") != null
+              && ConversationMsg.Read("talk winter1 " + new string('A', 33) + " 0 p ARTHUR") == null
+              && ConversationMsg.Read("talk winter1 WNT1_SHORT -2 p ARTHUR") == null
+              && ConversationMsg.Read("talk winter1 WNT1_SHORT 1000 p ARTHUR") == null, "name length and line bounds");
     }
 
     static void ObjectiveTests()
     {
-        var t = Objectives.Parse(new[] { "a|143?", "b|49,194+6x3?", "bad", "c|x,5+0x2,7+2x99" });
+        var t = Objectives.Parse(new[] { "a|143?", "b|49,194+6x3?", "bad", "c|x,5+0x2,7+2x99", "d|10,10?" });
         Func<ObjectiveSlot[], string> show = s => string.Join(",", s.Select(x => x.Index + (x.OffEntitiesOnly ? "?" : "")));
-        Check(show(t["a"]) == "143?" && show(t["b"]) == "49,194?,200?,206?" && t["c"].Length == 0, "table parse: " + show(t["b"]));
-        Check(Objectives.Slots("mudtown3").Any(x => x.Index == 143 && x.OffEntitiesOnly) && Objectives.Slots("marston1").Any(x => x.Index == 541 && !x.OffEntitiesOnly)
-              && Objectives.Slots("marston5_1").Any(x => x.Index == 49), "known slots, mudtown3's shared with its coach");
+        Check(show(t["a"]) == "143?" && show(t["b"]) == "49,194?,200?,206?" && t["c"].Length == 0 && show(t["d"]) == "10?", "table parse: " + show(t["b"]));
+        Check(Objectives.Slots("mudtown3").Any(x => x.Index == 143 && !x.OffEntitiesOnly)
+              && Objectives.Slots("mudtown3").Any(x => x.Index == 144 && x.OffEntitiesOnly)
+              && Objectives.Slots("mudtown1").Any(x => x.Index == 394 && !x.OffEntitiesOnly)
+              && Objectives.Slots("utopia2").Any(x => x.Index == 93 && !x.OffEntitiesOnly)
+              && Objectives.Slots("marston1").Any(x => x.Index == 541 && !x.OffEntitiesOnly)
+              && Objectives.Slots("marston1").Any(x => x.Index == 993 && !x.OffEntitiesOnly)
+              && Objectives.Slots("winter4").Any(x => x.Index == 237 && !x.OffEntitiesOnly)
+              && Objectives.Slots("marston5_1").Any(x => x.Index == 49)
+              && Objectives.Slots("rcm_dutch11").Length > 0 && Conversations.Roots("rcm_dutch21").Contains("DCH2ARRIVE"),
+              "known slots incl. mudtown1, utopia2, marston1 993, winter4, and story rcm_*");
         var g1 = new[] { new Vec3(0, 0, 0), new Vec3(100, 0, 0) };
         Check(!Objectives.Changed(g1, new[] { new Vec3(3, 0, 0), new Vec3(100, 4, 0) }) && Objectives.Changed(g1, new[] { new Vec3(30, 0, 0), new Vec3(100, 0, 0) })
               && Objectives.Changed(g1, new[] { new Vec3(0, 0, 0) }), "a goal moved a little is the same goal");
+        Check(!Objectives.Changed(new[] { new Vec3(0, 0, 0) }, new[] { new Vec3(9.99f, 0, 0) })
+              && !Objectives.Changed(new[] { new Vec3(0, 0, 0) }, new[] { new Vec3(6f, 7.99f, 0) })
+              && Objectives.Changed(new[] { new Vec3(0, 0, 0) }, new[] { new Vec3(10f, 0, 0) })
+              && Objectives.Changed(new[] { new Vec3(0, 0, 0) }, new[] { new Vec3(6f, 8f, 0) }), "moving-goal 10 m boundary");
+        Check(!Objectives.Changed(new[] { new Vec3(0, 0, 0) }, new[] { new Vec3(0, 0, 50) }), "2D distance: Z-only move keeps marker");
+        Check(Objectives.Changed(g1, new[] { new Vec3(100, 0, 0), new Vec3(0, 0, 0) }), "reordered goals count as changed");
+        Check(!Objectives.Changed(new Vec3[0], new Vec3[0]) && Objectives.Changed(new Vec3[0], new[] { new Vec3(1, 0, 0) }), "empty goal transitions");
         Check(Objectives.Slots("nope").Length == 0 && Objectives.Slots(null).Length == 0, "unknown mission");
         Check(Objectives.LooksLikeMarker(139267) && !Objectives.LooksLikeMarker(0) && !Objectives.LooksLikeMarker(-5) && !Objectives.LooksLikeMarker(0x1000000L)
               && !Objectives.LooksLikeMarker(0x100000000L), "marker handle shape");
@@ -3159,14 +3190,16 @@ static class NetTests
               && MissionMap.Handle(0x40490FDB) == 0, "a handle is the slot's lower half: leftovers above it don't hide it, floats aren't handles");
 
         var host = new Vec3(0, 0, 0);
-        var picked = Objectives.Pick(new[] { new Vec3(5, 0, 0), new Vec3(100, 0, 0), new Vec3(101, 0, 0), new Vec3(0, 0, 0), new Vec3(200, 50, 3),
-                                              new Vec3(float.NaN, 1, 1), new Vec3(300, 0, 0), new Vec3(400, 0, 0), new Vec3(500, 0, 0) }, host);
-        Check(picked.Count == Objectives.Max && picked[0].X == 100 && picked[1].X == 200 && picked[2].X == 300 && picked[3].X == 400,
-              "pick: near the host, repeats, the map's origin and NaN left out, at most 4: " + string.Join(";", picked.Select(p => p.X)));
+        var picked = Objectives.Pick(new[] { new Vec3(5, 0, 0), new Vec3(14.9f, 0, 0), new Vec3(15f, 0, 0), new Vec3(16.9f, 0, 0), new Vec3(17f, 0, 0),
+                                              new Vec3(0, 0, 0), new Vec3(200, 50, 3), new Vec3(float.NaN, 1, 1), new Vec3(20001f, 0, 0),
+                                              new Vec3(300, 0, 0), new Vec3(400, 0, 0) }, host);
+        Check(picked.Count == Objectives.Max && picked[0].X == 15f && picked[1].X == 17f && picked[2].X == 200f && picked[3].X == 300f,
+              "pick: near-host 15 m, dedupe 2 m, origin/NaN/out-of-bounds left out, capped at 4: " + string.Join(";", picked.Select(p => p.X)));
 
         var goals = new System.Collections.Generic.List<Vec3> { new Vec3(-325.2f, 802f, 118f), new Vec3(10, 20, 30) };
         var back = Objectives.Decode(Objectives.Encode(goals));
         Check(back != null && back.Count == 2 && Math.Abs(back[0].X + 325.2f) < 0.06f && back[1].Z == 30, "notice round trip: " + Objectives.Encode(goals));
+        Check(Objectives.Decode("goal 1 2 3\ngoal 4 5 6\ngoal 7 8 9\ngoal 10 11 12\ngoal 13 14 15")?.Count == Objectives.Max, "decode caps at 4 goals");
         Check(Objectives.Decode("")?.Count == 0 && Objectives.Decode(null)?.Count == 0, "empty: no objective now");
         Check(Objectives.Decode("goal 1 2") == null && Objectives.Decode("goal 1 2 NaN") == null && Objectives.Decode("goal 1 2 99999") == null
               && Objectives.Decode("walk 1 2 3") == null, "bad notices refused");
@@ -3275,6 +3308,8 @@ static class NetTests
               && !Bubbles.BlockSpawning(2, me, 1, new System.Collections.Generic.Dictionary<byte, OtherPlayer> { { 3, new OtherPlayer { Position = new Vec3(50, 0, 0) } } }), "two guests: the lower id spawns");
         Check(Bubbles.StrictFollow(false, true, true, true) && !Bubbles.StrictFollow(true, true, true, true) && !Bubbles.StrictFollow(false, false, true, true)
               && !Bubbles.StrictFollow(false, true, false, true) && !Bubbles.StrictFollow(false, true, true, false), "strict follow only for a party guest near the host in the host's story mission");
+        Check(Bubbles.StrictFollowHost(true, true, true) && !Bubbles.StrictFollowHost(false, true, true)
+              && !Bubbles.StrictFollowHost(true, false, true) && !Bubbles.StrictFollowHost(true, true, false), "host strict follow only while hosting a party in a story mission");
     }
 
     static ulong[] TestWorld(int seed)
@@ -3581,6 +3616,37 @@ static class NetTests
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "too late (2 minutes): the stand-in keeps it");
     }
 
+    static void RelayFourPlayerStaleRebind()
+    {
+        double t = 0;
+        var r = new Relay("pw", () => t, null);
+        var a = Addr("10.0.0.1", 1); var b = Addr("10.0.0.2", 2); var c = Addr("10.0.0.3", 3); var d = Addr("10.0.0.4", 4);
+        Join(r, a, "Host", prefer: true); Join(r, b, "G1"); Join(r, c, "G2"); Join(r, d, "G3");
+        Check(r.PlayerCount == 4, "4 players in");
+        // Keepalive Hello returns both Welcome and Roster so dropped Roster self-heals.
+        var ka = r.Handle(Protocol.Hello("G1", false), b);
+        Check(First(ka, PacketType.Welcome, b) != null && First(ka, PacketType.Roster, b) != null, "keepalive Hello returns Welcome and Roster");
+        // A 5th player is rejected while all 4 are active.
+        var e = Addr("10.0.0.5", 5);
+        var ch = First(r.Handle(Protocol.Hello("G4", false), e), PacketType.Challenge, e);
+        var rej = First(r.Handle(Protocol.Auth(ch.Nonce, "pw"), e), PacketType.Reject, e);
+        Check(rej != null && rej.Reason.Contains("full"), "5th player refused when full");
+        // G2 goes silent >2 s while the other 3 stay active; G2 reconnects from a new port on the same IP and replaces its stale slot.
+        t += 2.5;
+        r.Handle(Protocol.State(At(1, 5)), a); r.Handle(Protocol.State(At(1, 5)), b); r.Handle(Protocol.State(At(1, 5)), d);
+        var g2New = Join(r, Addr("10.0.0.3", 33), "G2");
+        Check(g2New != null && r.PlayerCount == 4, "stale G2 slot evicted on NAT rebind");
+        // lost_host is keyed by (ip, name): another player from the same IP does not steal host.
+        r = new Relay("pw", () => t, null);
+        Join(r, a, "Alice", prefer: true); Join(r, b, "Friend");
+        t += 5; r.Handle(Protocol.State(At(1, 5)), b);
+        t += 6; r.Expire();   // Alice drops, Friend stands in
+        var other = Join(r, Addr("10.0.0.1", 10), "Bob", prefer: true);
+        Check(other.HostId == 2, "different name from same IP does not steal lost host");
+        var alice = Join(r, Addr("10.0.0.1", 11), "Alice", prefer: true);
+        Check(alice.HostId == alice.MyId, "same IP and name reclaims host");
+    }
+
     // ---- card and table games (0.8.0) ----
     static void TableNotices()
     {
@@ -3841,6 +3907,61 @@ static class NetTests
         Check(hits.Exists(x => x.Item1 == "c" && x.Item2 == b.MyId && x.Item3.EntityId == 1), "b's hit reached c");
         Check(hits.Exists(x => x.Item1 == "b" && x.Item2 == a.MyId && x.Item3.Damage == 10), "a's hit reached b");
         Bye(a, b, c);
+    }
+
+    static void ServerFourPlayerMission(int port)
+    {
+        var a = Link(port, "Host"); var b = Link(port, "G1"); var c = Link(port, "G2"); var d = Link(port, "G3");
+        Check(PumpUntil(() => a.Roster.Count == 4 && b.Roster.Count == 4 && c.Roster.Count == 4 && d.Roster.Count == 4, a, b, c, d), "all 4 joined");
+        Check(a.IAmHost && !b.IAmHost && !c.IAmHost && !d.IAmHost && b.HostId == a.MyId && c.HostId == a.MyId && d.HostId == a.MyId, "one host, three guests");
+
+        var notices = new System.Collections.Generic.List<(string who, byte from, NoticeKind kind, string text)>();
+        var worlds = new System.Collections.Generic.List<(string who, byte from, int count)>();
+        var hits = new System.Collections.Generic.List<(byte from, Hit hit)>();
+        foreach (var (l, n) in new[] { (a, "a"), (b, "b"), (c, "c"), (d, "d") })
+        {
+            l.NoticeReceived += (from, msg) => notices.Add((n, from, msg.Kind, msg.Text));
+            l.WorldReceived += (from, w, t) => worlds.Add((n, from, w.Entities.Count));
+        }
+        a.HitReceived += (from, h) => hits.Add((from, h));
+
+        a.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, "talk braithwaites2 BRT2_intro1 0 p ARTHUR");
+        a.SendNotice(Protocol.Broadcast, NoticeKind.Objective, "goal 1700.3 -1387.7 43.0");
+        a.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, "scene MUD3_MCS2 NormalStart 1.0 0 0 0 0 0 0");
+        var big = new System.Collections.Generic.List<EntityState>();
+        for (ushort i = 1; i <= 48; i++) big.Add(Ent(i, i));
+        a.SendWorld(new WorldSnapshot { Seq = 1, Entities = big });
+        b.SendHit(a.MyId, 11, 25, 0);
+        c.SendHit(a.MyId, 12, 30, 0);
+        d.SendHit(a.MyId, 13, 35, 0);
+
+        Check(PumpUntil(() => notices.Count >= 9 && worlds.Count >= 3 && hits.Count >= 3, a, b, c, d), "4-player broadcast and hits delivered");
+        Thread.Sleep(80); foreach (var l in new[] { a, b, c, d }) l.Poll(Clock.ElapsedMilliseconds);
+        Check(notices.All(x => x.who != "a" && x.from == a.MyId), "broadcast notices reached guests only, from host");
+        foreach (var who in new[] { "b", "c", "d" })
+        {
+            Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Conversation && x.text.Contains("BRT2_intro1")), who + " got dialogue");
+            Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Objective && x.text.Contains("1700.3")), who + " got objective");
+            Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Cutscene && x.text.Contains("MUD3_MCS2")), who + " got cutscene");
+            Check(worlds.Exists(x => x.who == who && x.from == a.MyId && x.count == 48), who + " got full 48-entity world");
+        }
+        Check(hits.Count == 3 && hits.Exists(x => x.from == b.MyId && x.hit.EntityId == 11)
+              && hits.Exists(x => x.from == c.MyId && x.hit.EntityId == 12)
+              && hits.Exists(x => x.from == d.MyId && x.hit.EntityId == 13), "all 3 concurrent guest hits reached host once: " + hits.Count);
+
+        // Mid-mission leave and rejoin for G2.
+        Bye(c);
+        Check(PumpUntil(() => a.Roster.Count == 3 && b.Roster.Count == 3 && d.Roster.Count == 3, a, b, d), "G2 left, 3 remain");
+        var c2 = Link(port, "G2");
+        var c2Notices = new System.Collections.Generic.List<NoticeMsg>();
+        int c2WorldCount = 0;
+        c2.NoticeReceived += (from, msg) => { if (from == a.MyId) c2Notices.Add(msg); };
+        c2.WorldReceived += (from, w, t) => { if (from == a.MyId) c2WorldCount = w.Entities.Count; };
+        Check(PumpUntil(() => a.Roster.Count == 4 && b.Roster.Count == 4 && c2.Roster.Count == 4 && d.Roster.Count == 4, a, b, c2, d), "G2 rejoined");
+        a.SendNotice(Protocol.Broadcast, NoticeKind.Objective, "goal 1800.0 -1400.0 44.0");
+        a.SendWorld(new WorldSnapshot { Seq = 2, Entities = big });
+        Check(PumpUntil(() => c2Notices.Exists(n => n.Kind == NoticeKind.Objective && n.Text.Contains("1800.0")) && c2WorldCount == 48, a, b, c2, d), "rejoined G2 gets notices and world");
+        Bye(a, b, c2, d);
     }
 
     static void ServerFriendlyFire(int port)

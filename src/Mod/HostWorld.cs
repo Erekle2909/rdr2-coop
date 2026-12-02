@@ -45,12 +45,14 @@ namespace RDR2Coop.Mod
         // left a guest in the host's story with saving unguarded) finishes the job.
         static readonly string LeaveFile = Path.Combine(Root, "leave.pending");
 
+        const int MaxPiecesPerTick = 16;
         // host
         readonly Dictionary<byte, Queue<string>> _outgoing = new Dictionary<byte, Queue<string>>();
         readonly Dictionary<byte, (uint id, List<string> pieces)> _transfers = new Dictionary<byte, (uint, List<string>)>();
         readonly HashSet<byte> _guests = new HashSet<byte>();
         ulong[] _sent, _scratch;
         uint _seq, _transfer;
+        int _rrOffset;
         long _lastDiffMs, _lastSumsMs, _lastPieceMs;
 
         // guest
@@ -90,14 +92,21 @@ namespace RDR2Coop.Mod
         void HostTick(ServerLink link, long now)
         {
             if (_guests.Count == 0 && _outgoing.Count == 0) { _sent = null; return; }
-            if (now - _lastPieceMs >= 100)   // full transfers, paced
+            if (now - _lastPieceMs >= 100 && _outgoing.Count > 0)   // full transfers, globally paced round-robin across guests
             {
                 _lastPieceMs = now;
-                foreach (var kv in _outgoing.ToList())
+                var ids = _outgoing.Keys.ToList();
+                int sent = 0, idx = _rrOffset % ids.Count;
+                while (sent < MaxPiecesPerTick && ids.Count > 0)
                 {
-                    for (int i = 0; i < WorldShare.PiecesPerTick && kv.Value.Count > 0; i++) link.SendNotice(kv.Key, NoticeKind.WorldShare, kv.Value.Dequeue());
-                    if (kv.Value.Count == 0) _outgoing.Remove(kv.Key);
+                    if (idx >= ids.Count) idx = 0;
+                    byte id = ids[idx];
+                    var q = _outgoing[id];
+                    if (q.Count > 0) { link.SendNotice(id, NoticeKind.WorldShare, q.Dequeue()); sent++; }
+                    if (q.Count == 0) { _outgoing.Remove(id); ids.RemoveAt(idx); }
+                    else idx++;
                 }
+                _rrOffset = ids.Count > 0 ? idx % ids.Count : 0;
             }
             if (_guests.Count == 0 || !Ready()) return;
             if (now - _lastDiffMs >= WorldShare.SendEveryMs)
@@ -117,7 +126,8 @@ namespace RDR2Coop.Mod
             if (now - _lastSumsMs >= WorldShare.SumsEveryMs && _sent != null)
             {
                 _lastSumsMs = now;
-                foreach (byte g in _guests) foreach (var l in WorldShare.Sums(_seq, _sent)) link.SendNotice(g, NoticeKind.WorldShare, l);
+                var sums = WorldShare.Sums(_seq, _sent);
+                foreach (byte g in _guests) foreach (var l in sums) link.SendNotice(g, NoticeKind.WorldShare, l);
             }
         }
 
@@ -135,7 +145,7 @@ namespace RDR2Coop.Mod
                     _transfers[from] = (_transfer, pieces);
                     _outgoing[from] = new Queue<string>(pieces);
                     _guests.Add(from);
-                    _sent = null;   // the next diff starts from the next read
+                    if (_sent == null) _sent = live;   // preserve diff baseline for already-joined guests
                     CoopScript.Log($"host world: sending our world to {link.NameOf(from)} ({pieces.Count} pieces)");
                     break;
                 case "miss":
@@ -233,13 +243,7 @@ namespace RDR2Coop.Mod
                 var w = _asm.Add(text);
                 if (w == null) return;
                 if (_asm.Model != (uint)MissionProbe.GInt(Model))
-                {
-                    CoopScript.Log($"host world: the host plays another character ({_asm.Model:X8}, we're {(uint)MissionProbe.GInt(Model):X8}): staying in our own world");
-                    CoopScript.Say($"Co-op: {link.NameOf(from)} plays a different character, so you stay in your own story for now");
-                    On = false;
-                    if (InHostStory) BeginLeave("the host plays another character"); else { _g = G.Off; _pending = null; }
-                    return;
-                }
+                    CoopScript.Log($"host world: the host plays another character ({_asm.Model:X8}, keeping our own {(uint)MissionProbe.GInt(Model):X8})");
                 _pending = w; _pendingOwn = false;
                 CoopScript.Log($"host world: {link.NameOf(from)}'s world is here (camp {(int)(uint)w[Camp - WorldLayout.First]}, ours {MissionProbe.GInt(Camp)})");
                 return;
@@ -488,6 +492,8 @@ namespace RDR2Coop.Mod
                     var mine = new ulong[WorldLayout.Total];
                     ReadLive(mine);
                     var world = _ownFromFile ? _pending : WorldLayout.Merge(_pending, mine);   // the checkpoint's own player as it is
+                    ulong hostModel = world[Model - WorldLayout.First];
+                    if (!_pendingOwn && !_ownFromFile) world[Model - WorldLayout.First] = mine[Model - WorldLayout.First];   // preserve guest's own character model across Arthur/John swaps
                     _ownFromFile = false;
                     int at = 0;
                     for (int k = 0; k < WorldLayout.Blocks.GetLength(0); k++)
@@ -498,6 +504,7 @@ namespace RDR2Coop.Mod
                         fixed (ulong* src = &world[at]) Buffer.MemoryCopy(src, dst, 8L * n, 8L * n);
                         at += n;
                     }
+                    if (!_pendingOwn) world[Model - WorldLayout.First] = hostModel;   // keep _world aligned with host for ChunkSum CRCs
                     *(int*)Ptr(Flags) |= 8 | 32 | 4096;   // restart from slot 1, rerun the spawn step; never 2 (a mission retry)
                     BRAIN.DISABLE_SCRIPT_BRAIN_SET(1);
                     BRAIN.DISABLE_SCRIPT_BRAIN_SET(2);
@@ -519,7 +526,7 @@ namespace RDR2Coop.Mod
                     *(int*)Ptr(Flags) &= ~4096;
                     CopyFlowToLive();
                     CoopScript.Log($"host world: restore finished in {t} ms (camp {MissionProbe.GInt(Camp)})");
-                    if (!_pendingOwn && _stateOf(_host) is PlayerState host) MissionParty.MoveTo(host);
+                    if (!_pendingOwn && _stateOf(_host) is PlayerState host) MissionParty.MoveTo(host, link?.MyId ?? (byte)0);
                     CAM.DO_SCREEN_FADE_IN(800);
                     Swapping = false;
                     _pending = null;
@@ -587,6 +594,7 @@ namespace RDR2Coop.Mod
             long* p = Ptr(WorldLayout.First), flow = Ptr(FlowLive);
             foreach (int g in globals)
             {
+                if (g == Model) continue;   // never overwrite guest's own character model from host diffs
                 long v = (long)_world[g - WorldLayout.First];
                 p[g - WorldLayout.First] = v;
                 if (flow != null && g >= FlowSave && g < FlowSave + FlowSlots) flow[g - FlowSave] = v;   // the running scripts read the flow here
