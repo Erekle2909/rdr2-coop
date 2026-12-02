@@ -68,8 +68,9 @@ namespace RDR2Coop.Net
             before.Count != now.Count || before.Zip(now, (a, b) => Dist(a, b) >= Moved).Any(x => x);
 
         /// <summary>A value from a marker slot worth asking the game about: the game's marker handles are positive and
-        /// well under 2^24 (seen 6659..226818); anything else is a slot used for something else at the time.</summary>
-        public static bool LooksLikeMarker(long v) => v > 0 && v < 0x1000000;
+        /// well under 2^24 (seen 6659..226818); anything else is a slot used for something else at the time.
+        /// Only the lower half counts (MissionMap.Handle): what the mission itself passes to the game.</summary>
+        public static bool LooksLikeMarker(long v) => MissionMap.Handle((ulong)v) != 0;
 
         /// <summary>The places to send: not the host's own wagon or horse (near the host), one of each place, at most Max.</summary>
         public static List<Vec3> Pick(IEnumerable<Vec3> markers, Vec3 host)

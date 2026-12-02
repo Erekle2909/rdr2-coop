@@ -3152,7 +3152,9 @@ static class NetTests
               && Objectives.Changed(g1, new[] { new Vec3(0, 0, 0) }), "a goal moved a little is the same goal");
         Check(Objectives.Slots("nope").Length == 0 && Objectives.Slots(null).Length == 0, "unknown mission");
         Check(Objectives.LooksLikeMarker(139267) && !Objectives.LooksLikeMarker(0) && !Objectives.LooksLikeMarker(-5) && !Objectives.LooksLikeMarker(0x1000000L)
-              && !Objectives.LooksLikeMarker(0x7FFFFFFF00000001L), "marker handle shape");
+              && !Objectives.LooksLikeMarker(0x100000000L), "marker handle shape");
+        Check(MissionMap.Handle(0x1A400008402UL) == 0x8402 && MissionMap.Handle(0x7FFFFFFF00000001UL) == 1 && MissionMap.Handle(0xFFFFFFFFUL) == 0
+              && MissionMap.Handle(0x40490FDB) == 0, "a handle is the slot's lower half: leftovers above it don't hide it, floats aren't handles");
 
         var host = new Vec3(0, 0, 0);
         var picked = Objectives.Pick(new[] { new Vec3(5, 0, 0), new Vec3(100, 0, 0), new Vec3(101, 0, 0), new Vec3(0, 0, 0), new Vec3(200, 50, 3),

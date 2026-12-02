@@ -15,6 +15,9 @@ namespace RDR2Coop.Mod
     sealed class MissionObjectives
     {
         public static bool On = true;
+        /// <summary>Testing ([Testing] MissionAutopilot): the host's player takes the mission's next step by itself (gets on
+        /// the marked wagon, drives to the marked place), so a test sees later objectives and talk with no one at the keys.</summary>
+        public static bool Autopilot;
         const string Style = "BLIP_STYLE_OBJECTIVE";
 
         /// <summary>Guest: the host's objective places we show (empty when none): Waypoints routes to the nearest.</summary>
@@ -28,6 +31,10 @@ namespace RDR2Coop.Mod
         ulong[] _buf = new ulong[0];
         readonly HashSet<string> _noTable = new HashSet<string>(), _why = new HashSet<string>();
         string _raw = "";
+        readonly List<Vec3> _onSomeone = new List<Vec3>();   // this read's markers on people or vehicles (for the autopilot)
+        long _pilotMs;
+        Vec3? _drivingTo;
+        string _pilotSaid;
 
         // Guest
         List<Vec3> _last = new List<Vec3>();
@@ -40,6 +47,7 @@ namespace RDR2Coop.Mod
             _lastMs = now;
             var goals = new List<Vec3>();
             if (On && hosting && link.Roster.Count >= 2 && mission != null) goals = Read(mission);
+            if (Autopilot && mission != null) { if (MissionProbe.InMissionScene) Said("in a story cutscene"); else Pilot(goals, now); }
             if (mission != _mission) { _mission = mission; if (mission != null) CoopScript.Log($"objectives: {mission} keeps its markers in {Objectives.Slots(mission).Length} slots"); }
             string text = Objectives.Encode(goals);
             if (text == _sent && (text.Length == 0 || now - _sentMs < Objectives.ResendMs)) return;
@@ -69,19 +77,63 @@ namespace RDR2Coop.Mod
             for (int at = 0; at < count; at += 16384)
                 if (ScriptMemory.Read(hash, first + at, _buf, at, Math.Min(16384, count - at)) <= 0) { Why(mission, "its statics couldn't be read"); return found; }
             var raw = new List<string>();
+            _onSomeone.Clear();
             foreach (var s in slots)
             {
                 ulong v = _buf[s.Index - first];
-                if (v != 0) raw.Add($"{s.Index}={v:X}");
-                if (!Objectives.LooksLikeMarker((long)v) || Blips.Mine.Contains((int)v) || !MAP.DOES_BLIP_EXIST((int)v)) continue;
-                if (s.OffEntitiesOnly && MAP._IS_BLIP_ATTACHED_TO_ANY_ENTITY((int)v)) continue;   // an enemy's, a friend's or the wagon's marker
-                found.Add(CoopScript.ToNet(MAP.GET_BLIP_COORDS((int)v)));
+                int b = MissionMap.Handle(v);
+                bool exists = b != 0 && !Blips.Mine.Contains(b) && MAP.DOES_BLIP_EXIST(b);
+                bool attached = exists && MAP._IS_BLIP_ATTACHED_TO_ANY_ENTITY(b);
+                if (v != 0) raw.Add($"{s.Index}={v:X}" + (exists ? (attached ? " (on someone)" : " (a place)") : ""));
+                if (!exists) continue;
+                if (attached) _onSomeone.Add(CoopScript.ToNet(MAP.GET_BLIP_COORDS(b)));
+                if (s.OffEntitiesOnly && attached) continue;   // an enemy's, a friend's or the wagon's marker
+                found.Add(CoopScript.ToNet(MAP.GET_BLIP_COORDS(b)));
             }
             // What the slots hold, when it changes (a few times a mission): shows a slot that holds something the table
             // didn't expect, or a mission that keeps its markers elsewhere.
             string rawText = string.Join(" ", raw.Take(24)) + (raw.Count > 24 ? $" (+{raw.Count - 24})" : "");
             if (rawText != _raw) { _raw = rawText; CoopScript.Log($"objectives: {mission} slots: {(rawText.Length == 0 ? "all empty" : rawText)}, {found.Count} marker(s)"); }
             return Objectives.Pick(found, CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())));
+        }
+
+        // Testing: the mission's next step. On foot by a marked vehicle: into its driver's seat. Driving with a marked
+        // place ahead: drive there (asked again when the place changes).
+        void Pilot(List<Vec3> goals, long now)
+        {
+            if (now - _pilotMs < 3000) return;
+            _pilotMs = now;
+            int me = PLAYER.PLAYER_PED_ID();
+            if (!PED.IS_PED_IN_ANY_VEHICLE(me, false))
+            {
+                _drivingTo = null;
+                if (_onSomeone.Count == 0) { Said("on foot, nothing marked on a vehicle"); return; }
+                // The marked vehicle is the one nearest a marker on someone (any other vehicle by it, a boat at a jetty, isn't).
+                var marks = _onSomeone.Select(CoopScript.ToGame).ToList();
+                var near = EntityScan.Vehicles(marks, 6f);
+                if (near.Count == 0) { Said($"no vehicle within 6 m of the marked {string.Join("; ", _onSomeone)} (me at {CoopScript.ToNet(Peds.Position(me))})"); return; }
+                int v = near.OrderBy(x => marks.Min(m => (ENTITY.GET_ENTITY_COORDS(x, false, false) - m).Length())).First();
+                int seat = VEHICLE.GET_PED_IN_VEHICLE_SEAT(v, -1) == 0 ? -1 : -2;   // the driver's seat when free, else any free one
+                PED.SET_PED_INTO_VEHICLE(me, v, seat);
+                CoopScript.Log($"autopilot: into the marked vehicle {v} ({ENTITY.GET_ENTITY_MODEL(v):X8}) " + (seat == -1 ? "as its driver" : "as a passenger (someone drives it)"));
+                return;
+            }
+            int veh = PED.GET_VEHICLE_PED_IS_IN(me, false);
+            if (VEHICLE.GET_PED_IN_VEHICLE_SEAT(veh, -1) != me) { Said($"riding vehicle {veh}, not its driver"); return; }
+            if (goals.Count == 0) { Said($"driving vehicle {veh}, no marked place yet"); return; }
+            var at = CoopScript.ToNet(Peds.Position(me));
+            var goal = goals.OrderBy(g => Vec3.Distance(g, at)).First();
+            if (_drivingTo.HasValue && Vec3.Distance(_drivingTo.Value, goal) < 5f) return;
+            _drivingTo = goal;
+            TASK.TASK_VEHICLE_DRIVE_TO_COORD(me, veh, CoopScript.ToGame(goal), 8f, 0UL, ENTITY.GET_ENTITY_MODEL(veh), MirrorWorld.DriveMode, 6f, 0f);
+            CoopScript.Log($"autopilot: driving to {goal} ({Vec3.Distance(goal, at):0} m)");
+        }
+
+        void Said(string why)
+        {
+            if (why == _pilotSaid) return;
+            _pilotSaid = why;
+            CoopScript.Log("autopilot: " + why);
         }
 
         // Why a mission's markers weren't read: once a mission and reason.
