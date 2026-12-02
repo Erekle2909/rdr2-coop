@@ -3,7 +3,10 @@
 // time scale is held at 1 every frame, so no game script can slow our game down. Not in story cutscenes (they keep
 // their own timing), under the pause menu or on a loading screen (a time scale of 1 there would run the game under it).
 // The game's own frame time is watched against the real one: when it still runs slow, the log says so (a few times).
-// Frames longer than the game's own cap (a stutter: loading, a partner's model arriving) don't count.
+// Frames longer than the game's own cap (a stutter: loading, a partner's model arriving) don't count, and neither does
+// a single slow frame: the two clocks are read at different points of the frame, so one frame in a while measures
+// "slow" with nothing slowing the game (the 2 Dec logs: the line was in 18 of 21 players' logs). Only a run of slow
+// frames (SlowFrames, a third of a second at 60 fps) is slow motion.
 using RDR2;
 using RDR2.Native;
 
@@ -15,20 +18,27 @@ namespace RDR2Coop.Mod
         const float SlowBelow = 0.9f;   // game time / real time under this: slow motion
         const float CappedAbove = 0.06f;   // the game caps its frame time at 1/15 s (seen: 67 ms of 662 ms on a stutter): a longer frame isn't slow motion
         const int MaxLogged = 6;
-        static int _logged;
+        const int SlowFrames = 20;   // this many slow frames in a row: really slow motion, not the clocks' jitter
+        static int _logged, _run;
+        static float _ratioSum;
         static bool _slow, _said;
 
         public static void Tick()
         {
             if (!On) return;
             if (!_said) { _said = true; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off)"); }
-            if (Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; return; }
+            if (Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
             HUD._DISABLE_REDUCED_MENU_TIME_SCALE();
             MISC.SET_TIME_SCALE(1f);
             float real = MISC.GET_SYSTEM_TIME_STEP(), game = MISC.GET_FRAME_TIME();
-            bool slow = real > 0.0005f && real < CappedAbove && game / real < SlowBelow;
-            if (slow && !_slow && _logged < MaxLogged) { _logged++; CoopScript.Log($"slow motion still seen: the game's frame time is x{game / real:0.00} of the real one ({game * 1000:0} ms of {real * 1000:0} ms; something sets the time scale after us)"); }
-            _slow = slow;
+            if (real <= 0.0005f || real >= CappedAbove) return;   // a stutter or no clock: says nothing either way
+            if (game / real < SlowBelow) { _run++; _ratioSum += game / real; }
+            else { _run = 0; _ratioSum = 0; _slow = false; }
+            if (_run >= SlowFrames && !_slow)
+            {
+                _slow = true;
+                if (_logged < MaxLogged) { _logged++; CoopScript.Log($"slow motion still seen: {_run} frames in a row at x{_ratioSum / _run:0.00} of real time (last {game * 1000:0} ms of {real * 1000:0} ms; something sets the time scale after us)"); }
+            }
         }
     }
 }

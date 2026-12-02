@@ -10,7 +10,7 @@ namespace RDR2Coop.Net
         static readonly string[] Misplaced = { "RDR2Coop.ini", Path.Combine("RDR2-Coop", "scripts", "RDR2Coop.ini"), Path.Combine("RDR2-Coop", "RDR2Coop.ini") };
 
         /// <summary>What the player should fix, or null when the install looks right.</summary>
-        public static string Problem(string gameDir, bool iniFound, string password, bool runServer)
+        public static string Problem(string gameDir, bool iniFound, string password, bool runServer, string key = "F10")
         {
             if (!iniFound)
             {
@@ -21,8 +21,8 @@ namespace RDR2Coop.Net
             }
             if (string.IsNullOrEmpty(password))
                 return runServer
-                    ? "Co-op: no room password set, so nobody can join you. Set Password= in scripts\\RDR2Coop.ini, or run RDR2CoopSetup.exe."
-                    : "Co-op: no room password set. Ask the host for it and set Password= in scripts\\RDR2Coop.ini, or type it when you join from F10.";
+                    ? $"Co-op: no room password set, so nobody can join you. Press {key}, pick your own game and type one (or run RDR2CoopSetup.exe)."
+                    : $"Co-op: no room password set. Ask the host for it, then press {key}, pick their game and type it (or run RDR2CoopSetup.exe).";
             return null;
         }
     }

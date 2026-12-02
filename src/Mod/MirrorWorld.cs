@@ -298,7 +298,7 @@ namespace RDR2Coop.Mod
                         if (ped == 0)
                         {
                             if (_retry.Failed(e.Model, now, 5000))
-                                CoopScript.Log($"cannot spawn model {e.Model:X8} right now (the game holds {World.GetAllPeds().Length} people, {_hidden.Count} of ours hidden): trying again in 5 s");
+                                CoopScript.Log($"cannot spawn model {e.Model:X8} right now (the game holds {World.GetAllPeds().Length} people, {LiveHidden} of ours hidden, {_mirrors.Count} copies): trying again in 5 s");
                             return;
                         }
                     }
@@ -998,6 +998,7 @@ namespace RDR2Coop.Mod
 
             bool inCutscene = Cutscenes.Active;
             var mePos = me.Position;
+            if (!inCutscene) LetGoFarHidden(mePos);
             int orphans = 0, hid = 0, removedHostile = 0;
             foreach (int h in EntityScan.Peds(new[] { mePos }, ClearRadius))
             {
@@ -1257,6 +1258,42 @@ namespace RDR2Coop.Mod
             return true;
         }
 
+        // Hidden people we've left far behind are let go (HiddenPeople), and handles of ones already gone forgotten: else
+        // they piled up for the whole session, frozen out of the game's reach.
+        int _letGo, _forgotten;
+        long _letGoLogMs;
+
+        void LetGoFarHidden(Vector3 mePos)
+        {
+            if (_hidden.Count == 0) return;
+            foreach (int h in _hidden.ToList())
+            {
+                bool exists = Peds.Exists(h);
+                var fate = HiddenPeople.Decide(exists, exists ? Peds.Position(h).DistanceTo(mePos) : 0f);
+                if (fate == HiddenPeople.Fate.Keep) continue;
+                _hidden.Remove(h);
+                if (fate == HiddenPeople.Fate.Forget) { _forgotten++; continue; }
+                Unhide(h);
+                _letGo++;
+            }
+            long now = Environment.TickCount;
+            if ((_letGo > 0 || _forgotten > 0) && unchecked(now - _letGoLogMs) > 30000)
+            {
+                _letGoLogMs = now;
+                CoopScript.Log($"hidden people: let go {_letGo} far behind us, forgot {_forgotten} already gone ({_hidden.Count} still hidden)");
+                _letGo = _forgotten = 0;
+            }
+        }
+
+        static void Unhide(int h)
+        {
+            ENTITY.FREEZE_ENTITY_POSITION(h, false);
+            ENTITY.SET_ENTITY_COLLISION(h, true, true);
+            ENTITY.SET_ENTITY_VISIBLE(h, true);
+        }
+
+        int LiveHidden => _hidden.Count(Peds.Exists);
+
         void ShowHidden()
         {
             if (_hidden.Count == 0) return;
@@ -1264,9 +1301,7 @@ namespace RDR2Coop.Mod
             foreach (int h in _hidden)
             {
                 if (!Peds.Exists(h)) continue;
-                ENTITY.FREEZE_ENTITY_POSITION(h, false);
-                ENTITY.SET_ENTITY_COLLISION(h, true, true);
-                ENTITY.SET_ENTITY_VISIBLE(h, true);
+                Unhide(h);
                 back++;
             }
             CoopScript.Log($"our own script-made people back: {back} of {_hidden.Count} (the rest are gone)");

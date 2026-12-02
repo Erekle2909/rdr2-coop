@@ -185,6 +185,7 @@ namespace RDR2Coop.Mod
                 _builtIn = StartOwnServer(password);
                 server = "127.0.0.1";   // our own server (or whatever already runs on that port here)
             }
+            _wantsHost = runServer;
             _appearAs = string.IsNullOrWhiteSpace(appearAs) ? 0 : MISC.GET_HASH_KEY(appearAs.Trim());
             _teleportKey = ParseKey(ini.Get("Keys", "TeleportToPartner", "F9"), Keys.F9);
             _statusKey = ParseKey(ini.Get("Keys", "ShowStatus", "F10"), Keys.F10);
@@ -273,7 +274,7 @@ namespace RDR2Coop.Mod
             Log($"settings {iniPath} (exists {File.Exists(iniPath)}): name {name}, server {server}:{port}, " +
                 $"prefer host {preferHost}, send {sendHz} Hz, world {worldHz} Hz, smoothing {_smoothingMs} ms, retask {Peds.RetaskEveryMs} ms");
             if (password.Length == 0) Log("no Password set in RDR2Coop.ini; the server will refuse us");
-            _installNote = InstallCheck.Problem(ScriptMemory.GameDir(), File.Exists(iniPath), password, runServer);
+            _installNote = InstallCheck.Problem(ScriptMemory.GameDir(), File.Exists(iniPath), password, runServer, (_statusKey == Keys.None ? Keys.F10 : _statusKey).ToString());
             if (_installNote != null) { Log("install check: " + _installNote); _installNoteLeft = 2; }
             try
             {
@@ -333,6 +334,7 @@ namespace RDR2Coop.Mod
         long _byNameNoteMs;
         string _shareAddress = "";   // [Coop] ShareAddress: the host's tunnel address (Playit), shown to hand to friends
         string _installNote;   // InstallCheck's finding at start: said twice once the game is up
+        bool _wantsHost;       // RunServer=Yes (or hosting again from the browser): a missing password is ours to set
         int _installNoteLeft;
         long _installNoteMs;
 
@@ -388,11 +390,13 @@ namespace RDR2Coop.Mod
                 Log($"joined {server}:{port} as player {_link.MyId}, host {_link.HostId}");
             };
             _link.RosterChanged += OnRoster;
-            _link.NoAnswer += why => { Say("Co-op: " + why); Log(why); };
+            string menuKey = (_statusKey == Keys.None ? Keys.F10 : _statusKey).ToString();
+            bool hosting = _builtIn != null || _wantsHost;
+            _link.NoAnswer += why => { Say(ConnectHelp.NoAnswer(why, !string.IsNullOrEmpty(password), hosting, menuKey)); Log(why); };
             _link.Disconnected += reason =>
             {
                 ClearSession();
-                Say("Co-op: " + reason);
+                Say(ConnectHelp.Explain(reason, !string.IsNullOrEmpty(password), menuKey));   // what to do about it, not just the reason
                 Log("disconnected: " + reason);
             };
             _link.StateReceived += (from, s, at) =>
@@ -581,6 +585,7 @@ namespace RDR2Coop.Mod
             ClearSession();
             _builtIn?.Dispose();
             _hostPassword = _password = password;
+            _wantsHost = true;
             _builtIn = StartOwnServer(password);
             try
             {
@@ -599,6 +604,7 @@ namespace RDR2Coop.Mod
             ClearSession();
             _builtIn?.Dispose();
             _builtIn = null;
+            _wantsHost = false;
             _password = password;
             try
             {

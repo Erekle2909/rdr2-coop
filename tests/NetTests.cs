@@ -98,6 +98,8 @@ static class NetTests
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
         Run("relay: 4-player stale-slot rebind, lost-host name check, and keepalive roster self-heal", RelayFourPlayerStaleRebind);
+        Run("relay: a NAT rebind replaces the old seat (same id and role, no ghost); same-name players on one network still get in", RelayNatRebind);
+        Run("connect help: refusals and drops say what to do", ConnectHelpTexts);
         Run("tables: our game goes out at the start, every 5 s, and as \"\" once at the end", TableNotices);
         Run("tables: the house's card players sit, play, settle and make room for a partner", TableHouseBots);
         Run("tables: partners' games from known names only, forgotten after 15 s or when they leave", TablePartners);
@@ -3776,6 +3778,51 @@ static class NetTests
         t += 6; r.Expire();
         t += 121; r.Handle(Protocol.State(At(2, 5)), b); r.Expire();
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "too late (2 minutes): the stand-in keeps it");
+    }
+
+    static void RelayNatRebind()
+    {
+        double t = 0;
+        var r = new Relay("pw", () => t, null);
+        var a = Addr("10.0.0.1", 1); var b = Addr("10.0.0.2", 2);
+        Join(r, a, "Host"); Join(r, b, "Friend");
+        r.Handle(Protocol.State(At(1, 5)), a);   // the host was heard just now
+        var moved = Addr("10.0.0.1", 9);          // its NAT gave it a new port
+        Check(Join(r, moved, "Host") == null && r.PlayerCount == 2, "held off while the old seat was heard under 2 s ago: no ghost");
+        t += 2.5;                                 // the old port is silent now
+        var w = Join(r, moved, "Host");
+        Check(w != null && w.MyId == 1 && w.HostId == 1 && r.PlayerCount == 2, $"replaced: same id, still the host ({w?.MyId}, {w?.HostId}, {r.PlayerCount} in)");
+
+        r = new Relay("pw", () => t, null);
+        var u1 = Addr("127.0.0.1", 1); var u2 = Addr("127.0.0.1", 2);   // a Playit tunnel: everyone comes from loopback
+        Join(r, u1, "User");
+        Check(Join(r, u2, "User") == null, "a second User is held off first");
+        for (int i = 0; i < 3; i++) { t += 1; r.Handle(Protocol.State(At(1, 5)), u1); Check(Join(r, u2, "User") == null, "still held off at " + (i + 1) + " s"); }
+        t += 1; r.Handle(Protocol.State(At(1, 5)), u1);
+        var w2 = Join(r, u2, "User");
+        Check(w2 != null && w2.MyId == 2 && r.PlayerCount == 2, "a different player with the same name gets in after the wait");
+    }
+
+    static void ConnectHelpTexts()
+    {
+        Check(ConnectHelp.Explain("refused: wrong password", true, "F10").Contains("must match the host's exactly"), "wrong password");
+        Check(ConnectHelp.Explain("refused: wrong password", false, "F10").Contains("no room password"), "no password at all");
+        Check(ConnectHelp.Explain("refused: version mismatch: server 14, you 13", true).Contains("older than the host's"), "ours older");
+        Check(ConnectHelp.Explain("refused: version mismatch: server 13, you 14", true).Contains("Ask them to update"), "theirs older");
+        Check(ConnectHelp.Explain("refused: server full (4 players)", true).Contains("full"), "full");
+        Check(ConnectHelp.Explain(ConnectHelp.NotAnswering, true).Contains("Reconnecting by itself"), "a dropped link reconnects");
+        Check(ConnectHelp.Explain(ConnectHelp.Forgot, true).Contains("Rejoining by itself"), "forgot us rejoins");
+        Check(ConnectHelp.Explain("something new", true) == "Co-op: something new", "unknown reasons as they come");
+        Check(ConnectHelp.Explain("refused: wrong password", true, "F6").Contains("press F6"), "the menu key as set");
+        Check(ConnectHelp.NoAnswer("no answer", true, false) == "Co-op: no answer", "with a password: the link's own words");
+        Check(ConnectHelp.NoAnswer("no answer", false, true).Contains("can't host without a room password"), "host without a password");
+        Check(ConnectHelp.NoAnswer("no answer", false, false).Contains("Ask the host"), "guest without a password");
+        foreach (var why in new[] { SaveGuard.NoFolder, SaveGuard.NoSaves, SaveGuard.ManyProfiles })
+            Check(SaveGuard.NoFolderNote(why).Contains("host's story stays off") && SaveGuard.NoFolderNote(why).Length < 160, "saves not found: said, short: " + why);
+        Check(SaveGuard.NoFolderNote(SaveGuard.NoFolder).Contains("still play together"), "co-op goes on without the saves folder");
+        foreach (var why in new[] { "refused: wrong password", "refused: version mismatch: server 14, you 13", "refused: server full (4 players)", ConnectHelp.NotAnswering, ConnectHelp.Forgot })
+            foreach (bool pw in new[] { true, false })
+                Check(ConnectHelp.Explain(why, pw).Length < 160, "short enough for a subtitle: " + why);
     }
 
     static void RelayFourPlayerStaleRebind()
