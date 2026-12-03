@@ -49,8 +49,8 @@ def backup_saves(out):
 
 
 # Replays that leave the game where Cancel Mission can't reach (round 7): winter1 stays on a black screen with no fail
-# screen; finale3 runs into the credits. Asked for by name they still run.
-SKIP_BY_DEFAULT = {"winter1", "finale3"}
+# screen; finale3 runs into the credits; sadie2 hung on a loading screen. Asked for by name they still run.
+SKIP_BY_DEFAULT = {"winter1", "finale3", "sadie2"}
 
 
 def pick(story, a):
@@ -142,7 +142,6 @@ def sweep_one(m, a, out, bot_cls):
         dump("launch-timeout")
         return rec
     rec["launchSecs"] = round(time.time() - t0)
-    rec["notes"].append(f"stack {(b.call('GET', '/mission/story').get('replay') or {}).get('stack')}")
     dump("00-start")
 
     bot = None
