@@ -62,7 +62,15 @@ namespace RDR2Coop.Mod
             }
             if (_near == 0)
             {
-                if (go) Screen.DisplaySubtitle("Co-op: stand next to a partner on their horse or wagon to ride with them");
+                if (go)
+                {
+                    Screen.DisplaySubtitle("Co-op: stand next to a partner on their horse or wagon to ride with them");
+                    var at = Peds.Position(me);
+                    CoopScript.Log("ride double: nothing to get on: " + (puppets.Count == 0 ? "no partners here" : string.Join("; ", puppets.Select(kv =>
+                        $"{kv.Key}: horse {kv.Value.HorseHandle} {(kv.Value.HorseHandle != 0 ? Peds.Position(kv.Value.HorseHandle).DistanceTo(at).ToString("0.0") + " m" : "")}, "
+                        + $"on it {kv.Value.HorseHandle != 0 && PED.GET_MOUNT(kv.Value.Handle) == kv.Value.HorseHandle}, carries {Riding.CanCarry(stateOf(kv.Key))}, "
+                        + $"vehicle {Peds.VehicleOf(kv.Value.Handle)}, them {kv.Value.Position.DistanceTo(at):0.0} m"))));
+                }
                 return;
             }
             if (_takeMountKey)
