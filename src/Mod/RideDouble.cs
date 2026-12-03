@@ -30,7 +30,7 @@ namespace RDR2Coop.Mod
         int _nearHorse;
         int _nearWagon;                          // else a wagon a partner sits in, with someone driving and a passenger seat free
         const float WagonReach = 4.5f;           // from the wagon's middle: a coach or wagon is 5-7 m long
-        bool _takeMountKey, _keyPressed, _seated, _keyHeld;
+        bool _takeMountKey, _keyPressed, _seated, _keyHeld, _leaving;   // _leaving: we're getting off on purpose
         long _lastLook, _onSince, _offAt;
         // Partners whose stand-in we sat behind a rider here (on our horse, or another stand-in's), and when.
         readonly Dictionary<byte, (int horse, long at)> _carried = new Dictionary<byte, (int horse, long at)>();
@@ -90,7 +90,7 @@ namespace RDR2Coop.Mod
             PED.SET_PED_ONTO_MOUNT(me, _nearHorse, Seat, true);
             With = _near; _horse = _nearHorse; _near = 0; _withName = Clean(link.NameOf(With));
             PED.SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(me, 1);   // never: at a canter the game threw the passenger off its partner's stand-in's horse (tested 30 Oct)
-            _onSince = _lastLook = now; _seated = false; _offAt = 0; _keyHeld = true;
+            _onSince = _lastLook = now; _seated = false; _offAt = 0; _keyHeld = true; _leaving = false;
             Screen.DisplaySubtitle($"Co-op: riding with {_withName} (dismount to get off)");
             CoopScript.Log($"ride double: behind {_withName}");
         }
@@ -165,12 +165,14 @@ namespace RDR2Coop.Mod
                 PAD.DISABLE_CONTROL_ACTION(0, DismountKey, false);
                 _keyHeld = PAD.IS_DISABLED_CONTROL_PRESSED(0, MountKey) || PAD.IS_DISABLED_CONTROL_PRESSED(0, DismountKey);
             }
-            else if (_keyPressed) { _keyPressed = false; Off(me); }
+            else if (_keyPressed) { _keyPressed = false; _leaving = true; Off(me); }
             else if (_offAt == 0 && (PAD.IS_CONTROL_JUST_PRESSED(0, DismountKey) || PAD.IS_DISABLED_CONTROL_JUST_PRESSED(0, DismountKey))) _offAt = now + 1500;
-            else if (_offAt != 0 && now >= _offAt) { _offAt = 0; Off(me); }
+            else if (_offAt != 0 && now >= _offAt) { _offAt = 0; _leaving = true; Off(me); }
             if (now - _lastLook < 200) return;
             _lastLook = now;
-            if (PED.GET_MOUNT(me) != _horse && now - CaughtUpAt < 2000 && Peds.Exists(_horse) && !down)
+            // (Not when the ride is ending anyway: they got off, or we asked to.)
+            if (PED.GET_MOUNT(me) != _horse && now - CaughtUpAt < 2000 && Peds.Exists(_horse) && !down && !_leaving
+                && Riding.CanCarry(stateOf(With)) && puppets.TryGetValue(With, out var cp) && cp.HorseHandle == _horse)
             {
                 // Their horse was just moved to where theirs is and it took us off: back in the seat behind them.
                 TASK.CLEAR_PED_TASKS_IMMEDIATELY(me, false, true);
@@ -199,13 +201,14 @@ namespace RDR2Coop.Mod
             if (thrown != null)
             {
                 CoopScript.Log($"ride double: thrown off {_withName}'s horse: {thrown}");
+                _leaving = true;
                 PED.SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(me, 0);
                 PED.SET_PED_TO_RAGDOLL(me, 1500, 3000, 0, false, false, null);   // the next look ends the ride
                 return;
             }
             string why = down ? "we're down or busy" : MissionProbe.InMissionScene ? "a mission scene" : !puppets.TryGetValue(With, out var p) ? "their stand-in went"
                        : p.HorseHandle != _horse ? $"their horse changed ({_horse} -> {p.HorseHandle})" : !Riding.CanCarry(stateOf(With)) ? $"their game says they can't carry (mounted {stateOf(With).Mounted}, flags {stateOf(With).Flags})" : null;
-            if (why != null) { CoopScript.Log($"ride double: getting off {_withName}'s horse: {why}"); Off(me); }   // the next look ends the ride
+            if (why != null) { CoopScript.Log($"ride double: getting off {_withName}'s horse: {why}"); _leaving = true; Off(me); }   // the next look ends the ride
         }
 
         // Off their horse: where their horse here was is where we land, and theirs may be elsewhere if ours fell behind
