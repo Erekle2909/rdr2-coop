@@ -319,6 +319,7 @@ namespace RDR2Coop.Mod
             _hostWorld = new HostWorld(id => _remotes.TryGetValue(id, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null);
             _hostWorld.AtStart(_clock.ElapsedMilliseconds);
             _mirror = new MirrorWorld(_smoothingMs);
+            TestBridge.GoDown = why => _down.GoDown(why);
             TestBridge.BumpCopies = dmg => string.Join("; ", new[] { _mirror.Bump(dmg) }.Concat(_bubbleMirrors.Values.Select(b => b.Bump(dmg))));
             _name = name;
             _logs = new LogSender(iniPath, ini, name, BuildInfo.Version, _clock.ElapsedMilliseconds, () => _clock.ElapsedMilliseconds);
@@ -421,7 +422,7 @@ namespace RDR2Coop.Mod
             {
                 ClearSession();
                 Say(ConnectHelp.Explain(reason, !string.IsNullOrEmpty(password), menuKey));   // what to do about it, not just the reason
-                Log("disconnected: " + reason);
+                Log("disconnected: " + reason + (_link.DropDetail is string detail && reason == ConnectHelp.NotAnswering ? " (" + detail + ")" : ""));
             };
             _link.StateReceived += (from, s, at) =>
             {
@@ -842,6 +843,7 @@ namespace RDR2Coop.Mod
             }
             Trace("tick: poll");
             _link.Poll(now);
+            if (_link.TakeStats() is string linkStats) Log(linkStats);
             if (gap > 2000) _explosions.Clear();   // partners' blasts kept while we were frozen: long over, not into the game now
             Trace("tick: host world");
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
@@ -1547,24 +1549,49 @@ namespace RDR2Coop.Mod
             return s;
         }
 
-        // A guest whose own game is already in a story mission (a save in chapter 1, which runs as one long
-        // mission, or mid-mission): the block only stops missions starting, so that mission's people appear on top
-        // of the host's copies (bug #4, Zaxxon's log). Said every 30 s while it lasts, logged once per mission.
+        // A guest whose own game is in a story mission (a save in chapter 1, which runs as one long mission, mid-mission,
+        // or the host's story restored here mid-mission): the block only stops missions starting, so that mission ran on
+        // under the host's (bug #4; 21 of 85 installs on 3 Dec), its people hidden but its fail checks, cutscenes, blips
+        // and prompts all live, and the guest was told to load a save after chapter 1, which a new player doesn't have.
+        // Now it's ended here the way the pause menu's mission replay ends a running mission (FORCE_CLEANUP with flag 2,
+        // which every story mission script answers by cleaning up and stopping: winter1 4642, rcm_down1 4650). Our own
+        // story is untouched: in the host's story it's held aside and comes back on leaving; otherwise the save on disk
+        // has it and its start point comes back with the others. Waits for the host's story to settle in, and never
+        // during a cutscene (a fade would stay). If the game starts it again, ended again up to 3 times, then left with
+        // the old note. [Gameplay] OwnMissionsAsGuest=Yes keeps it running.
         string _ownMissionWarned;
-        long _ownMissionSaid;
+        long _ownMissionSaid, _ownMissionSeenMs = -1;
+        readonly Dictionary<string, int> _ownMissionEnded = new Dictionary<string, int>();
+        const int OwnMissionSettleMs = 8000, OwnMissionTries = 3;
         void OwnMissionWarning(long now)
         {
-            string running = _link != null && _link.State == LinkState.Connected && !_link.IAmHost && !Sync.OwnMissionsAsGuest ? _missionProbe.Running : null;
-            if (running == null) { _ownMissionWarned = null; return; }
+            bool guest = _link != null && _link.State == LinkState.Connected && !_link.IAmHost && !Sync.OwnMissionsAsGuest;
+            string running = guest ? _missionProbe.Running : null;
+            if (!guest) _ownMissionEnded.Clear();
+            if (running == null) { _ownMissionWarned = null; _ownMissionSeenMs = -1; return; }
             if (running != _ownMissionWarned)
             {
                 _ownMissionWarned = running;
                 _ownMissionSaid = long.MinValue / 2;
-                Log($"own story mission running as a guest: {running}: its people appear on top of the host's (a save in chapter 1 or mid-mission)");
+                _ownMissionSeenMs = now;
+                Log($"own story mission running as a guest: {running}: ending it here once the host's story has settled (its people are hidden meanwhile)");
+            }
+            _ownMissionEnded.TryGetValue(running, out int ended);
+            if (ended < OwnMissionTries)
+            {
+                if (now - _ownMissionSeenMs < OwnMissionSettleMs || HostWorld.Swapping || MissionProbe.InMissionScene || Cutscenes.Active) return;
+                _ownMissionEnded[running] = ended + 1;
+                _ownMissionSeenMs = now;   // a restart gets the settle time again
+                PLAYER.FORCE_CLEANUP_FOR_ALL_THREADS_WITH_THIS_NAME(running, 2);
+                Log(ended == 0 ? $"own missions: ended our own {running} (the host's story is the one played; our own comes back on leaving)"
+                               : $"own missions: {running} started again here: ended again ({ended + 1} of {OwnMissionTries})");
+                if (ended == 0) Feed.Say($"Co-op: your own {running} mission stopped here - you play {_link.NameOf(_link.HostId)}'s story together");
+                return;
             }
             if (now - _ownMissionSaid < 30000) return;
+            if (_ownMissionSaid < 0) Log($"own missions: {running} keeps starting again here: left running");
             _ownMissionSaid = now;
-            Say($"Co-op: your own save is in a story mission ({running}), so its people appear on top of {_link.NameOf(_link.HostId)}'s. Load a save outside a mission (after chapter 1) and rejoin.");
+            Say($"Co-op: your own save keeps starting its story mission ({running}), so its people may appear on top of {_link.NameOf(_link.HostId)}'s. Rejoin after saving outside a mission.");
         }
 
         // The weapon in our hand (unarmed, or one in a holster, counts as none).
