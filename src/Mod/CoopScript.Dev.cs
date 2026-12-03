@@ -50,11 +50,13 @@ namespace RDR2Coop.Mod
                 else if (!want && _dev != null) { DevStop(); Log("dev bridge: off (flag file gone)"); }
             }
             _dev?.Drain(DevHandle);
+            DevActionsTick(now);
             WatchTick(now);
         }
 
         void DevStop()
         {
+            DevActionsStop();   // spawns gone, held controls let go, god mode off
             if (_dev == null) return;
             _dev.Dispose();
             _dev = null;
@@ -151,7 +153,7 @@ namespace RDR2Coop.Mod
                 case "GET /log": return Ok(DevLog(q.QInt("after", 0), q.QInt("max", 100)));
                 case "POST /cmd": return DevCmd(q.Body.Length > 0 ? q.Body : q.Q("line", ""));
             }
-            return null;
+            return DevAction(q);   // CoopScript.DevActions.cs: /act, /world, /mission
         }
 
         static DevBridge.Answer Ok(Json j) => new DevBridge.Answer(200, j.ToString());
