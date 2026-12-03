@@ -18,6 +18,17 @@ namespace RDR2Coop.Mod
         readonly List<int> _devPeds = new List<int>(), _devVehicles = new List<int>();
         readonly Dictionary<uint, long> _devHolds = new Dictionary<uint, long>();   // control -> held until (clock ms)
         uint _devGroup;
+
+        sealed class DevFire
+        {
+            public int Target;          // one target, or
+            public bool Hostiles;       // the bridge's live hostile spawns in turn
+            public long Until, NextMs;
+            public int Damage, Shots;
+            public uint Weapon;
+        }
+        DevFire _devFire;
+        const int DevFireEveryMs = 350;
         bool _devGod;
 
         static readonly Dictionary<string, (string model, string weapon, bool hostile)> SpawnKinds =
@@ -36,6 +47,7 @@ namespace RDR2Coop.Mod
 
         void DevActionsTick(long now)
         {
+            if (_devFire != null) DevFireTick(now);
             if (_devHolds.Count == 0) return;
             foreach (var kv in _devHolds.ToList())
             {
@@ -44,8 +56,41 @@ namespace RDR2Coop.Mod
             }
         }
 
+        void DevFireTick(long now)
+        {
+            var f = _devFire;
+            if (now < f.NextMs) return;
+            f.NextMs = now + DevFireEveryMs;
+            int me = PLAYER.PLAYER_PED_ID();
+            int target = f.Target;
+            if (f.Hostiles)
+            {
+                var pos = Peds.Position(me);
+                target = _devPeds.Where(p => Peds.Exists(p) && !ENTITY.IS_ENTITY_DEAD(p) && _devGroup != 0 && PED.GET_PED_RELATIONSHIP_GROUP_HASH(p) == _devGroup)
+                                 .OrderBy(p => Peds.Position(p).DistanceTo(pos)).FirstOrDefault();
+            }
+            if (now > f.Until || target == 0 || !ENTITY.DOES_ENTITY_EXIST(target) || ENTITY.IS_ENTITY_DEAD(target) || ENTITY.IS_ENTITY_DEAD(me))
+            {
+                Log($"dev bridge: stopped firing after {f.Shots} shots" + (target != 0 && ENTITY.IS_ENTITY_DEAD(target) ? " (target down)" : ""));
+                _devFire = null;
+                return;
+            }
+            var from = Peds.Position(me);
+            var to = ENTITY.GET_ENTITY_COORDS(target, true, true) + new Vector3(0f, 0f, 0.4f);   // chest height
+            var dir = to - from;
+            float len = dir.Length();
+            if (len < 0.5f) return;
+            dir = dir * (1f / len);
+            ENTITY.SET_ENTITY_HEADING(me, (float)(Math.Atan2(dir.Y, dir.X) * 180.0 / Math.PI) - 90f);   // face it
+            var muzzle = from + new Vector3(0f, 0f, 0.5f) + dir * 0.9f;
+            uint weapon = f.Weapon != 0 && WEAPON.IS_WEAPON_VALID(f.Weapon) ? f.Weapon : MISC.GET_HASH_KEY("WEAPON_REVOLVER_CATTLEMAN");
+            MISC.SHOOT_SINGLE_BULLET_BETWEEN_COORDS(muzzle, to, f.Damage, true, weapon, me, true, false, -1f, false);
+            f.Shots++;
+        }
+
         void DevActionsStop()
         {
+            _devFire = null;
             _devHolds.Clear();
             int cleared = _devPeds.Count + _devVehicles.Count;
             foreach (int h in _devPeds) Peds.Delete(h);
@@ -132,7 +177,7 @@ namespace RDR2Coop.Mod
         {
             int ped = me.Handle;
             string action = q.Q("action", "fight").ToLowerInvariant();
-            uint weapon = HashOf(q.Q("weapon", action == "equip" || action == "shoot" || action == "aim" || action == "fight" ? "WEAPON_REVOLVER_CATTLEMAN" : null));
+            uint weapon = HashOf(q.Q("weapon", action == "equip" || action == "shoot" || action == "aim" || action == "fight" || action == "hostiles" ? "WEAPON_REVOLVER_CATTLEMAN" : null));
             if (weapon != 0 && action != "stop")
             {
                 if (!WEAPON.IS_WEAPON_VALID(weapon)) return Bad("not a weapon: " + q.Q("weapon"));
@@ -147,8 +192,11 @@ namespace RDR2Coop.Mod
             switch (action)
             {
                 case "equip": break;
-                case "stop": TASK.CLEAR_PED_TASKS(ped, true, false); break;
-                case "hostiles": TASK.TASK_COMBAT_HATED_TARGETS_AROUND_PED(ped, Math.Max(5f, Math.Min(q.QFloat("radius", 50f), 150f)), 0, 0UL); break;
+                case "stop": TASK.CLEAR_PED_TASKS(ped, true, false); _devFire = null; break;
+                case "hostiles":   // our player fires at the bridge's live hostile spawns, nearest first, until none are left or ms runs out
+                    _devFire = new DevFire { Hostiles = true, Until = _clock.ElapsedMilliseconds + Math.Max(ms, q.QInt("ms", 30000)),
+                                             Damage = Math.Max(1, Math.Min(q.QInt("damage", 60), 1000)), Weapon = weapon != 0 ? weapon : Peds.CurrentWeapon(ped) };
+                    break;
                 case "aim":
                 case "shoot":
                 case "fight":
@@ -161,7 +209,10 @@ namespace RDR2Coop.Mod
                     target = Target(q, me);
                     if (target == 0) return Bad("no target (target=<handle> | nearest | hostile)");
                     if (action == "aim") TASK.TASK_AIM_GUN_AT_ENTITY(ped, target, ms, false, 0);
-                    else if (action == "shoot") TASK.TASK_SHOOT_AT_ENTITY(ped, target, ms, MISC.GET_HASH_KEY("FIRING_PATTERN_FULL_AUTO"), true);
+                    // The game won't run AI shooting tasks on the player while it has control (seen in game): real bullets
+                    // from our gun, credited to us, a few a second, the same as pulling the trigger.
+                    else if (action == "shoot") _devFire = new DevFire { Target = target, Until = _clock.ElapsedMilliseconds + ms,
+                                                                         Damage = Math.Max(1, Math.Min(q.QInt("damage", 60), 1000)), Weapon = weapon != 0 ? weapon : Peds.CurrentWeapon(ped) };
                     else TASK.TASK_COMBAT_PED(ped, target, 0, 16);
                     break;
                 case "down":   // our own health to the edge: the co-op down state takes over from the next hit
@@ -308,6 +359,12 @@ namespace RDR2Coop.Mod
             if (god != null) { _devGod = god == "1"; PLAYER.SET_PLAYER_INVINCIBLE(PLAYER.PLAYER_ID(), _devGod); j.Key("godmode").Bool(_devGod); }
             float clear = q.QFloat("clear", 0f);
             if (clear > 0f) { MISC.CLEAR_AREA(me.Position, Math.Min(clear, 200f), 0); j.Key("cleared").Num(Math.Min(clear, 200f)); }
+            if (q.Q("clearWanted") == "1")
+            {
+                int pl = PLAYER.PLAYER_ID();
+                LAW.CLEAR_WANTED_SCORE(pl); LAW.CLEAR_BOUNTY(pl); LAW.CLEAR_PLAYER_PAST_CRIMES(pl);
+                j.Key("wantedCleared").Bool(true);
+            }
             if (q.Q("heal") == "1") { TestBridge.RunCommand("heal", BridgeSnapshot, m => { }, (a, b) => { }); j.Key("healed").Bool(true); }
             Log("dev bridge: env " + string.Join(" ", q.Query.Select(kv => kv.Key + "=" + kv.Value)));
             return Ok(j.End());

@@ -74,7 +74,7 @@ def main():
     seen = {e["handle"]: e for e in near.get("entities", [])}
     check("/nearby lists them", all(h in seen for h in spawned), f"{sum(h in seen for h in spawned)}/3 listed")
 
-    fight = save("combat", b.call("POST", "/act/combat", {"action": "hostiles", "radius": 60, "weapon": "WEAPON_REVOLVER_CATTLEMAN"}))
+    fight = save("combat", b.call("POST", "/act/combat", {"action": "hostiles", "ms": int(a.fight_secs * 1000), "weapon": "WEAPON_REVOLVER_CATTLEMAN"}))
     check("player told to fight", fight.get("ok"), fight.get("error", ""))
 
     deadline = time.time() + a.fight_secs
@@ -90,10 +90,6 @@ def main():
             shot(f"02-fight-{i:02d}")
         if len(dead) == len(spawned):
             break
-        # Someone still standing: aim at the nearest live one directly (the area task can lose interest).
-        live = [h for h in spawned if h not in dead]
-        if live and i % 4 == 0:
-            b.call("POST", "/act/combat", {"action": "shoot", "target": live[0], "ms": 4000})
     save("nearby-end", near)
     check("all three lawmen down", len(dead) == len(spawned), f"{len(dead)}/{len(spawned)} dead")
     shot("03-after")
@@ -109,7 +105,7 @@ def main():
 def finish(results, out, a):
     b.call("POST", "/act/combat", {"action": "stop"})
     b.call("POST", "/world/clear")
-    b.call("POST", "/world/env", {"godmode": "0"})
+    b.call("POST", "/world/env", {"godmode": "0", "clearWanted": "1"})   # shooting lawmen is a crime: no bounty left behind
     if not a.keep_on:
         b.bridge_off()
     failed = [r for r in results if not r[1]]

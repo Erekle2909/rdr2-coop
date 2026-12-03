@@ -14,6 +14,7 @@ settings say [Testing] DevBridge=Yes. Requests run on the game's own script tick
     python tools/rdr2_mcp.py deploy                    # build, copy the DLL in, hot-reload, wait for the bridge
     python tools/rdr2_mcp.py shot out.png              # screenshot of the game window
     python tools/rdr2_mcp.py log [lines]               # the mod log's last lines
+    python tools/rdr2_mcp.py key enter [0.08]          # a real key press into the game window (raises it for a moment)
     python tools/rdr2_mcp.py mcp                       # the same as tools for an MCP client (stdio)
 """
 import json
@@ -127,6 +128,8 @@ TOOLS = {
     "rdr2_shot": ("Screenshot of the game window to a PNG file.", {"path": "string"},
                   lambda a: shot(a.get("path") or os.path.join(REPO, ".ingame", time.strftime("shot-%Y%m%d-%H%M%S.png")))),
     "rdr2_deploy": ("Build the mod, copy it into the game, hot-reload and wait for the bridge.", {}, lambda a: deploy()),
+    "rdr2_key": ("Press a real key in the game window (insert, f9, f10, escape, enter, backspace, q, e, arrows).", {"key": "string", "hold": "number"},
+                 lambda a: (__import__("ingame").press(a["key"], float(a.get("hold", 0.08))), {"ok": True})[1]),
     "rdr2_bridge": ("Turn the bridge on or off (flag file).", {"on": "boolean"}, lambda a: bridge_on() if a.get("on", True) else bridge_off()),
 }
 
@@ -199,6 +202,11 @@ def main(argv):
         out = deploy()
     elif c == "shot":
         out = shot(rest[0] if rest else "shot.png")
+    elif c == "key":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ingame
+        ingame.press(rest[0], float(rest[1]) if len(rest) > 1 else 0.08)
+        out = {"ok": True, "key": rest[0]}
     elif c == "log":
         out = log_tail(int(rest[0]) if rest else 80)
     else:

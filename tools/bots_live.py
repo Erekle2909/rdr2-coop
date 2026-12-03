@@ -125,7 +125,7 @@ def soak(a):
         spawn = save("spawn", b.call("POST", "/world/spawn", {"kind": "gang", "count": 3, "dist": 20, "hostile": 1, "accuracy": 5}))
         hostiles = spawn.get("spawned", [])
         check("3 hostiles spawned", len(hostiles) == 3, json.dumps(spawn))
-        b.call("POST", "/act/combat", {"action": "hostiles", "radius": 60})
+        b.call("POST", "/act/combat", {"action": "hostiles", "ms": int(a.secs * 1000)})
 
         start = time.time()
         stage = 0
@@ -184,7 +184,7 @@ def soak(a):
             bot.quit()
         b.call("POST", "/act/combat", {"action": "stop"})
         b.call("POST", "/world/clear")
-        b.call("POST", "/world/env", {"godmode": "0"})
+        b.call("POST", "/world/env", {"godmode": "0", "clearWanted": "1"})
         if not a.keep_on:
             b.bridge_off()
     failed = [r for r in results if not r[1]]
