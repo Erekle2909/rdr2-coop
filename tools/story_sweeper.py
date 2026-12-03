@@ -223,17 +223,23 @@ def skip(rec, d):
     except BaseException:  # noqa: BLE001
         pass
     import ingame
-    for key in ("enter", "escape", "enter", "enter"):
-        t = time.time()
-        while time.time() - t < 20:
-            if not (b.call("GET", "/state").get("mission") or {}).get("running"):
-                rec["notes"].append(f"skipped (fail screen passed with {key})")
-                return
-            time.sleep(2)
+    # The death screen needs Enter HELD to pick its option (Retry Checkpoint); a tap does nothing.
+    for key, hold in (("enter", 2.5), ("enter", 4.0), ("escape", 0.1)):
         try:
-            ingame.press(key)
+            ingame.press(key, hold=hold)
         except BaseException as e:  # noqa: BLE001
             rec["notes"].append(f"key {key}: {e}")
+        t = time.time()
+        while time.time() - t < 20:
+            st = b.call("GET", "/state")
+            if not (st.get("mission") or {}).get("running"):
+                rec["notes"].append(f"left the mission after failing it ({key} held {hold} s)")
+                return
+            if not (st.get("player") or {}).get("dead"):
+                rec["notes"].append(f"death screen passed with {key} held {hold} s: back at a checkpoint, mission still running")
+                rec["retried"] = True
+                return
+            time.sleep(2)
     rec["notes"].append("could not leave the mission after failing it")
 
 
