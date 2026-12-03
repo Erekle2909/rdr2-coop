@@ -806,7 +806,7 @@ namespace RDR2Coop.Mod
 #if !NET48
                 int rosterCount = _link != null && _link.State == LinkState.Connected ? _link.Roster.Count : 0;
                 bool inHostStory = _hostWorld?.InHostStory == true;
-                bool canAutoReload = UpdateCheck.CanAutoReload(_remotes.Count, rosterCount, inHostStory, MissionProbe.InMissionScene || Cutscenes.Active, _browser.IsOpen || PickList.IsOpen || _shdnOff);
+                bool canAutoReload = UpdateCheck.CanAutoReload(_remotes.Count, rosterCount, inHostStory, MissionProbe.InMissionScene || _cutscenes.HasGuestScene, _browser.IsOpen || PickList.IsOpen || _shdnOff);
                 _updater?.TickReload(canAutoReload, inHostStory);
 #endif
                 string un = _updater?.TakeNote();
@@ -1380,7 +1380,7 @@ namespace RDR2Coop.Mod
                 var m = BubbleMirror(id);
                 if (now - m.NewestMs <= StaleWorldMs) { live.Add(id); continue; }
                 // The local scene can still own these actors while the host's world stream is paused.
-                if (id == _link.HostId && followTransition && Cutscenes.Active) continue;
+                if (id == _link.HostId && followTransition && _cutscenes.HasGuestScene) continue;
                 if (!m.Empty) { m.Clear(); Log($"bubbles: {_link.NameOf(id)}'s world stopped arriving: their copies removed until it does"); }
             }
             OwnedWorld.Skip.Clear();
@@ -1602,7 +1602,7 @@ namespace RDR2Coop.Mod
             _ownMissionEnded.TryGetValue(running, out int ended);
             if (ended < OwnMissionTries)
             {
-                if (now - _ownMissionSeenMs < OwnMissionSettleMs || HostWorld.Swapping || MissionProbe.InMissionScene || Cutscenes.Active) return;
+                if (now - _ownMissionSeenMs < OwnMissionSettleMs || HostWorld.Swapping || MissionProbe.InMissionScene || _cutscenes.HasGuestScene) return;
                 _ownMissionEnded[running] = ended + 1;
                 _ownMissionSeenMs = now;   // a restart gets the settle time again
                 PLAYER.FORCE_CLEANUP_FOR_ALL_THREADS_WITH_THIS_NAME(running, 2);

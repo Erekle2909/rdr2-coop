@@ -21,6 +21,7 @@ namespace RDR2Coop.Mod
         /// <summary>Non-host part ids left for the scene's native actors: MirrorWorld hides duplicates meanwhile.</summary>
         public static readonly HashSet<ushort> SuppressedMirrorIds = new HashSet<ushort>();
         public static bool Active => _scene != 0;
+        public bool HasGuestScene => _loadingScene != 0 || Active;
         public static bool Playing => _scene != 0 && _started;
         public static int Scene => _scene;
         public static string ActiveName => MissionProbe.InMissionScene ? MissionProbe.SceneLabel : _label;
@@ -330,7 +331,7 @@ namespace RDR2Coop.Mod
         public void GuestTick(bool member, MirrorWorld mirror, Func<byte, int> standIn, byte host, long now, bool hostInCutscene = false)
         {
             ObserveHost(host);
-            bool hasScene = _loadingScene != 0 || _scene != 0;
+            bool hasScene = HasGuestScene;
             bool fresh = now - _lastAtMs < CutsceneMsg.StaleMs || (hostInCutscene && hasScene && now - _lastAtMs < CutsceneMsg.StaleMs * 4);
             bool want = On && member && _last != null && !_last.End && fresh;
             if ((hasScene || _hidMe) && (!want || _label != _last.Label)) Stop(want ? "the host moved on to another cutscene" : "the host's cutscene is over");
