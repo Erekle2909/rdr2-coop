@@ -442,6 +442,7 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
         record(results, "stage4-tp-reward", tp_ok, 0.0, "Horseshoe tp + $1500 reward")
         record(results, "wreck-copy", wreck_ok, 0.0, "coach3 arrives wrecked (no copy), whole, then exploded once")
         record(results, "cutscene-cast-wait", cast_ok, 0.0, "guest waited for the cast before making BRT2_INT")
+        record(results, "bumps-applied", len(bump_lines) >= 3, 0.0, f"{bumps} bumps asked, {len(bump_lines)} logged")
         record(results, "live-log-clean", not errs, 0.0, errs[0][:120] if errs else f"0 errors in {len(mod_lines)} lines")
     finally:
         for p in procs:
@@ -536,9 +537,22 @@ def tier_guest_writhe(expect_ini_prefix=None, watch_s=60.0):
         record(results, "guest-reload", bool(reloaded), time.time() - t0,
                "reloaded into guest mode" if reloaded else "timed out waiting 90s for reload")
 
+        # Once the 4 copies are here: a small knock from nobody every 5 s (test bridge "bump"), as a fight or a
+        # short fall does on the guest's side. Held at 1 health a copy dies of it; held at 5% it shouldn't.
         deadline = time.time() + watch_s
+        next_bump = 0.0
+        bumps = 0
         while time.time() < deadline:
             mod_lines.extend(mod_tail.new())
+            made = any(re.search(r"people: [4-9]\d* copies of the owner's", l) for l in mod_lines)
+            if made and time.time() >= next_bump:
+                next_bump = time.time() + 5.0
+                bumps += 1
+                try:
+                    with open(ingame.CMD_FILE, "w", encoding="utf-8") as f:
+                        f.write("bump 50\n")
+                except OSError:
+                    pass
             time.sleep(1.0)
         if host.poll() is None:
             host.terminate()
@@ -551,6 +565,9 @@ def tier_guest_writhe(expect_ini_prefix=None, watch_s=60.0):
         fresh = [l for l in died if "respawns at the owner's spot" in l]
         by_copy = {i: sum(1 for l in died if f"copy {i} died" in l) for i in range(1, 5)}
         errs = [l for l in mod_lines if re.search(r"(?i)exception|tick failed", l)]
+        bump_lines = [l for l in mod_lines if "test bridge: bump" in l]
+        for l in bump_lines[:4]:
+            print("  bump:", l.strip()[:300], flush=True)
         for l in died[:12]:
             print("  died:", l.strip()[:300], flush=True)
 

@@ -306,6 +306,21 @@ namespace RDR2Coop.Mod
             return how + $", {m.Deaths} in {CopyHealth.WindowMs / 1000} s";
         }
 
+        // Test bridge "bump": every live copy that isn't ours on loan takes this much damage from nobody.
+        public string Bump(int damage)
+        {
+            var said = new List<string>();
+            foreach (var kv in _mirrors)
+            {
+                var m = kv.Value;
+                if (m.Bound || !Peds.Exists(m.Ped) || ENTITY.IS_ENTITY_DEAD(m.Ped)) continue;
+                int before = ENTITY.GET_ENTITY_HEALTH(m.Ped);
+                PED.APPLY_DAMAGE_TO_PED(m.Ped, damage, 0, 0, 0);
+                said.Add($"copy {kv.Key} {before}->{ENTITY.GET_ENTITY_HEALTH(m.Ped)}{(ENTITY.IS_ENTITY_DEAD(m.Ped) ? " dead" : "")}");
+            }
+            return said.Count == 0 ? "no live copies" : string.Join(", ", said);
+        }
+
         static bool KilledByUs(int ped)
         {
             int me = PLAYER.PLAYER_PED_ID();

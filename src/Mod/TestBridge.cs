@@ -22,6 +22,10 @@ namespace RDR2Coop.Mod
 
         long _nextPollMs;
 
+        /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short
+        /// fall), as the local game does in a fight. Set by CoopScript; returns a line for the log.</summary>
+        public static Func<int, string> BumpCopies;
+
         public sealed class Snapshot
         {
             public string Mission;
@@ -91,6 +95,13 @@ namespace RDR2Coop.Mod
                     break;
                 case "heal":
                     Heal();
+                    break;
+                case "bump":   // bump [damage]: each live copy of the owner's people takes this much, from nobody
+                    {
+                        int dmg = 50;
+                        if (parts.Length >= 2) int.TryParse(parts[1], out dmg);
+                        CoopScript.Log($"test bridge: bump {dmg}: " + (BumpCopies?.Invoke(dmg) ?? "no copies here"));
+                    }
                     break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
