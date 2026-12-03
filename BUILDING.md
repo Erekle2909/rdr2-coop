@@ -89,7 +89,9 @@ Actions (POST, query parameters; what the bridge spawned goes again when it stop
 `/mission/list`, `/mission/launch?name=<script>` (travels to its start; the game's own trigger starts it),
 `GET /mission/story` (every story mission: flow record, state, replayable), `/mission/replay?name=<script>` (a finished
 mission through the game's own Replay Mission launcher, `pause_menu_replay_launcher` with the flow record as its
-argument), `/mission/fail` (our player dies, so the game's fail screen comes up), `/world/env?autopilot=1`.
+argument, put in Global_43890 as the pause menu does), `/mission/fail` (our player dies, so the game's fail screen comes
+up; refused in cutscenes), `/mission/cancel` (that screen's Cancel Mission, which ends a replay and brings the story
+back; the screen ignores synthetic keys), `/world/env?autopilot=1`.
 `/mission/skip-checkpoint` answers 501 for now: the retail game has no debug skip to call.
 
 `python tools/devbridge_smoke.py` runs the whole loop with no keyboard: deploy and hot-reload, three hostile
@@ -112,4 +114,5 @@ party, hit, shot, arrived, status, error). `python tools/bots_live.py soak` runs
 `python tools/story_sweeper.py [--all | --missions a,b | --list]` replays finished story missions one after another
 with a bot guest following, walks to objective markers and shoots back, and records cutscenes, dialogue, checkpoints,
 what the guest heard and watchdog alerts; 45 s without progress gives a screenshot and state dump, then the mission is
-failed and the next one starts. It copies the save folder first. Report: `.ingame/<time>-sweep/sweep_report.md`.
+failed and cancelled, and the next one starts once the story is back. It copies the save folder first, and
+stops if the story doesn't come back (then close the game without saving). Report: `.ingame/<time>-sweep/sweep_report.md`.

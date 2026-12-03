@@ -122,6 +122,7 @@ def sweep_one(m, a, out, bot_cls):
     t0 = time.time()
     while time.time() - t0 < 90:   # the launcher fades out, moves us and starts the mission script
         time.sleep(2)
+        alive()
         story = b.call("GET", "/mission/story")
         rp = story.get("replay") or {}
         if story.get("running"):
@@ -156,9 +157,8 @@ def sweep_one(m, a, out, bot_cls):
         while True:
             time.sleep(2)
             st = b.call("GET", "/state")
-            if not st.get("ok", True) and "error" in st:
-                rec["notes"].append("bridge: " + st["error"])
-                time.sleep(3)
+            if "error" in st and not st.get("session"):
+                alive()
                 continue
             m_ = st.get("mission") or {}
             if not m_.get("running"):
@@ -210,51 +210,72 @@ def sweep_one(m, a, out, bot_cls):
             bot.quit()
         b.call("POST", "/act/combat", {"action": "stop"})
         b.call("POST", "/world/env", {"autopilot": "0", "clearWanted": "1"})
-        settle(rec)
+        settle(rec, a.finished_before)
     return rec
 
 
+class BridgeLost(Exception):
+    pass
+
+
+def alive():
+    """The bridge answers (the mod's script wasn't aborted); raises BridgeLost after 20 s of silence."""
+    for _ in range(10):
+        if b.call("GET", "/ping", timeout=3).get("ok"):
+            return
+        time.sleep(2)
+    raise BridgeLost("the dev bridge stopped answering (mod script aborted? see RDR2Coop.Core.log)")
+
+
 def skip(rec, d):
-    """Fail the mission on purpose, then get past the game's fail screen (which key does it is logged)."""
-    b.call("POST", "/mission/fail")
-    time.sleep(8)
+    """Fail the mission on purpose and press Cancel Mission on the fail screen (through the bridge: the screen
+    ignores synthetic keys), which ends the replay and brings the story back."""
+    t = time.time()
+    while time.time() - t < 120:   # a death during a cutscene is ignored: wait for gameplay
+        r = b.call("POST", "/mission/fail")
+        if r.get("ok") or "cutscene" not in (r.get("error") or ""):
+            break
+        time.sleep(3)
+    if not r.get("ok"):
+        rec["notes"].append("could not fail the mission: " + (r.get("error") or ""))
+        return
+    t = time.time()
+    while time.time() - t < 30:
+        story = b.call("GET", "/mission/story")
+        if story.get("failScreen") or not story.get("running"):
+            break
+        time.sleep(1)
     try:
         b.shot(os.path.join(d, "fail-screen.png"))
     except BaseException:  # noqa: BLE001
         pass
-    import ingame
-    # The death screen needs Enter HELD to pick its option (Retry Checkpoint); a tap does nothing.
-    for key, hold in (("enter", 2.5), ("enter", 4.0), ("escape", 0.1)):
-        try:
-            ingame.press(key, hold=hold)
-        except BaseException as e:  # noqa: BLE001
-            rec["notes"].append(f"key {key}: {e}")
-        t = time.time()
-        while time.time() - t < 20:
-            st = b.call("GET", "/state")
-            if not (st.get("mission") or {}).get("running"):
-                rec["notes"].append(f"left the mission after failing it ({key} held {hold} s)")
-                return
-            if not (st.get("player") or {}).get("dead"):
-                rec["notes"].append(f"death screen passed with {key} held {hold} s: back at a checkpoint, mission still running")
-                rec["retried"] = True
-                return
-            time.sleep(2)
-    rec["notes"].append("could not leave the mission after failing it")
+    if not story.get("failScreen"):
+        rec["notes"].append("no fail screen after failing the mission" + ("" if story.get("running") else " (mission ended by itself)"))
+        return
+    r = b.call("POST", "/mission/cancel")
+    rec["notes"].append("Cancel Mission: " + ("done" if r.get("ok") else r.get("error", "?")))
 
 
-def settle(rec, secs=90):
-    """Wait for the story to come back after the replay: no mission, screen up, launcher gone."""
+def settle(rec, before, secs=120):
+    """Wait for the story to come back after the replay: no mission, no fail screen, screen up, launcher gone, and the
+    finished-mission count as it was before the replay."""
     t = time.time()
+    story = {}
     while time.time() - t < secs:
+        alive()
         st = b.call("GET", "/state")
         story = b.call("GET", "/mission/story")
         scr = st.get("screen") or {}
-        if not (st.get("mission") or {}).get("running") and not scr.get("fadedOut") and not scr.get("loading") \
-                and not (story.get("replay") or {}).get("launcherRunning"):
-            return
+        if not (st.get("mission") or {}).get("running") and not story.get("failScreen") and not scr.get("fadedOut") \
+                and not scr.get("loading") and not (story.get("replay") or {}).get("launcherRunning") \
+                and story.get("finished") == before:
+            rec["storyBack"] = True
+            return True
         time.sleep(3)
-    rec["notes"].append("game not back to free roam 90 s after the mission")
+    rec["storyBack"] = False
+    rec["notes"].append(f"story not back {secs} s after the mission: finished {story.get('finished')} (was {before}), "
+                        f"fail screen {story.get('failScreen')}, running {story.get('running')}")
+    return False
 
 
 def write_reports(out, run):
@@ -310,6 +331,7 @@ def main():
             print(f"{m['record']:4d} {m['name']:<16} state {m['state']} {'done' if m['done'] else '':4} "
                   f"{'replayable' if m['replayable'] else ''} {'offered' if m['offered'] else ''}")
         return 0
+    a.finished_before = story.get("finished")
     chosen = pick(missions, a)
     print(f"sweeping {len(chosen)}: {', '.join(m['name'] for m in chosen)}", flush=True)
     run = {"started": time.strftime("%Y-%m-%d %H:%M"), "saveBackups": backup_saves(out), "missions": []}
@@ -322,12 +344,21 @@ def main():
     try:
         for m in chosen:
             print(f"== {m['name']} (record {m['record']})", flush=True)
-            r = sweep_one(m, a, out, bot_cls)
+            try:
+                r = sweep_one(m, a, out, bot_cls)
+            except BridgeLost as e:
+                run["missions"].append({"name": m["name"], "record": m["record"], "result": "bridge lost", "secs": 0,
+                                        "cutscenes": [], "dialogues": [], "checkpoints": [], "watchdog": [], "notes": [str(e)]})
+                print("   " + str(e), flush=True)
+                break
             run["missions"].append(r)
             print(f"   {r['result']} in {r['secs']} s; cutscenes {len(r['cutscenes'])}, dialogue {len(r['dialogues'])}, "
                   f"watchdog {len(r['watchdog'])}; {'; '.join(str(n) for n in r['notes'])}", flush=True)
             write_reports(out, run)
-            if (r["result"] or "").startswith("launch") and len(run["missions"]) == 1 and a.missions == "":
+            if r.get("storyBack") is False:
+                print("the story didn't come back after this mission: stopping (close the game WITHOUT saving and reload)")
+                break
+            if (r["result"] or "").startswith("launch") and len(run["missions"]) == 1:
                 print("the first replay didn't start: stopping (see its notes)")
                 break
     finally:

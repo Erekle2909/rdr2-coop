@@ -121,8 +121,10 @@ namespace RDR2Coop.Mod
                 case "/mission/launch": return MissionList(q.Q("name", ""));
                 case "/mission/story": return MissionStory();
                 case "/mission/replay": return MissionReplay(q);
+                case "/mission/cancel": return MissionCancel();
                 case "/mission/fail":   // a stuck mission: our player dies (god mode off), so the game's own fail screen comes up
                     if (_missionProbe.Running == null) return new DevBridge.Answer(409, DevHttp.Error("no story mission running"));
+                    if (MissionProbe.InMissionScene || Cutscenes.Active) return new DevBridge.Answer(409, DevHttp.Error("a cutscene is playing: a death is ignored there"));
                     _devGod = false; PLAYER.SET_PLAYER_INVINCIBLE(PLAYER.PLAYER_ID(), false);
                     ENTITY.SET_ENTITY_HEALTH(me.Handle, 0, 0);
                     Log($"dev bridge: failing {_missionProbe.Running} (player killed)");
@@ -401,30 +403,33 @@ namespace RDR2Coop.Mod
             }
             return Ok(j.End());
         }
-            // ---- Mission replays: the game's own "Replay Mission" (pause menu > Progress), started from here. ----
-        // The pause menu starts the script pause_menu_replay_launcher with one argument, the mission's flow record
-        // (decompiled 1491.50: its __SCRIPT takes iScriptParam_0; Global_12106[record] & 31 == 1 for a story mission). The
-        // launcher backs up the story (softsave slot 0), fades out, puts Arthur at the mission's start and runs it; when the
-        // mission ends the game brings the story back as it was, as after any replay from the menu.
+            // ---- Mission replays: the game's own "Replay Mission" (pause menu > Progress), asked for the way the menu does. ----
+        // The menu puts the mission's flow record in Global_43890; short_update then starts pause_menu_replay_launcher with
+        // it (stack 6006) and sets it back to -1 (decompiled 1491.50 short_update func_291). The launcher backs the story up,
+        // fades out, puts Arthur at the start and runs the mission. Cancel Mission on the fail screen brings the story back.
         const string ReplayScript = "pause_menu_replay_launcher";
-        // The launcher keeps a 14,184-slot struct on its stack, so only big stacks will do. Which sizes the game has stacks
-        // for isn't in the scripts: tried biggest first, and a size the game has no stack for just fails to start.
-        static readonly int[] ReplayStacks = { 65536, 50000, 40000, 32768, 30000, 25000, 24576, 20000, 18000, 16384, 16000, 15000 };
-        sealed class Replay { public string Name; public int Record, Stack, Thread, Tries; public long Since; public string State = "loading", Error; }
+        const int ReplayRequest = 43890;
+        // The death/fail screen (short_update func_2309/func_2313): Global_1935630.f_3 its sticky feed message (0: none),
+        // Global_1347343.f_11 the flags its buttons set: 4 = Cancel Mission (refused while 64 is set), 1<<10 = waiting.
+        const int FailScreen = 1935630 + 3, FailFlags = 1347343 + 11;
+        sealed class Replay { public string Name; public int Record; public long Since; public string State = "queued", Error; }
         Replay _replay, _lastReplay;
 
         DevBridge.Answer MissionStory()
         {
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game: no mission list"));
-            var j = new Json().Obj().Key("ok").Bool(true).Key("running").Str(_missionProbe.Running).Key("missions").Arr();
-            foreach (var m in MissionProbe.Story())
+            var story = MissionProbe.Story();
+            var j = new Json().Obj().Key("ok").Bool(true).Key("running").Str(_missionProbe.Running)
+                .Key("finished").Num(story.Count(m => m.state == 5)).Key("of").Num(story.Count)
+                .Key("failScreen").Bool(MissionProbe.GInt(FailScreen) != 0).Key("missions").Arr();
+            foreach (var m in story)
                 j.Obj().Key("name").Str(m.name).Key("record").Num(m.record).Key("state").Num(m.state).Key("done").Bool(m.state == 5)
-                 .Key("replayable").Bool(m.kind == 1).Key("offered").Bool(m.offered).End();
+                 .Key("replayable").Bool(m.kind == 1 && m.state == 5).Key("offered").Bool(m.offered).End();
             j.End();
             var r = _replay ?? _lastReplay;
             if (r != null)
-                j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("state").Str(r.State).Key("stack").Num(r.Stack)
-                 .Key("thread").Num(r.Thread).Key("error").Str(r.Error).Key("launcherRunning").Bool(LauncherRunning()).End();
+                j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("state").Str(r.State)
+                 .Key("error").Str(r.Error).Key("launcherRunning").Bool(LauncherRunning()).End();
             return Ok(j.End());
         }
 
@@ -432,58 +437,40 @@ namespace RDR2Coop.Mod
 
         DevBridge.Answer MissionReplay(DevRequest q)
         {
-#if NET48
-            return new DevBridge.Answer(501, DevHttp.Error("mission replays need the net9 build"));
-#else
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game"));
             if (_missionProbe.Running != null) return new DevBridge.Answer(409, DevHttp.Error("a story mission is running: " + _missionProbe.Running));
-            if (_replay != null || LauncherRunning()) return new DevBridge.Answer(409, DevHttp.Error("a replay is already starting"));
-            if (HostWorld.Swapping) return new DevBridge.Answer(409, DevHttp.Error("the host's world is being swapped in or out"));
+            if (_replay != null || LauncherRunning() || MissionProbe.GInt(ReplayRequest) > 0) return new DevBridge.Answer(409, DevHttp.Error("a replay is already starting"));
+            if (HostWorld.Swapping || _hostWorld?.InHostStory == true) return new DevBridge.Answer(409, DevHttp.Error("in (or swapping to) the host's world"));
             string name = q.Q("name", "");
             var m = MissionProbe.Story().FirstOrDefault(x => x.name.Equals(name, StringComparison.OrdinalIgnoreCase)
                                                            || x.record.ToString(CultureInfo.InvariantCulture) == q.Q("record", "-"));
             if (m.name == null) return new DevBridge.Answer(404, DevHttp.Error("no such story mission (see /mission/story): " + name));
             if (m.kind != 1) return new DevBridge.Answer(409, DevHttp.Error(m.name + " is not a mission the replay launcher takes"));
-            if (m.state != 5 && q.Q("force") != "1") return new DevBridge.Answer(409, DevHttp.Error(m.name + " isn't finished in this save: only finished missions can be replayed (force=1 tries anyway)"));
-            int stack = q.QInt("stack", 0);
-            _replay = new Replay { Name = m.name, Record = m.record, Stack = stack, Since = Environment.TickCount };
-            SCRIPTS.REQUEST_SCRIPT(ReplayScript);
-            Log($"dev bridge: replaying {m.name} (flow record {m.record})");
+            if (m.state != 5) return new DevBridge.Answer(409, DevHttp.Error(m.name + " isn't finished in this save: only finished missions can be replayed"));
+            SetGlobal(ReplayRequest, m.record);
+            _replay = new Replay { Name = m.name, Record = m.record, Since = Environment.TickCount };
+            Log($"dev bridge: replay of {m.name} asked for (flow record {m.record}, as the pause menu does)");
             return Ok(new Json().Obj().Key("ok").Bool(true).Key("replaying").Str(m.name).Key("record").Num(m.record).End());
-#endif
         }
 
         void ReplayTick(long now)
         {
-#if !NET48
             var r = _replay;
-            if (r.State == "loading")
+            int age = Environment.TickCount - (int)r.Since;
+            if (r.State == "queued")
             {
-                if (!SCRIPTS.HAS_SCRIPT_LOADED(ReplayScript))
+                if (MissionProbe.GInt(ReplayRequest) > 0)
                 {
-                    if (Environment.TickCount - r.Since > 15000) EndReplay("the launcher script didn't load in 15 s");
-                    else SCRIPTS.REQUEST_SCRIPT(ReplayScript);
+                    if (age > 15000) { SetGlobal(ReplayRequest, -1); EndReplay("short_update didn't take the request in 15 s (taken back)"); }
                     return;
                 }
-                foreach (int size in r.Stack > 0 ? new[] { r.Stack } : ReplayStacks)
-                {
-                    r.Tries++;
-                    int thread = StartWithArg(ReplayScript, r.Record, size);
-                    if (thread == 0) continue;
-                    r.Thread = thread; r.Stack = size; r.State = "started"; r.Since = Environment.TickCount;
-                    Log($"dev bridge: replay launcher started for {r.Name} (stack {size}, thread {thread})");
-                    SCRIPTS.SET_SCRIPT_AS_NO_LONGER_NEEDED(ReplayScript);
-                    return;
-                }
-                SCRIPTS.SET_SCRIPT_AS_NO_LONGER_NEEDED(ReplayScript);
-                EndReplay("the game has no stack of any size tried for the launcher (" + string.Join(", ", ReplayStacks) + ")");
+                r.State = "started"; r.Since = Environment.TickCount;
+                Log($"dev bridge: replay launcher taken up for {r.Name}");
                 return;
             }
-            // started: done once the mission's script runs, failed if the launcher ends without it
             if (_missionProbe.Running != null) { r.State = "running"; Log($"dev bridge: replay of {r.Name}: mission script {_missionProbe.Running} running"); EndReplay(null); }
-            else if (!LauncherRunning() && Environment.TickCount - r.Since > 3000) EndReplay("the launcher ended without starting the mission");
-            else if (Environment.TickCount - r.Since > 90000) EndReplay("no mission script 90 s after the launcher started");
-#endif
+            else if (!LauncherRunning() && age > 5000) EndReplay("the launcher ended without starting the mission");
+            else if (age > 90000) EndReplay("no mission script 90 s after the launcher started");
         }
 
         void EndReplay(string error)
@@ -493,13 +480,26 @@ namespace RDR2Coop.Mod
             _replay = null;
         }
 
-#if !NET48
-        static unsafe int StartWithArg(string script, int arg, int stack)
+        // Cancel Mission on the death/fail screen, as its button does (short_update func_3368 + func_3371): what a stuck
+        // replay needs, since synthetic keys don't reach that screen. Refused when the screen offers no cancel.
+        DevBridge.Answer MissionCancel()
         {
-            ulong* args = stackalloc ulong[1];
-            args[0] = (ulong)(uint)arg;
-            return SCRIPTS.START_NEW_SCRIPT_WITH_ARGS(script, args, 1, stack);
+            if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game"));
+            int msg = MissionProbe.GInt(FailScreen), flags = MissionProbe.GInt(FailFlags);
+            if (msg == 0) return new DevBridge.Answer(409, DevHttp.Error("no fail screen up"));
+            if ((flags & 64) != 0) return new DevBridge.Answer(409, DevHttp.Error("this fail screen offers no Cancel Mission"));
+            SetGlobal(FailFlags, (flags | 4) & ~(1 << 10));
+            CAM.DO_SCREEN_FADE_OUT(0);
+            UISTICKYFEED._UI_STICKY_FEED_CLEAR_MESSAGE(msg);
+            SetGlobal(FailScreen, 0);
+            Log($"dev bridge: fail screen: Cancel Mission (flags {flags:X} -> {MissionProbe.GInt(FailFlags):X})");
+            return Ok(new Json().Obj().Key("ok").Bool(true).Key("cancelled").Str(_missionProbe.Running).End());
         }
-#endif
+
+        static unsafe void SetGlobal(int global, int value)
+        {
+            var p = (int*)Game.GetGlobalPtr(global).MemoryAddress;
+            if (p != null) *p = value;
+        }
     }
 }
