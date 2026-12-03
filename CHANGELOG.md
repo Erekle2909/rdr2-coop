@@ -21,6 +21,9 @@ the server's relay.py together with the mod.
   The notes wait while a cutscene, the pause menu or a black screen hides them.
 - Companion play: the guest sees "Playing as Dutch" over the notes while the host's
   mission has them play him; it goes when the mission takes him back.
+- Stand-ins (and NPC copies) in view that are still more than 8 m (16 m on a horse)
+  behind after 2 s jump to their player instead of chasing forever: one galloping after
+  a partner who gallops too never closed the gap (18-128 m behind in story missions).
 - Guests moved next to the host land on clear floor at the host's level: not on tables,
   wagons, horses, roofs, in trees or on the host.
 
