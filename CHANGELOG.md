@@ -7,6 +7,9 @@ the server's relay.py together with the mod.
 - Combat and posse feel: hits and kills shown at once for guests, enemies share their
   fire between players, bar brawls stay fist fights, riding behind a partner keeps up,
   and guests can board a partner's wagon.
+- Crash fix: every game crash in players' beta.19 logs was the game running out of item
+  sets (the lists of entities the mod asks for near the players) in the middle of a
+  session. The mod now makes its few item sets once and reuses them.
 - Guests in the host's area: their own game no longer books crimes for hitting the host's
   people (no lawmen of their own turning up in a bar brawl, no bounty), adopted copies of
   the host's people obey the copy instead of their own AI, and copies in a fist fight
