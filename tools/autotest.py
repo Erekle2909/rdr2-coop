@@ -3,6 +3,7 @@
     python tools/autotest.py --tier offline          # builds, unit tests, relay tests, 4-player clean + lossy relay sims
     python tools/autotest.py --tier live             # deploy, file reload, status bridge, 3-bot live attach + reconnect
     python tools/autotest.py --tier guest-gauntlet   # scripted 4-player host gauntlet against real RDR2 as Guest
+    python tools/autotest.py --tier guest-writhe     # host people at 0% next to RDR2 as Guest: their copies stay alive
 """
 import argparse
 import hashlib
@@ -475,6 +476,120 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
     return results
 
 
+def tier_guest_writhe(expect_ini_prefix=None, watch_s=60.0):
+    """Copies of host people living at 0% (writhing) next to RDR2 as Guest: they must not keep dying on the guest's side.
+    FakePlayer hosts (mode writhe): copy 1 down and limp, 2 standing, 3 limp 5 m up (dropped again and again), 4 healthy.
+    Restores RDR2Coop.ini byte for byte at the end."""
+    results = []
+    dll = os.path.join(REPO, "tools", "bin", "Release", "FakePlayer.dll")
+    if not os.path.exists(dll):
+        record(results, "fakeplayer-present", False, 0.0, "FakePlayer.dll missing; run --tier offline first")
+        return results
+
+    with open(ingame.INI, "rb") as f:
+        orig_ini_bytes = f.read()
+    orig_sha = hashlib.sha256(orig_ini_bytes).hexdigest()
+    ok_pre = (orig_sha[:16] == expect_ini_prefix.lower()) if expect_ini_prefix else True
+    record(results, "ini-backup", ok_pre, 0.0, f"sha256={orig_sha[:16]}")
+
+    password = ingame.ini_value("Coop", "Password") or secrets.token_hex(8)
+    port = "27461"
+    fd, pw_path = tempfile.mkstemp(prefix="rdr2coop_writhe_pw_", suffix=".txt")
+    relay = None
+    host = None
+    mod_lines = []
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(password + "\n")
+        relay = subprocess.Popen(
+            [sys.executable, os.path.join(REPO, "server", "relay.py"),
+             "--password-file", pw_path, "--port", port, "--bind", "127.0.0.1"],
+            cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        time.sleep(0.8)
+        os.remove(pw_path)   # the relay has read it
+        host = subprocess.Popen(
+            ["dotnet", dll, "127.0.0.1", port, password, "owner", "writhe",
+             "--name", "Host", "--seconds", str(int(watch_s) + 100), "--json"],
+            cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        time.sleep(0.6)
+        patched = patch_ini_text(orig_ini_bytes.decode("utf-8", errors="replace"), {
+            ("Coop", "RunServer"): "No",
+            ("Coop", "Server"): "127.0.0.1",
+            ("Coop", "Port"): port,
+            ("Gameplay", "HostWorld"): "No",
+        })
+        with open(ingame.INI, "w", encoding="utf-8", newline="") as f:
+            f.write(patched)
+
+        core_tail = ingame.LogTail(ingame.CORE_LOG)
+        mod_tail = ingame.LogTail(ingame.MOD_LOG)
+        t0 = time.time()
+        try:
+            with open(ingame.RELOAD_TRIGGER, "w", encoding="utf-8") as f:
+                f.write("reload\n")
+        except OSError:
+            pass
+        print("Waiting up to 90s for RDR2 reload (Ctrl+Shift+R)...", flush=True)
+        reloaded = core_tail.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", 90)
+        record(results, "guest-reload", bool(reloaded), time.time() - t0,
+               "reloaded into guest mode" if reloaded else "timed out waiting 90s for reload")
+
+        deadline = time.time() + watch_s
+        while time.time() < deadline:
+            mod_lines.extend(mod_tail.new())
+            time.sleep(1.0)
+        if host.poll() is None:
+            host.terminate()
+        out_h, _ = host.communicate(timeout=10)
+        mod_lines.extend(mod_tail.new())
+
+        joined = any("joined 127.0.0.1:" + port in l for l in mod_lines)
+        placed = "writhe:" in out_h
+        died = [l for l in mod_lines if re.search(r"copy [1-4] died in our game but not in the owner's", l)]
+        fresh = [l for l in died if "respawns at the owner's spot" in l]
+        by_copy = {i: sum(1 for l in died if f"copy {i} died" in l) for i in range(1, 5)}
+        errs = [l for l in mod_lines if re.search(r"(?i)exception|tick failed", l)]
+        for l in died[:12]:
+            print("  died:", l.strip()[:300], flush=True)
+
+        record(results, "guest-join", joined, 0.0, "joined the bot host")
+        record(results, "people-placed", placed, 0.0, "3 at 0% + 1 healthy by the guest")
+        record(results, "writhing-copies-stay-alive", len(died) <= 2, 0.0,
+               f"{len(died)} own deaths in {watch_s:.0f} s by copy {by_copy}, {len(fresh)} fresh respawns")
+        record(results, "live-log-clean", not errs, 0.0, errs[0][:120] if errs else f"0 errors in {len(mod_lines)} lines")
+    finally:
+        if host is not None and host.poll() is None:
+            host.kill()
+        if relay is not None and relay.poll() is None:
+            relay.terminate()
+            try:
+                relay.wait(3)
+            except subprocess.TimeoutExpired:
+                relay.kill()
+        if os.path.exists(pw_path):
+            try:
+                os.remove(pw_path)
+            except OSError:
+                pass
+        if os.path.exists(ingame.RELOAD_TRIGGER):
+            try:
+                os.remove(ingame.RELOAD_TRIGGER)
+            except OSError:
+                pass
+        with open(ingame.INI, "wb") as f:
+            f.write(orig_ini_bytes)
+        restored_sha = ini_sha256_full()
+        record(results, "ini-restored", restored_sha == orig_sha, 0.0, f"sha256={restored_sha[:16]} exact={restored_sha == orig_sha}")
+        try:
+            with open(ingame.RELOAD_TRIGGER, "w", encoding="utf-8") as f:
+                f.write("reload\n")
+        except OSError:
+            pass
+    return results
+
+
 def tier_live(no_deploy=False, expect_ini_prefix=None):
     results = []
     t0 = time.time()
@@ -574,7 +689,7 @@ def tier_live(no_deploy=False, expect_ini_prefix=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tier", choices=["offline", "live", "guest-gauntlet"], default="offline")
+    ap.add_argument("--tier", choices=["offline", "live", "guest-gauntlet", "guest-writhe"], default="offline")
     ap.add_argument("--no-deploy", action="store_true")
     ap.add_argument("--expect-ini-prefix", default=None)
     a = ap.parse_args()
@@ -582,6 +697,8 @@ def main():
         results = tier_offline()
     elif a.tier == "live":
         results = tier_live(no_deploy=a.no_deploy, expect_ini_prefix=a.expect_ini_prefix)
+    elif a.tier == "guest-writhe":
+        results = tier_guest_writhe(expect_ini_prefix=a.expect_ini_prefix)
     else:
         results = tier_guest_gauntlet(expect_ini_prefix=a.expect_ini_prefix)
     passed = sum(1 for _, ok, _, _ in results if ok)
