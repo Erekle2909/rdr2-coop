@@ -696,6 +696,7 @@ namespace RDR2Coop.Mod
             WarnOtherVersions();
             foreach (var id in _remotes.Keys.Where(id => !ids.Contains(id)).ToList())
             {
+                _companions.GuestLeft(id, _remotes[id].Puppet);
                 _hostWorld?.OnRosterLeft(id);
                 _owned.DropGuest(id, _clock.ElapsedMilliseconds);   // its migration loans end (its mirror's Clear hands the peds back)
                 if (_bubbleMirrors.TryGetValue(id, out var bm)) { bm.Clear(); _bubbleMirrors.Remove(id); }
@@ -1164,7 +1165,12 @@ namespace RDR2Coop.Mod
 
             Melee.Tick(Sync.Brawling && !bubble && owner != myId);
 
-            if (_link.IAmHost) _cutscenes.PrepareHostParts(_missionProbe.Running ?? _missionProbe.Intro ?? MissionProbe.TestMission, _party.IsHosting, _link.Roster.Count, _owned);
+            if (_link.IAmHost)
+            {
+                _cutscenes.PrepareHostParts(_missionProbe.Running ?? _missionProbe.Intro ?? MissionProbe.TestMission, _party.IsHosting, _link.Roster.Count, _owned);
+                // The first shared cast must include companions who were guest-controlled in combat.
+                if (MissionProbe.InMissionScene) _companions.YieldToScene(RemotePuppet);
+            }
             if (bubble)
             {
                 _posse.Clear();
@@ -1257,8 +1263,8 @@ namespace RDR2Coop.Mod
             if (_link.IAmHost) _assist.HostTick(_link, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             else _assist.GuestTick(_link, _party.IsMember, hostState, now);
             bool hostCombat = _link.IAmHost && (PED.IS_PED_IN_COMBAT(me.Handle, 0) || _owned.CombatNear(me.Position, 60f, now));
-            _companions.HostTick(_link, _party, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
-                                 id => _remotes.TryGetValue(id, out var x) ? x.Puppet : null, hostCombat, now);   // no-op unless we're the host mid-mission in combat
+            _companions.HostTick(_link, _party, _missionProbe.Running ?? _missionProbe.Intro, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
+                                 RemotePuppet, hostCombat, now);   // no-op unless we're the host mid-mission in combat
 
             Trace("tick: down");
             // Down / revive.
@@ -1338,6 +1344,8 @@ namespace RDR2Coop.Mod
                     return kv.Key;
             return 0;
         }
+
+        Puppet RemotePuppet(byte id) => _remotes.TryGetValue(id, out var r) ? r.Puppet : null;
 
         // The local vehicle (real when our game runs the area, else a copy) a
         // remote player says they sit in, if we share the same area owner.

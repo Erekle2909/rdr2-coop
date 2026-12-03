@@ -23,3 +23,26 @@ jobs:
           dotnet build src/RDR2Coop.csproj -c Release -f net9.0
       - name: Run the network and mission tests
         run: dotnet run --project tests/NetTests.csproj -c Release
+      - name: Package the Windows playtest
+        run: |
+          mkdir -p playtest/RDR2Coop
+          cp src/bin/Release/net9.0/RDR2Coop.dll playtest/RDR2Coop/
+          cat > playtest/Playtest.txt <<EOF
+          RDR2 Co-op mission party playtest
+          Base mod $(cat VERSION), standard .NET 9 loader
+          Build $GITHUB_SHA
+
+          Install the base mod on each PC first. Close the game.
+          In the game folder, open RDR2Coop and copy the existing RDR2Coop.dll
+          somewhere outside the game folder as a backup.
+          Copy the RDR2Coop.dll from this download into that same RDR2Coop folder.
+          Use the same playtest build on the host and every guest.
+          To go back, close the game and restore your backup.
+          EOF
+      - name: Upload the playtest download
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RDR2-Coop-Mission-Party-Playtest
+          path: playtest/
+          if-no-files-found: error
+          retention-days: 30

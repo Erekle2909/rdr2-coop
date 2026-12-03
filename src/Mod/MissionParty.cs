@@ -51,6 +51,7 @@ namespace RDR2Coop.Mod
         public bool FollowsTransition(PlayerState host, Vec3 here, long now) =>
             _prompt.FollowTransition(host.Flags, Vec3.Distance(here, host.Position) <= FarDistance, Near, _hidden || _goNow, now);
 
+        public uint Id => _partyId;
         public bool IsHosting => _mode == Mode.Hosting;
         /// <summary>Who's in (host side): companion play assigns each of them a mission ped.</summary>
         public IReadOnlyCollection<byte> Members => _members;

@@ -122,11 +122,30 @@ namespace RDR2Coop.Net
         public int Handle;
     }
 
+    public enum CutsceneStartStep { Wait, Start, TimedOut }
+
+    public static class CutsceneStartup
+    {
+        public const int CastWaitMs = 1500, LoadTimeoutMs = 8000;
+
+        // A null plan means the asset is still loading. The cast clock starts with the first
+        // request and keeps running if the host corrects the initial playback list.
+        public static CutsceneStartStep Decide(CutscenePlan loadedCast, long loadAgeMs, long castAgeMs)
+        {
+            if (loadedCast == null)
+                return loadAgeMs >= LoadTimeoutMs ? CutsceneStartStep.TimedOut : CutsceneStartStep.Wait;
+            if ((loadedCast.IncompleteCast || loadedCast.MissingHost) && castAgeMs < CastWaitMs)
+                return CutsceneStartStep.Wait;
+            return CutsceneStartStep.Start;
+        }
+    }
+
     public sealed class CutscenePlan
     {
         public readonly List<CutsceneBind> Bind = new List<CutsceneBind>();
         public readonly HashSet<ushort> Suppress = new HashSet<ushort>();
         public bool HostBound;
+        public bool MissingHost;   // the host advertised a role whose stand-in has not reached us yet
         public bool IncompleteCast;
     }
 
@@ -166,6 +185,7 @@ namespace RDR2Coop.Net
                         plan.Bind.Add(item);
                         plan.HostBound = true;
                     }
+                    else plan.MissingHost = true;
                     continue;
                 }
                 if (incompleteNonHost) plan.Suppress.Add(item.Id);

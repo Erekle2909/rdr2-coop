@@ -100,6 +100,7 @@ static class NetTests
         Run("entity pick: key NPCs (mission cast, cutscene parts) first and from further away", KeyNpcsFirst);
         Run("cutscene notice: round trip, the host as @, odd lines and names dropped, end, 1x rate and fast send", CutsceneNotice);
         Run("cutscene notices stay in host order across retries and mixed versions", CutsceneOrder);
+        Run("cutscene startup overlaps asset streaming and cast arrival", () => CutsceneStartupTests.Run(Check));
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
@@ -185,7 +186,8 @@ static class NetTests
         Run("adoption: same model nearest within reach, never another model or too far", AdoptionPick);
         Run("shop clerks: our own clerk stands for the owner's copy of it, once, only at the counter", ShopClerkMatch);
         Run("migration: grant to the nearest follower only when the owner stands back, cooldown, lapse, drop", MigrationRules);
-        Run("companion: guests by id take companions by handle, the same on every game", CompanionAssign);
+        Run("companion: keep active pairs and fill available roles by guest and ped", CompanionAssign);
+        Run("companion: return to named mission roles after the cast is replaced", CompanionRoleHandoff);
         Run("hit feedback: a sure kill by the owner's last word, head shots, pending hits, unknown health never", KillGuessRules);
         Run("hit feedback: the marker fades, a kill outlasts a hit, the log line", HitMarkerRules);
         Run("co-op notes: Co-op: and markup out, updates replace, at most four, wait while hidden", FeedRules);
@@ -3101,6 +3103,45 @@ static class NetTests
             if (cap.Evaluate(many, near, new Vec3(-50, 0, 0), 1000).HasValue) granted++;
         }
         Check(granted == Migration.MaxOut && cap.BusyCount == Migration.MaxOut, "at most " + Migration.MaxOut + " out: " + granted);
+    }
+
+    static void CompanionRoleHandoff()
+    {
+        var roles = new CompanionRoles();
+        Check(roles.SetMission(11, "winter4"), "new party and mission");
+        roles.Remember(5, "Dutch");
+        var cast = new System.Collections.Generic.Dictionary<int, string> { { 17, "BillWilliamson" }, { 82, "DUTCH" } };
+        int[] eligible = { 17, 82 };
+        int Preferred(byte guest) => roles.PreferredPed(guest, eligible, ped => cast[ped]);
+
+        Check(!roles.SetMission(11, "winter4"), "cutscene in the same mission retains preferences");
+        var duo = Companion.Assign(new byte[] { 5 }, eligible, null, Preferred);
+        Check(duo.Count == 1 && duo[0].Value == 82, "the duo resumes as Dutch on a new actor handle");
+        var trio = Companion.Assign(new byte[] { 2, 5 }, eligible, null, Preferred);
+        Check(trio.Count == 2 && trio[0].Key == 2 && trio[0].Value == 17 && trio[1].Key == 5 && trio[1].Value == 82,
+              "a new guest joins while the returning guest keeps Dutch");
+
+        roles.Remember(7, "BillWilliamson");
+        var quad = Companion.Assign(new byte[] { 2, 5, 7 }, eligible, id => id == 2 ? 82 : 0, Preferred);
+        Check(quad.Count == 2 && quad[0].Key == 2 && quad[0].Value == 82 && quad[1].Key == 7 && quad[1].Value == 17,
+              "active roles win over remembered ones and a missing role does not displace another partner");
+        eligible = new[] { 17 };
+        Check(Preferred(5) == 0 && Companion.Assign(new byte[] { 5 }, eligible, null, Preferred)[0].Value == 17,
+              "an absent role falls back to an eligible ally");
+        cast[93] = "Dutch";
+        eligible = new[] { 17, 82, 93 };
+        Check(Preferred(5) == 0, "two actors with the same cast name do not identify the returning partner");
+
+        eligible = new[] { 17, 82 };
+        roles.Forget(5);
+        Check(Preferred(5) == 0 && Preferred(7) == 17, "a departed guest slot can be reused without inheriting its role");
+        Check(roles.SetMission(12, "winter4") && Preferred(7) == 0, "a restarted party releases its roles");
+        roles.Remember(5, "Dutch");
+        Check(roles.SetMission(12, "mudtown3") && Preferred(5) == 0, "the next mission starts with fresh roles");
+        roles.Remember(5, "Dutch");
+        roles.SetMission(0, null);
+        roles.Remember(5, "Dutch");
+        Check(Preferred(5) == 0, "ending the session clears preferences and disables new reservations");
     }
 
     static void CompanionAssign()
