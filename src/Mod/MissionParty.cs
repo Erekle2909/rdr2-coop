@@ -45,6 +45,7 @@ namespace RDR2Coop.Mod
         readonly Random _rng = new Random();
 
         public bool IsMember => _mode == Mode.Member;
+        public bool Blacked => _hidden;   // our black "in a cutscene" screen is up
         public bool Near { get; private set; }   // a member within reach of the host (not asked to come over first)
         public bool IsHosting => _mode == Mode.Hosting;
         /// <summary>Who's in (host side): companion play assigns each of them a mission ped.</summary>
