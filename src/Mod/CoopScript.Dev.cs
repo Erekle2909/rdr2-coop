@@ -339,7 +339,10 @@ namespace RDR2Coop.Mod
                 var s = WatchSampleNow(_clock.ElapsedMilliseconds);
                 j.Key("now").Obj().Key("screenFaded").Bool(s.ScreenFaded).Key("sceneExpected").Bool(s.SceneExpected)
                  .Key("mirrors").Num(s.Mirrors).Key("hidden").Num(s.Hidden).Key("saveGuardStuck").Bool(s.SaveGuardStuck)
-                 .Key("tickErrors").Num(s.TickErrors).End();
+                 .Key("tickErrors").Num(s.TickErrors)
+                 .Key("blackForMs").Num(_watch?.BlackForMs ?? 0)
+                 .Key("saveGuard").Obj().Key("locked").Bool(_hostWorld?.InHostStory == true).Key("hostWorldState").Str(_hostWorld?.StateName ?? "Off").End()
+                 .End();
             }
             j.Key("violations").Arr();
             if (_watch != null)

@@ -53,6 +53,8 @@ namespace RDR2Coop.Net
         readonly List<WatchViolation> _all = new List<WatchViolation>();
 
         public int Total { get; private set; }
+        /// <summary>How long the screen has been black outside any scene, as of the last sample (0 when it isn't).</summary>
+        public long BlackForMs { get; private set; }
         public IReadOnlyList<WatchViolation> Recent => _all;
 
         /// <summary>The new violations this sample shows (each problem once, until it clears).</summary>
@@ -71,6 +73,7 @@ namespace RDR2Coop.Net
                 }
             }
             else { _blackSince = -1; _blackSaid = false; }
+            BlackForMs = _blackSince < 0 ? 0 : s.NowMs - _blackSince;
 
             // Pools that only grow.
             _pools.Enqueue((s.NowMs, s.Mirrors, s.Hidden));

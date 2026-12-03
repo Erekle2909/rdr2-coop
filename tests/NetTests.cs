@@ -2586,6 +2586,7 @@ static class NetTests
         Check(said.Count == 0, "black in a cutscene is fine");
         for (long t = 21000; t <= 40000; t += 1000) { var s = S(t); s.ScreenFaded = true; said.AddRange(w.Feed(s)); }
         Check(said.Count == 1 && said[0].Rule == "black_screen", "black outside a cutscene, said once: " + string.Join("; ", said));
+        Check(w.BlackForMs == 19000, "black for: " + w.BlackForMs);
         said.Clear();
 
         // A leak that only climbs is caught; a busy town that rises and falls is not.
