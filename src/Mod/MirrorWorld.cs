@@ -19,6 +19,7 @@ namespace RDR2Coop.Mod
             public uint Model;
             public uint Weapon;
             public long LastTaskMs;
+            public long BrawlLogMs;   // the last "brawl: copy ... holds" line
             public int Group = -1;   // -1 not set yet, 0 neutral copies, 1 hostile
             public uint Outfit;
             public int LastShots = -1;
@@ -916,6 +917,11 @@ namespace RDR2Coop.Mod
                         // fists can't actually hurt anyone (Melee.cs zeroes what reaches us; puppets' traps
                         // skip copies): the damage comes from the owner's game, like with bullets.
                         if (changed && PED.IS_PED_HUMAN(m.Ped)) FistsOnly(m, e.Weapon);
+                        if (m.BrawlLogMs == 0 || now - m.BrawlLogMs > 15000)
+                        {
+                            m.BrawlLogMs = now;
+                            CoopScript.Log($"brawl: copy {e.Id} ({m.Model:X8}) holds {Peds.CurrentWeapon(m.Ped):X8} (its owner's NPC {e.Weapon:X8})");
+                        }
                         int enemy = FightTarget(e, puppets);
                         if (enemy == 0) return false;   // nobody here to fight: follow instead
                         if (Peds.Position(m.Ped).DistanceTo(Peds.Position(enemy)) > 25f) return false;   // too far: follow first

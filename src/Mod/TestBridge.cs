@@ -160,6 +160,7 @@ namespace RDR2Coop.Mod
             sb.Append("  \"role\": ").Append(JsonStr(s.Role)).Append(",\n");
             sb.Append("  \"hostWorld\": ").Append(JsonStr(s.HostWorldState)).Append(",\n");
             sb.Append("  \"down\": ").Append(s.IsDown ? "true" : "false").Append(",\n");
+            sb.Append("  \"bounty\": ").Append(LAW.GET_BOUNTY(PLAYER.PLAYER_ID()).ToString(CultureInfo.InvariantCulture)).Append(",\n");
             sb.Append("  \"pos\": ");
             if (hasMe)
             {

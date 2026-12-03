@@ -161,6 +161,12 @@
 //   your head every 1.5 s and hits you for 10 every 15 s. Your game shows them
 //   as copies; shoot them and they die after 100 damage. A stagecoach with a
 //   driver and a passenger drives a 25 m circle around you.
+//   mono build/FakePlayer.exe <server> <port> <password> owner brawl
+// brawl (owner): the owner area with townsfolk walking the circle and, instead of the shooter, an O'Driscoll
+//   (a model that carries a gun) 1.5 m from you, brawling with you (Action Fighting, bare-handed): his copy must
+//   fight you with fists, no gun drawn. Every 90 s, for the last 30 s, the owner says he holds a revolver while
+//   still brawling (no game sends that; the copy should stay bare-handed anyway). Punch or shoot the townsfolk:
+//   as a guest in another game's area your own game must book no crime (no bounty, no lawmen of your own).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -208,6 +214,9 @@ static class FakePlayer
         bool markers = args.Length > 4 && args[4] == "markers";
         bool quiet = owner && mode == "table";   // owner table: party's cycle without NPCs
         bool hostworld = owner && mode == "hostworld";
+        bool brawl = owner && mode == "brawl";
+        bool brawlGun = false;
+        ushort brawlId = 5; long brawlDeadAt = -1;   // a new brawler 15 s after one dies
         long lastKeys = 0;
         ulong[] hwWorld = null; List<string> hwPieces = null; var hwQueue = new Queue<(byte to, string line)>(); long hwLastSums = 0, hwEnd = long.MaxValue;
         if (hostworld)
@@ -1134,11 +1143,26 @@ static class FakePlayer
                     {
                         double t = npcAngle + i * (2 * Math.PI / walkerCount);
                         var vel = new Vec3(-1.4f * (float)Math.Sin(t), 1.4f * (float)Math.Cos(t), 0);
-                        list.Add(Npc(i, otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
+                        list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
-                    bool hostileAlive = !gauntlet && (damage.TryGetValue(5, out int hd) ? hd : 0) < 100;
-                    if (!gauntlet)
+                    bool hostileAlive = !gauntlet && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
+                    if (brawl)
+                    {
+                        bool gun = now % 90000 >= 60000;
+                        if (gun != brawlGun || npcShots == 0) { brawlGun = gun; npcShots = 1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} brawl: the brawler {(gun ? "is said to hold a revolver" : "is bare-handed")}"); }
+                        var me = otherState.Value.Position;
+                        if (damage.TryGetValue(brawlId, out int bd) && bd >= 100)
+                        {
+                            if (brawlDeadAt < 0) brawlDeadAt = now;
+                            else if (now - brawlDeadAt > 15000) { brawlId = (ushort)(brawlId == 5 ? 30 : brawlId + 1); brawlDeadAt = -1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} brawl: a new brawler, NPC {brawlId}"); }
+                        }
+                        var b = Npc(brawlId, ToolUtil.Joaat("g_m_m_uniduster_01"), new Vec3(me.X + 1.5f, me.Y, me.Z), 270, new Vec3(0, 0, 0), damage,
+                            EntityFlags.Hostile, other, ToolUtil.Joaat(gun ? "weapon_revolver_cattleman" : "weapon_unarmed"), 0);
+                        if (!b.Dead) b.Action = EntityAction.Fighting;
+                        list.Add(b);
+                    }
+                    else if (!gauntlet)
                     {
                         bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
                         if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
