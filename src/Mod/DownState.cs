@@ -1,7 +1,8 @@
 // Going down instead of dying while partners are in the session (the author, 26 Oct: the death screen counts as a
 // cutscene and the game's respawn looked like an automatic revive; "suppress that until all party members are
 // dead"). Host and guests alike: low health puts us on the ground (safe, unable to act) until a partner revives us
-// (F7 next to us) or no enemy near has fought for 10 s, then we get up (next to the area's owner when we were in
+// (F7 next to us) or no armed enemy near has fought for 10 s (a fist fight never ends while a brawler swings at
+// whoever is down), then we get up (next to the area's owner when we were in
 // their area). If the game kills us anyway (a one-shot kill, a fall, fire), its respawn and death camera are held
 // back and we're brought back where we fell, down. Only when every partner is down too, or nobody revives us in
 // 3 min, does the game's own death happen (a story mission fails, the game respawns us). The 10 s doesn't count
@@ -22,6 +23,10 @@ namespace RDR2Coop.Mod
         const int BringBackForMs = 5000;  // a death we can't undo in this long is let through (never stuck dead)
 
         public bool IsDown { get; private set; }
+        /// <summary>Our own player is down (MirrorWorld: brawling copies leave us alone meanwhile).</summary>
+        public static bool MeDown => _current != null && _current.IsDown;
+        static DownState _current;
+        public DownState() { _current = this; }
         long _calmSince = -1, _lastRagdoll, _lastSay, _deadSince = -1, _clearScreenUntil = -1, _downSince = -1;
         const int ClearScreenMs = 30000;   // after bringing us back from the game's death: its respawn screen is lifted for this long
         bool _wasDead, _returnAfterDeath, _held, _guarding, _clearLogged, _bledOut, _letGo, _gaveUp;
@@ -129,10 +134,13 @@ namespace RDR2Coop.Mod
                 return;
             }
 
-            if (now - _lastRagdoll > 1500)
+            // Kept limp: a ragdoll that ran out stood us up for a moment before the next one knocked us over again, a
+            // get-up-fall-over loop every few seconds (3 Dec test). While limp, the timer is reset each tick instead.
+            if (PED.IS_PED_RAGDOLL(me.Handle)) PED.RESET_PED_RAGDOLL_TIMER(me.Handle);
+            else if (now - _lastRagdoll > 500)
             {
                 _lastRagdoll = now;
-                PED.SET_PED_TO_RAGDOLL(me.Handle, 2000, 2000, 0, false, false, null);
+                PED.SET_PED_TO_RAGDOLL(me.Handle, 4000, 4000, 0, false, false, null);
             }
             // Something handed our controls back (the mission party after a cutscene): still down.
             if (PLAYER.IS_PLAYER_CONTROL_ON(Game.Player.Handle))
