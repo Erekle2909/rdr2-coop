@@ -39,7 +39,7 @@ namespace RDR2Coop.Mod
                 byte id = e.Id;
                 rows.Add((e.Name, () => done(Duel.Params(link.MyId, id, Rng.Next(Duel.MinPauseMs, Duel.MaxPauseMs + 1)))));
             }
-            if (rows.Count == 0) { Screen.DisplaySubtitle($"Co-op: stand within {Duel.RangeM:0} m of a partner to duel them"); done(null); return; }
+            if (rows.Count == 0) { Feed.Say($"Co-op: stand within {Duel.RangeM:0} m of a partner to duel them"); done(null); return; }
             PickList.Open("Duel who?", rows, () => done(null), "Face them, hands off your gun until DRAW!");
         }
 

@@ -61,7 +61,7 @@ namespace RDR2Coop.Mod
                 if (Watching)
                 {
                     int ped = puppetOf(_who);
-                    if (ped == 0) { Screen.DisplaySubtitle($"Co-op: {_whoName} is out of sight"); Stop(); }
+                    if (ped == 0) { Feed.Say($"Co-op: {_whoName} is out of sight"); Stop(); }
                     else if (ped != _ped) Watch(ped);   // their stand-in was made again (another model)
                 }
                 byte id = Watching ? _who : Pick(link, puppetOf, out _);
@@ -82,8 +82,8 @@ namespace RDR2Coop.Mod
         void Switch(ServerLink link, Func<byte, int> puppetOf)
         {
             byte id = Pick(link, puppetOf, out bool near);
-            if (id == 0) { Screen.DisplaySubtitle("Co-op: nobody to watch"); return; }
-            if (!near) { Screen.DisplaySubtitle($"Co-op: {link.NameOf(id)} is too far to watch"); return; }
+            if (id == 0) { Feed.Say("Co-op: nobody to watch"); return; }
+            if (!near) { Feed.Say($"Co-op: {link.NameOf(id)} is too far to watch"); return; }
             if (id == _who && Watching) return;
             _who = id;
             Watch(puppetOf(id));

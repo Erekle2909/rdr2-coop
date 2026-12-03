@@ -3,6 +3,27 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.20 (not released yet) - protocol 14
+- Guests' gunfights: a marker at the crosshair for every hit on the host's people (white)
+  and every kill (red, with a sound) (`[Visuals] HitFeedback`). A shot that surely kills
+  by what the host's game last said of the man's health drops him at once, instead of a
+  round trip later (no more two or three bullets into a dead man); the host's game still
+  decides, and one it keeps alive gets up again. Once a minute the log counts hits,
+  kills, those shown at once (and how many got up) and how long the host's "dead" took.
+- Shared fire (`[Gameplay] SplitAggro`, on): enemies fighting the host go for a guest
+  who is clearly nearer, and while the host draws more than a fair share the ones
+  nearest a guest go over. A choice holds 8 s; a guest who goes down, or plays a mission
+  companion, is given nobody. Never the law, a wagon's driver, or a quiet enemy.
+- Posse difficulty (`[Gameplay] PosseDifficulty`, off): per partner in the host's area,
+  enemies hit 25% harder and shoot 8 points straighter (up to three partners).
+- Co-op notes in a small box on the right (`[Visuals] Feed`) instead of the game's one
+  subtitle line, which is the story's dialogue again. A countdown updates its own line.
+  The notes wait while a cutscene, the pause menu or a black screen hides them.
+- Companion play: the guest sees "Playing as Dutch" over the notes while the host's
+  mission has them play him; it goes when the mission takes him back.
+- Guests moved next to the host land on clear floor at the host's level: not on tables,
+  wagons, horses, roofs, in trees or on the host.
+
 ## 0.9.0-beta.19 (beta, 3 Dec 2026) - protocol 14
 **Update with the newest setup:** an older `RDR2CoopSetup.exe` run again copies its own,
 older mod over a newer one. Use the setup from this release (it keeps a newer mod), or

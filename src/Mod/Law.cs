@@ -180,7 +180,7 @@ namespace RDR2Coop.Mod
             _followers = new Dictionary<byte, Puppet>();
         }
 
-        static bool IsLawman(int ped)
+        internal static bool IsLawman(int ped)
         {
             uint group = PED.GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(ped);
             return group == LawRules.RelCop || group == LawRules.RelGuamaLaw;
@@ -188,6 +188,6 @@ namespace RDR2Coop.Mod
 
         static string Plain(string s) => new string((s ?? "").Where(c => c != '~' && c != '<' && c != '>').ToArray());   // names come from strangers
 
-        static void Say(string text) { if (!TableGames.Hold(text)) Screen.DisplaySubtitle(text); }   // waits while we play at a card table
+        static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }   // waits while we play at a card table
     }
 }

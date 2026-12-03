@@ -371,6 +371,6 @@ namespace RDR2Coop.Mod
             }
         }
 
-        static void Say(string text) { if (!TableGames.Hold(text)) RDR2.UI.Screen.DisplaySubtitle(text); }
+        static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
     }
 }
