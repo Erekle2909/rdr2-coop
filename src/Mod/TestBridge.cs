@@ -92,6 +92,10 @@ namespace RDR2Coop.Mod
                 case "heal":
                     Heal();
                     break;
+                case "ride":   // ride: the RideDouble key (behind a partner on their horse, into their wagon, or off again)
+                    RideDouble.TestPress = true;
+                    CoopScript.Log("test bridge: ride");
+                    break;
                 case "vehicle":   // vehicle <model>: one parked 7 m ahead of us (a wagon for the partner bot's "driver" mode)
                     if (parts.Length >= 2) SpawnVehicle(parts[1]);
                     break;

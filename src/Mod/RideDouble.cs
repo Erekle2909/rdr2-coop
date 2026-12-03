@@ -35,6 +35,9 @@ namespace RDR2Coop.Mod
         // Partners whose stand-in we sat behind a rider here (on our horse, or another stand-in's), and when.
         readonly Dictionary<byte, (int horse, long at)> _carried = new Dictionary<byte, (int horse, long at)>();
 
+        // The test bridge's "ride": as if [Keys] RideDouble was pressed (a synthetic F never reaches the game's controls).
+        public static bool TestPress;
+
         public bool OnKey(Keys k)
         {
             if (!Extras.RideDouble || Key == Keys.None || k != Key) return false;
@@ -46,6 +49,7 @@ namespace RDR2Coop.Mod
         public void Tick(int me, bool down, IDictionary<byte, Puppet> puppets, Func<byte, PlayerState> stateOf, ServerLink link, long now)
         {
             if (!Extras.RideDouble) return;
+            if (TestPress) { TestPress = false; _keyPressed = true; }
             if (With != 0) { WhileRiding(me, down, puppets, stateOf, now); return; }
             if (now - _lastLook >= 200 || _keyPressed) { _lastLook = now; Look(me, down, puppets, stateOf); }
             bool go = _keyPressed;
