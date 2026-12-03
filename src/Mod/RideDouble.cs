@@ -37,6 +37,7 @@ namespace RDR2Coop.Mod
 
         // The test bridge's "ride": as if [Keys] RideDouble was pressed (a synthetic F never reaches the game's controls).
         public static bool TestPress;
+        public static long CaughtUpAt;           // their horse here was just moved to theirs (Puppet.CatchUpCarried)
 
         public bool OnKey(Keys k)
         {
@@ -166,6 +167,14 @@ namespace RDR2Coop.Mod
             else if (_offAt != 0 && now >= _offAt) { _offAt = 0; Off(me); }
             if (now - _lastLook < 200) return;
             _lastLook = now;
+            if (PED.GET_MOUNT(me) != _horse && now - CaughtUpAt < 2000 && Peds.Exists(_horse) && !down)
+            {
+                // Their horse was just moved to where theirs is and it took us off: back in the seat behind them.
+                TASK.CLEAR_PED_TASKS_IMMEDIATELY(me, false, true);
+                PED.SET_PED_ONTO_MOUNT(me, _horse, Seat, true);
+                CoopScript.Log($"ride double: back behind {_withName} after their horse caught up (on it now {PED.GET_MOUNT(me) == _horse})");
+                return;
+            }
             if (PED.GET_MOUNT(me) != _horse)
             {
                 if (now - _onSince < 1000) return;   // still getting on

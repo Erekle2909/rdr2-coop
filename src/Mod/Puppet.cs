@@ -336,17 +336,17 @@ namespace RDR2Coop.Mod
 
         // Our player sits behind them (ride double) and their horse here has fallen behind theirs (its rider's order
         // stalled on a fence, a rock, a wall): put it where theirs is, with us back in the seat behind. Moving a horse
-        // by coordinates can leave a passenger behind, so we get off first and are sat on again at once.
+        // by coordinates can leave a passenger behind: then we're sat on again.
         bool CatchUpCarried(int me, PlayerState s, long now)
         {
             var target = CoopScript.ToGame(s.MountPosition);
             float gap = Peds.Position(_horse).DistanceTo(target);
             if (!Riding.CatchUp(gap, ref _carryFarSince, _lastCarryCatchUp, now)) return false;
             _lastCarryCatchUp = now;
-            PED._REMOVE_PED_FROM_MOUNT(me, true, false);
+            RideDouble.CaughtUpAt = now;   // if the move throws us off anyway, the ride puts us back for a moment rather than ending
             ENTITY._SET_ENTITY_COORDS_AND_HEADING(_horse, target, s.MountHeading, false, false, false);
             if (!PED.IS_PED_ON_MOUNT(_ped) || PED.GET_MOUNT(_ped) != _horse) PED.SET_PED_ONTO_MOUNT(_ped, _horse, -1, true);
-            PED.SET_PED_ONTO_MOUNT(me, _horse, RideDouble.Seat, true);
+            if (PED.GET_MOUNT(me) != _horse) PED.SET_PED_ONTO_MOUNT(me, _horse, RideDouble.Seat, true);
             _horseStanding = false;
             CoopScript.Log($"ride double: their horse here was {gap:0.0} m behind theirs: caught up (we're {(PED.GET_MOUNT(me) == _horse ? "still" : "NOT")} behind them)");
             return true;

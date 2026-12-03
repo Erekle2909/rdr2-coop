@@ -1591,7 +1591,7 @@ sealed class DoubleRide
         if (_phase == Phase.Carry)
         {
             _angle += Speed / 10.0 * 0.033;   // Speed m/s round 10 m, at ~30 states a second
-            if (Jump && !_jumped && t > 12000)
+            if (Jump && !_jumped && now - _since > 12000)
             {
                 _jumped = true;
                 _centre = new Vec3(_centre.X + 40f, _centre.Y, _centre.Z);
