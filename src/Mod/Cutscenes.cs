@@ -379,8 +379,32 @@ namespace RDR2Coop.Mod
                 return;
             }
             _endedMs = -1;
+            if (now - _lastShownCheckMs >= 1000) { _lastShownCheckMs = now; ShowHiddenActors(); }
             float rate = CutsceneMsg.Rate(hostTime, ANIMSCENE._GET_ANIM_SCENE_TIME(_scene));
             if (Math.Abs(rate - _rate) > 0.05f) { ANIMSCENE.SET_ANIM_SCENE_RATE(_scene, rate); _rate = rate; }
+        }
+
+        // Someone acting in our scene but invisible (a gang member the scene took over while our world kept them hidden,
+        // e.g. as a double of the host's copy or a guest-cleared person): shown, free and solid while the scene plays.
+        // Players reported a gang member missing from a cutscene (Micah, 3 Dec).
+        long _lastShownCheckMs;
+        readonly HashSet<int> _shownLogged = new HashSet<int>();
+        void ShowHiddenActors()
+        {
+            int me = PLAYER.PLAYER_PED_ID();
+            var at = ENTITY.GET_ENTITY_COORDS(me, true, false);
+            var scan = EntityScan.Peds(new[] { at }, 120f);
+            scan.AddRange(EntityScan.Vehicles(new[] { at }, 120f));
+            foreach (int h in scan)
+            {
+                if (h == me || h == _hidMount || !Peds.Exists(h) || ENTITY.IS_ENTITY_VISIBLE(h)) continue;
+                if (!ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(h, _scene)) continue;
+                ENTITY.FREEZE_ENTITY_POSITION(h, false);
+                ENTITY.SET_ENTITY_COLLISION(h, true, true);
+                ENTITY.RESET_ENTITY_ALPHA(h);
+                ENTITY.SET_ENTITY_VISIBLE(h, true);
+                if (_shownLogged.Add(h)) CoopScript.Log($"cutscene: {_label}: model {ENTITY.GET_ENTITY_MODEL(h):X8} plays in it but was hidden here: shown");
+            }
         }
 
         void Fail(string why)
@@ -401,6 +425,7 @@ namespace RDR2Coop.Mod
                 if (Peds.Exists(h) && ENTITY.IS_ENTITY_A_PED(h) && !ENTITY.IS_ENTITY_DEAD(h))
                     TASK.CLEAR_PED_TASKS(h, false, false);
             Scripted.Clear();
+            _shownLogged.Clear();
             SuppressedMirrorIds.Clear();
             _playedLists.Clear();
             if (_hidMount != 0)
