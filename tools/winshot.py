@@ -44,15 +44,46 @@ def raise_window(hwnd):
     user32.SetForegroundWindow(hwnd)
 
 
+_dxcam = None
+last_foreground = None   # whether the game was in front for the last capture (a covered DX12 window gives an old frame)
+last_method = None
+
+
+def _dxgi_grab(rect):
+    """Desktop Duplication (pip install dxcam), when available: sees what DX12/Vulkan present, where GDI can hand back
+    the last frame it saw. None when dxcam isn't installed or has no new frame."""
+    global _dxcam
+    try:
+        import dxcam
+    except ImportError:
+        return None
+    try:
+        if _dxcam is None:
+            _dxcam = dxcam.create(output_color="RGB")
+        frame = None
+        for _ in range(10):
+            frame = _dxcam.grab(region=(max(0, rect.left), max(0, rect.top), rect.right, rect.bottom))
+            if frame is not None:
+                break
+            time.sleep(0.03)
+        return Image.fromarray(frame) if frame is not None else None
+    except Exception:  # noqa: BLE001 (several monitors, odd rects: fall back to GDI)
+        return None
+
+
 def capture(hwnd, settle=0.25):
+    global last_foreground, last_method
     before = user32.GetForegroundWindow()
     try:
         if before != hwnd:
             raise_window(hwnd)
             time.sleep(settle)
+        last_foreground = user32.GetForegroundWindow() == hwnd
         rect = wt.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        return ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
+        img = _dxgi_grab(rect)
+        last_method = "dxgi" if img is not None else "gdi"
+        return img if img is not None else ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
     finally:
         if before and before != hwnd:
             raise_window(before)

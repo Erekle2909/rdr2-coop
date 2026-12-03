@@ -187,6 +187,8 @@ namespace RDR2Coop.Mod
                  .Key("mount").Num(mount).Key("mountModel").Hex(mount != 0 ? ENTITY.GET_ENTITY_MODEL(mount) : 0)
                  .Key("vehicle").Num(Peds.VehicleOf(ped))
                  .Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(ped)).Key("down").Bool(_down.IsDown)
+                 .Key("wantedScore").Num(LAW.GET_WANTED_SCORE(PLAYER.PLAYER_ID())).Key("bounty").Num(LAW.GET_BOUNTY(PLAYER.PLAYER_ID()))
+                 .Key("godmode").Bool(PLAYER.GET_PLAYER_INVINCIBLE(PLAYER.PLAYER_ID()))
                  .End();
             }
             else j.Key("player").Null();
@@ -318,7 +320,8 @@ namespace RDR2Coop.Mod
                     if (_remotes.TryGetValue(e.Id, out var r))
                     {
                         j.Key("heardAgeMs").Num(now - r.HeardMs).Key("hasState").Bool(r.HasLast);
-                        if (r.HasLast) j.Key("pos").Vec(r.Last.Position).Key("following").Num(r.Last.Following).Key("health").Num(r.Last.Health);
+                        if (r.HasLast) j.Key("pos").Vec(r.Last.Position).Key("following").Num(r.Last.Following).Key("health").Num(r.Last.Health)
+                                        .Key("downed").Bool((r.Last.Flags & StateFlags.Downed) != 0).Key("flags").Str(r.Last.Flags.ToString());
                         bool has = r.Puppet != null && r.Puppet.Exists;
                         j.Key("puppet").Num(has ? r.Puppet.Handle : 0);
                         if (has && r.HasLast) j.Key("puppetDrift").Num(Vec3.Distance(ToNet(r.Puppet.Position), r.Last.Position), "0.##");

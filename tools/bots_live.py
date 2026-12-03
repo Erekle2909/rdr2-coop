@@ -122,10 +122,21 @@ def soak(a):
         net = save("net-start", b.call("GET", "/net"))
         check("game sees both bots", len(net.get("roster", [])) >= 3, f"{len(net.get('roster', []))} in roster")
 
-        spawn = save("spawn", b.call("POST", "/world/spawn", {"kind": "gang", "count": 3, "dist": 20, "hostile": 1, "accuracy": 5}))
+        # Tough hostiles our player leaves alone: the bots' shots are what hurts them (until the end).
+        spawn = save("spawn", b.call("POST", "/world/spawn", {"kind": "gang", "count": 3, "dist": 20, "hostile": 1, "accuracy": 5, "health": 400}))
         hostiles = spawn.get("spawned", [])
         check("3 hostiles spawned", len(hostiles) == 3, json.dumps(spawn))
-        b.call("POST", "/act/combat", {"action": "hostiles", "ms": int(a.secs * 1000)})
+
+        def hostile_health():
+            near = b.call("GET", "/nearby", {"radius": 120, "limit": 150})
+            by = {e["handle"]: e for e in near.get("entities", [])}
+            return sum(max(0, by[h].get("health", 0)) if h in by and not by[h].get("dead") else 0 for h in hostiles)
+
+        time.sleep(1)
+        health_start = hostile_health()
+        bot2_id = next((e["id"] for e in bots[1].events if e.get("ev") == "joined"), 0)
+        seen_down = seen_up_again = False
+        health_mid = health_start
 
         start = time.time()
         stage = 0
@@ -136,16 +147,22 @@ def soak(a):
                 for bot in bots:
                     bot.send({"cmd": "shoot", "target": "hostile", "damage": 25})
                     shots += 1
+            if stage >= 1:
+                ent = next((r for r in b.call("GET", "/net").get("roster", []) if r.get("id") == bot2_id), {})
+                if stage == 1 and ent.get("downed"):
+                    seen_down = True
+                if stage >= 2 and seen_down and ent.get("downed") is False:
+                    seen_up_again = True
             if stage == 0 and t >= a.secs * 0.35:
+                health_mid = hostile_health()
                 stage = 1
                 bots[1].send({"cmd": "down"})
                 print("Bot2 goes down", flush=True)
             if stage == 1 and t >= a.secs * 0.5:
                 stage = 2
-                bid = next((e["id"] for e in bots[1].events if e.get("ev") == "joined"), 0)
-                bots[0].send({"cmd": "revive", "player": bid})
+                bots[0].send({"cmd": "revive", "player": bot2_id})
                 bots[1].send({"cmd": "up"})
-                print(f"Bot1 revives Bot2 (player {bid})", flush=True)
+                print(f"Bot1 revives Bot2 (player {bot2_id})", flush=True)
             if stage == 2 and t >= a.secs * 0.65:
                 stage = 3
                 bots[0].send({"cmd": "disconnect"})
@@ -162,10 +179,17 @@ def soak(a):
             time.sleep(1)
 
         check("Bot1 back after reconnect", bots[0].count("joined") >= 2, f"{bots[0].count('joined')} joins")
-        check("Bot2 revived message went out", bots[0].count("revived") >= 1)
-        hit_ok = sum(bot.count("shot") for bot in bots)
-        check("bots landed shots on the game's NPCs", hit_ok > 0, f"{hit_ok} shots sent")
-        errors = [e for bot in bots for e in bot.events if e.get("ev") == "error"]
+        check("the game saw Bot2 go down", seen_down)
+        check("the game saw Bot2 back up after the revive", seen_up_again)
+        sent = sum(bot.count("shot") for bot in bots)
+        check("the bots' shots hurt the hostiles in our game", health_mid < health_start,
+              f"{sent} shots sent; hostile health {health_start} -> {health_mid} (by 35% of the run)")
+        fin = b.call("POST", "/act/combat", {"action": "hostiles", "ms": 15000})   # our player finishes them
+        time.sleep(6)
+        check("hostiles finished off", hostile_health() == 0, json.dumps(fin))
+        errors = [e for bot in bots for e in bot.events if e.get("ev") == "error"
+                  and "no NPC to shoot" not in e.get("error", "") and "no shared world yet" not in e.get("error", "")]
+        check("no bot errors (other than nothing left to shoot)", not errors, json.dumps(errors[:3]))
         save("bot-errors", errors)
         net = save("net-end", b.call("GET", "/net"))
         check("both bots in the game's roster at the end", len(net.get("roster", [])) >= 3, f"{len(net.get('roster', []))} in roster")

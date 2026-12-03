@@ -93,10 +93,25 @@ def deploy():
 
 
 def shot(path):
+    """Screenshot of the game window. stale=true means it's the same picture as the last shot (a covered or
+    unfocused DX12 window, or a desktop the game isn't on, hands back an old frame): don't trust it as evidence."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hashlib
     import winshot
-    winshot.save(winshot.capture(winshot.find("Red Dead Redemption 2")), path, 0.5)
-    return {"ok": True, "path": os.path.abspath(path)}
+    img = winshot.capture(winshot.find("Red Dead Redemption 2"))
+    digest = hashlib.sha1(img.tobytes()).hexdigest()
+    mark = os.path.join(b_dir(), "last-shot.sha1")
+    stale = os.path.exists(mark) and open(mark).read().strip() == digest
+    with open(mark, "w") as f:
+        f.write(digest)
+    winshot.save(img, path, 0.5)
+    return {"ok": True, "path": os.path.abspath(path), "stale": stale, "foreground": winshot.last_foreground, "method": winshot.last_method}
+
+
+def b_dir():
+    d = os.path.join(REPO, ".ingame")
+    os.makedirs(d, exist_ok=True)
+    return d
 
 
 def log_tail(lines=80):

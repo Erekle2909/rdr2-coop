@@ -180,7 +180,7 @@ static class ControlMode
 
         Action connect = () =>
         {
-            link = new ServerLink(name, owner, password, server, port);
+            link = new ServerLink(name, owner, password, server, port) { Build = "devbot" };
             var l = link;
             l.Joined += () => Emit("joined", "id", (int)l.MyId, "host", (int)l.HostId);
             l.RosterChanged += () => Emit("roster", "players", new RawJson("[" + string.Join(",", l.Roster.Select(e =>
@@ -319,15 +319,18 @@ static class ControlMode
             if (link != null && link.State == LinkState.Connected && otherState.HasValue)
             {
                 var o = otherState.Value.Position;
-                if (!havePos) { pos = new Vec3(o.X + followDist, o.Y, o.Z); havePos = true; }
+                // Each bot keeps its own side of the player (by name), so two bots don't stand in one spot.
+                double side = (name.Aggregate(0, (h, ch) => h * 31 + ch) & 0xFFFF) / 65536.0 * 2 * Math.PI;
+                var mySpot = new Vec3(o.X + followDist * (float)Math.Cos(side), o.Y + followDist * (float)Math.Sin(side), o.Z);
+                if (!havePos) { pos = mySpot; havePos = true; }
                 Vec3 vel = default;
                 if (!downed)
                 {
-                    Vec3 goal = behaviour == "move" ? target : behaviour == "follow" ? o : pos;
+                    Vec3 goal = behaviour == "move" ? target : behaviour == "follow" ? mySpot : pos;
                     float d = Vec3.Distance(goal, pos);
-                    float keep = behaviour == "follow" ? followDist : 0.3f;
+                    float keep = 0.3f;
                     float sp = behaviour == "follow" ? Math.Min(d > 20f ? 7f : 4f, (d - keep) * 2f) : speed;
-                    if (d > 200f && behaviour == "follow") { pos = new Vec3(o.X + followDist, o.Y, o.Z); }   // fell far behind: catch up at once
+                    if (d > 200f && behaviour == "follow") { pos = mySpot; }   // fell far behind: catch up at once
                     else if (d > keep && sp > 0.05f)
                     {
                         float step = Math.Min(sp * dt, d - keep);
