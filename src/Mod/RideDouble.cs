@@ -62,14 +62,16 @@ namespace RDR2Coop.Mod
             }
             if (_near == 0)
             {
-                if (go)
+                if (go) Screen.DisplaySubtitle("Co-op: stand next to a partner on their horse or wagon to ride with them");
+                var at = Peds.Position(me);
+                // Our key, or the game's F with a partner close by: why nothing was found, for the log.
+                if (go || (PAD.IS_CONTROL_JUST_PRESSED(0, MountKey) && puppets.Values.Any(p => p.Exists && p.Position.DistanceTo(at) < 8f)))
                 {
-                    Screen.DisplaySubtitle("Co-op: stand next to a partner on their horse or wagon to ride with them");
-                    var at = Peds.Position(me);
                     CoopScript.Log("ride double: nothing to get on: " + (puppets.Count == 0 ? "no partners here" : string.Join("; ", puppets.Select(kv =>
                         $"{kv.Key}: horse {kv.Value.HorseHandle} {(kv.Value.HorseHandle != 0 ? Peds.Position(kv.Value.HorseHandle).DistanceTo(at).ToString("0.0") + " m" : "")}, "
                         + $"on it {kv.Value.HorseHandle != 0 && PED.GET_MOUNT(kv.Value.Handle) == kv.Value.HorseHandle}, carries {Riding.CanCarry(stateOf(kv.Key))}, "
-                        + $"vehicle {Peds.VehicleOf(kv.Value.Handle)}, them {kv.Value.Position.DistanceTo(at):0.0} m"))));
+                        + $"vehicle {Peds.VehicleOf(kv.Value.Handle)}, them {kv.Value.Position.DistanceTo(at):0.0} m"))
+                        + $" (us: down or busy {down}, mission scene {MissionProbe.InMissionScene}, carrying {PED.IS_PED_CARRYING_SOMETHING(me)})");
                 }
                 return;
             }
