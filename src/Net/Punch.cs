@@ -114,6 +114,39 @@ namespace RDR2Coop.Net
             return true;
         }
 
+        /// <summary>Our port's internet address as each of the two STUN servers sees it. A router that gives every
+        /// destination its own port (a symmetric or "strict" NAT) shows two different ones: the address one STUN server
+        /// saw is useless to anyone else, so hole punching can't work through it. Players' logs (3 Dec): hosts whose
+        /// port changed every session, and guests whose host punched 74 times without a packet getting through.</summary>
+        public sealed class NatCheck
+        {
+            IPEndPoint _a, _b;   // as seen by StunServers[0] (port 19302) and StunServers[1] (port 3478)
+            int _differ;         // answers in a row that disagreed with the other server's last one
+            public bool Known => _a != null && _b != null;
+            /// <summary>Two answers in a row disagreed: one could be the router renewing our mapping between them.</summary>
+            public bool Strict { get; private set; }
+
+            /// <summary>One STUN answer: from is the STUN server it came from, mapped what it saw. True when this
+            /// answer is the one that showed the router is strict.</summary>
+            public bool Saw(IPEndPoint from, IPEndPoint mapped)
+            {
+                if (from == null || mapped == null) return false;
+                if (from.Port == 19302) _a = mapped; else _b = mapped;
+                if (!Known) return false;
+                if (_a.Equals(_b)) { _differ = 0; Strict = false; return false; }
+                if (++_differ < 2 || Strict) return false;
+                Strict = true;
+                return true;
+            }
+
+            public string Ports => (_a?.Port.ToString() ?? "?") + " and " + (_b?.Port.ToString() ?? "?");
+        }
+
+        /// <summary>The host's note for a strict router.</summary>
+        public const string StrictHostNote = "Co-op: your router gives each friend a different port (strict NAT), so they can't join you directly. Use Playit (only you install it) or Tailscale.";
+        /// <summary>The guest's note for a strict router.</summary>
+        public const string StrictGuestNote = "your router gives each address its own port (strict NAT), so a direct join may fail: ask the host for a Playit address";
+
         /// <summary>How long and how often a guest asks the host (through ntfy) to punch: a round starts when the guest
         /// starts calling, posts every 4 s then every 15 s, waits a minute after each 429 (ntfy's free limit) and gives up
         /// after GiveUpMs, a third 429 or MaxStunTries unanswered STUN requests, so a host on an older build or with

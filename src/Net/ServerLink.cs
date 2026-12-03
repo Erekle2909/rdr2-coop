@@ -54,6 +54,7 @@ namespace RDR2Coop.Net
         /// isn't up, or (hole punching) a wrong password, which the host can't even refuse because it never hears us.</summary>
         public event Action<string> NoAnswer;
         public const int NoAnswerMs = 20000;
+        const int StrictSayAfterMs = 8000;   // a strict router is said only if the host hasn't answered by then
 
         /// <summary>A port from the settings, or DefaultPort when it isn't 1..65535 (a typo there used to stop the server starting).</summary>
         public static int ValidPort(int port) => port >= 1 && port <= 65535 ? port : DefaultPort;
@@ -80,6 +81,8 @@ namespace RDR2Coop.Net
         volatile IPEndPoint _mine;   // our socket's internet address, from STUN (hole punching, Punch.cs)
         volatile byte[] _stunTxA, _stunTxB;
         volatile bool _heardHost;    // any packet from the server since we started calling
+        readonly Punch.NatCheck _nat = new Punch.NatCheck();   // our router's kind, from both STUN servers
+        volatile string _strictSaid;   // set by ReceiveLoop when our router is strict; said once by Poll
         volatile string _punchGaveUp;   // set by PunchLoop when it stops asking the host to punch; said once by Poll
         int _stunTurn;
         readonly bool _punching;
@@ -107,6 +110,7 @@ namespace RDR2Coop.Net
             string topic = Punch.Topic(_server, _password);
             var budget = new Punch.Budget();
             bool calling = false;
+            int natAsks = 0;
             Punch.Log($"hole punching: joining {_server} from local port {LocalPort}");
             while (_running && Punch.Enabled)
             {
@@ -124,11 +128,20 @@ namespace RDR2Coop.Net
                             if (_stunTurn % 5 == 0) Punch.Log($"hole punching: no STUN answer after {_stunTurn} tries");
                         }
                     }
-                    else if (budget.MayPost(now))
+                    else
                     {
-                        string err = Punch.Post(topic, _mine);
-                        budget.Posted(err, Environment.TickCount);
-                        if (err != null || budget.Posts % 10 == 1) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + budget.Posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
+                        if (!_nat.Known && natAsks++ < 4)
+                        {
+                            // The other STUN server's view too (one a second, a few times): a strict router shows each its own port.
+                            var tx = Punch.SendStun(_udp, _stunTurn++);
+                            if (tx != null) { _stunTxB = _stunTxA; _stunTxA = tx; }
+                        }
+                        if (budget.MayPost(now))
+                        {
+                            string err = Punch.Post(topic, _mine);
+                            budget.Posted(err, Environment.TickCount);
+                            if (err != null || budget.Posts % 10 == 1) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + budget.Posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
+                        }
                     }
                     if (budget.GaveUp != null && !_heardHost)
                     {
@@ -156,9 +169,18 @@ namespace RDR2Coop.Net
             else if (!_noAnswerSaid && !_heardHost && nowMs - _callingSinceMs > NoAnswerMs)
             {
                 _noAnswerSaid = true;
-                NoAnswer?.Invoke(_punching
+                NoAnswer?.Invoke(_punching && _nat.Strict ? "no answer yet: " + Punch.StrictGuestNote
+                    : _punching
                     ? $"no answer from {_server} yet: check the room password (it must match the host's exactly) and that the host's game is loaded in story mode"
                     : $"no answer from {_server} yet: check the address and that the host's game is loaded in story mode");
+            }
+
+            string strict = _strictSaid;
+            if (strict != null && (State != LinkState.Connecting || _heardHost)) _strictSaid = null;   // we got in anyway
+            else if (strict != null && _callingSinceMs >= 0 && nowMs - _callingSinceMs > StrictSayAfterMs)
+            {
+                _strictSaid = null;
+                NoAnswer?.Invoke(strict);
             }
 
             string gaveUp = _punchGaveUp;
@@ -348,8 +370,12 @@ namespace RDR2Coop.Net
                     var data = _udp.Receive(ref from);
                     if (!from.Equals(_server) && Punch.TryReadStun(data, from, out var me, _stunTxA, _stunTxB))
                     {
-                        if (_mine == null) Punch.Log("hole punching: STUN says we are " + me);
-                        _mine = me;
+                        if (_mine == null) { Punch.Log("hole punching: STUN says we are " + me); _mine = me; }   // the first answer: what we tell the host
+                        if (_nat.Saw(from, me))
+                        {
+                            Punch.Log("hole punching: our router is strict (the two STUN servers see ports " + _nat.Ports + ")");
+                            _strictSaid = Punch.StrictGuestNote;   // said on the game thread by Poll
+                        }
                         continue;
                     }
                     if (from.Equals(_server) && !_heardHost && _punching)

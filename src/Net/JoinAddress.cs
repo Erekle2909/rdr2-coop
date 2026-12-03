@@ -45,6 +45,7 @@ namespace RDR2Coop.Net
                 if (host.Length == 0 || !ParsePort(t.Substring(at + 1), out port)) return false;
             }
             else host = t;
+            if (host.All(char.IsDigit)) return false;   // "1111" or "27460": a port or a typo, not a host
             return host.All(c => char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_');
         }
 
@@ -80,6 +81,23 @@ namespace RDR2Coop.Net
             => PlayitLocalPort(host, port)
                 ? $"Co-op: Playit addresses end in their own port (like name.ply.gg:12345), not {port}. Copy the whole address from the host's Playit app."
                 : null;
+
+        /// <summary>What a guest sees when the address they typed doesn't resolve.</summary>
+        public static string NotFoundNote(string host)
+        {
+            string h = (host ?? "").Length > 40 ? host.Substring(0, 40) : host;
+            return IsPlayit(host)
+                ? $"Co-op: can't find {h}. Check the spelling, or ask the host for their Playit address again (it changes if they made a new tunnel)."
+                : $"Co-op: can't find {h}. Check the spelling of the address the host gave you.";
+        }
+
+        /// <summary>Text that is only a number, like "27460" or "1111": a port or a typo, never a host to call
+        /// (.NET would read it as an IPv4 address and call it for minutes).</summary>
+        public static bool IsBareNumber(string text) => System.Text.RegularExpressions.Regex.IsMatch((text ?? "").Trim(), @"^\d{1,10}$");
+
+        /// <summary>What a guest who typed only a number sees.</summary>
+        public static string BareNumberNote(string text)
+            => $"Co-op: {text.Trim()} is only a number. Type the host's whole address, like name.ply.gg:12345 or 100.x.y.z, or part of their game's name.";
 
         /// <summary>What a host whose ShareAddress= is a Playit name without its own port sees, or null.</summary>
         public static string SharePortNote(string share, int localPort)

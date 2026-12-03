@@ -39,6 +39,7 @@ namespace RDR2Coop.Mod
             _share = share;
             Status = $"server '{roomName}' on UDP {port}";
             if (!upnp) Note($"Co-op server running (UDP {port}). UPnP is off: forward UDP {port} to this PC, or use Playit or Tailscale, for friends over the internet.");
+            host.StrictNat += line => { CoopScript.Log(line); Note(Punch.StrictHostNote); };
             new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
             if (Punch.Enabled)
                 new Thread(() => Punch.Listen(() => _host.Public is IPEndPoint p ? Punch.Topic(p, _password) : null, _host.PunchTo, _stop, l => CoopScript.Log(l)))

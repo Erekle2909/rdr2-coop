@@ -2325,6 +2325,25 @@ static class NetTests
         Check(JoinAddress.SharePortNote("", 27460) == null && JoinAddress.SharePortNote("x.ply.gg:12345", 27460) == null, "no or a good ShareAddress: no note");
         Check(JoinAddress.SharePortNote("x.ply.gg", 27460).Length < 160, "host note short");
         Check(JoinAddress.ForFriends("x.ply.gg", null, null, 27460).Single().Contains("missing Playit's port"), "the F10 list flags it too");
+        // Players typed "1111", "27460" or a Playit port alone (logs, 2-3 Dec): .NET called it as an IPv4 address for minutes.
+        Check(!JoinAddress.TrySplit("1111", 27460, out _, out _) && !JoinAddress.LooksLikeAddress("27460") && !JoinAddress.LooksLikeAddress("33594:27460"), "a bare number isn't an address");
+        Check(JoinAddress.IsBareNumber(" 1111 ") && JoinAddress.IsBareNumber("27460") && !JoinAddress.IsBareNumber("1.2.3.4") && !JoinAddress.IsBareNumber("Erekle 2"), "bare numbers spotted");
+        Check(JoinAddress.BareNumberNote("27460").Length < 160 && JoinAddress.TrySplit("1.2.3.4", 27460, out _, out _), "note short; IPs still fine");
+        Check(JoinAddress.NotFoundNote("example.tun.ply.gg").Contains("Playit") && JoinAddress.NotFoundNote(new string('a', 80) + ".ply.gg").Length < 160
+              && !JoinAddress.NotFoundNote("pc.example.net").Contains("Playit"), "an address that doesn't resolve: said, short");
+        // A strict (symmetric) router shows each STUN server its own port; one renewed mapping isn't enough to say so.
+        var google = new IPEndPoint(IPAddress.Parse("74.125.0.1"), 19302); var cloudflare = new IPEndPoint(IPAddress.Parse("162.159.0.1"), 3478);
+        var nat = new Punch.NatCheck();
+        Check(!nat.Saw(google, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 27460)) && !nat.Known, "one server: unknown");
+        Check(!nat.Saw(cloudflare, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 27460)) && nat.Known && !nat.Strict, "same port at both: not strict");
+        Check(!nat.Saw(google, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 40000)) && !nat.Strict, "one disagreement (a renewed mapping): not yet");
+        Check(!nat.Saw(cloudflare, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 40000)) && !nat.Strict, "they agree again");
+        var sym = new Punch.NatCheck();
+        sym.Saw(google, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 51977));
+        bool first = sym.Saw(cloudflare, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 55709));
+        bool second = sym.Saw(google, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 62914));
+        Check(!first && second && sym.Strict && !sym.Saw(cloudflare, new IPEndPoint(IPAddress.Parse("86.1.2.3"), 1234)), "two disagreements in a row: strict, said once");
+        Check(Punch.StrictHostNote.Length < 160 && ("Co-op: no answer yet: " + Punch.StrictGuestNote).Length < 160, "strict notes short");
         Check(JoinAddress.RouterReach("100.72.1.9") == JoinAddress.Reach.Shared && JoinAddress.RouterReach("192.168.1.22") == JoinAddress.Reach.Inner
               && JoinAddress.RouterReach("10.0.0.5") == JoinAddress.Reach.Inner && JoinAddress.RouterReach("172.20.1.1") == JoinAddress.Reach.Inner
               && JoinAddress.RouterReach("172.32.1.1") == JoinAddress.Reach.Public && JoinAddress.RouterReach("86.12.34.56") == JoinAddress.Reach.Public

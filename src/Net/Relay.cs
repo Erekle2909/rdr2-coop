@@ -283,7 +283,9 @@ namespace RDR2Coop.Net
         volatile IPEndPoint _public;
         volatile byte[] _stunTxA, _stunTxB;
         int _stunTurn;
-        public IPEndPoint Public => _public;
+        public IPEndPoint Public => Nat.Strict ? null : _public;   // a strict router's address is no use to friends
+        public readonly Punch.NatCheck Nat = new Punch.NatCheck();
+        public event Action<string> StrictNat;   // once, from the server thread, when the router turns out strict
         public void AskPublic()
         {
             var tx = Punch.SendStun(_udp, _stunTurn++);   // also keeps the NAT's mapping of our port alive
@@ -322,7 +324,11 @@ namespace RDR2Coop.Net
                 {
                     var from = any;
                     var data = _udp.Receive(ref from);
-                    if (Punch.TryReadStun(data, from, out var me, _stunTxA, _stunTxB)) _public = me;
+                    if (Punch.TryReadStun(data, from, out var me, _stunTxA, _stunTxB))
+                    {
+                        _public = me;
+                        if (Nat.Saw(from, me)) StrictNat?.Invoke("hole punching: the router is strict (the two STUN servers see ports " + Nat.Ports + "): friends can't join directly");
+                    }
                     else lock (_relay) output.AddRange(_relay.Handle(data, from));
                 }
                 catch (SocketException) { }      // timeout, or a reset we couldn't switch off

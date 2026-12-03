@@ -616,6 +616,15 @@ namespace RDR2Coop.Mod
         {
             if (room.HostHere) { HostOwn(password); return; }
             Log($"browser: joining '{room.Name}' at {room.Address}:{room.Port}");
+            // A name that doesn't resolve (a mistyped or expired Playit address) used to throw here, after we had
+            // already left our game: check it first and stay where we are.
+            try { System.Net.Dns.GetHostAddresses(room.Address); }
+            catch (Exception e) when (e is System.Net.Sockets.SocketException || e is ArgumentException)
+            {
+                Log($"browser: can't find {room.Address}: {e.Message}");
+                Say(JoinAddress.NotFoundNote(room.Address));
+                return;
+            }
             _link?.Dispose();
             ClearSession();
             _builtIn?.Dispose();

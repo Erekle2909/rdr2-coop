@@ -234,6 +234,13 @@ namespace RDR2Coop.Mod
             if (status == 1)
             {
                 string typed = RoomList.CleanSearch(MISC.GET_ONSCREEN_KEYBOARD_RESULT(), SearchChars);
+                if (JoinAddress.IsBareNumber(typed))
+                {
+                    // Players typed "27460", "1111" or a Playit port alone, and it was called as an address for minutes.
+                    CoopScript.Log("browser: typed only a number: " + typed);
+                    CoopScript.Say(JoinAddress.BareNumberNote(typed));
+                    typed = "";
+                }
                 if (JoinAddress.LooksLikeAddress(typed) && JoinAddress.TrySplit(typed, ServerLink.DefaultPort, out string host, out int port))
                 {
                     // An address (Playit, Tailscale, port forwarding): straight to its password, no list needed.

@@ -3,6 +3,20 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- Playit: a Playit address on 27460 (or with no port) is the host PC's local port, not
+  Playit's, and nothing answers there. A host whose `ShareAddress=` has no Playit port
+  used to hand friends `name.ply.gg:27460` itself; the host is now told to copy the
+  tunnel's whole address (the F10 list flags it too), a guest calling such an address
+  is told the same, and the Windows installer asks before saving one.
+- Joining by address: a bare number ("27460", "1111", a Playit port alone) is no longer
+  called as an address for minutes; the game says to type the whole address. A name
+  that doesn't resolve says so and keeps you in your game, instead of an error.
+- Hole punching: the mod compares what both STUN servers see. A router that gives
+  every destination its own port (strict NAT), where direct joining can't work, is
+  said at once: the host isn't offered a "direct" address and is pointed to Playit or
+  Tailscale, and a guest is told to ask the host for a Playit address.
+
 ## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
 - Self-updater (`[Coop] AutoUpdate=Yes`, on by default): a new release is offered at once
   (`F10` twice > Update installs it right away) and installs itself a day after the game
