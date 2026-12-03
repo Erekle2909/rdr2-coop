@@ -3,7 +3,27 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.19 (beta, 3 Dec 2026) - protocol 14
+**Update with the newest setup:** an older `RDR2CoopSetup.exe` run again copies its own,
+older mod over a newer one. Use the setup from this release (it keeps a newer mod), or
+let the mod update itself (`F10` twice > Update).
+
+- Guests: buy from shops (the clerk at the counter is our own, with no copy on top of
+  it), and focus on, greet and antagonize the host's people (their copies let the
+  game's interaction events through).
+- Stand-ins (the other player as you see them): their weapon no longer cycles. A weapon
+  our save hasn't unlocked is given anyway; the hand is judged after the draw finishes;
+  a weapon the game won't give shows as the base gun of its kind (Cattleman, Carbine...)
+  instead of being re-equipped every 300 ms, which also froze the stand-in in place (#7).
+- Guest cutscenes: wait up to 1.5 s for the host's cast to arrive instead of starting
+  with only the host's stand-in, show anyone acting in the scene whom our world kept
+  hidden (Micah missing), stop our own save's story cutscene while the host's plays,
+  and stop story mission intro scripts while a guest, so a guest next to the host can't
+  start their own copy of the mission. No name tags over the black waiting screen.
+- Wagons: a partner's wagon copy explodes only for a real wreck, not for a whole wagon
+  the game calls undriveable (wagons catching fire after cutscenes); a copy that blew up
+  is made again once the owner's wagon is whole; no copy of a wagon that is already a
+  wreck when it reaches us.
 - Playit: a Playit address on 27460 (or with no port) is the host PC's local port, not
   Playit's, and nothing answers there. A host whose `ShareAddress=` has no Playit port
   used to hand friends `name.ply.gg:27460` itself; the host is now told to copy the
