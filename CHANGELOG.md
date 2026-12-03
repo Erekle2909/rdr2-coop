@@ -3,7 +3,24 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## 0.9.0-beta.20 (not released yet) - protocol 14
+## 0.9.0-beta.20 (beta, 4 Dec 2026) - protocol 14
+- Combat and posse feel: hits and kills shown at once for guests, enemies share their
+  fire between players, bar brawls stay fist fights, riding behind a partner keeps up,
+  and guests can board a partner's wagon.
+- Guests in the host's area: their own game no longer books crimes for hitting the host's
+  people (no lawmen of their own turning up in a bar brawl, no bounty), adopted copies of
+  the host's people obey the copy instead of their own AI, and copies in a fist fight
+  (mudtown2's saloon brawl) stay bare-fisted even when the owner's snapshot names a gun.
+  Shared fire leaves brawlers alone.
+- Knocked down in a fist fight: the guest lies still instead of getting up and falling
+  over again and again, brawlers leave a downed player alone, only an armed fight keeps
+  them down, and they get up where they lie instead of being dropped beside the host.
+- Riding behind a partner: their horse no longer stalls behind theirs (it catches up with
+  us on it), and getting off far from them lands us beside them. The game's mount key (F,
+  or E where it is bound there) next to a partner's wagon, coach or boat seats us in a free
+  passenger seat instead of trying to pull the driver off the reins.
+- Partner gunfire: once a minute the log counts our shots sent and partners' shots
+  arrived, shown and dropped, to trace reports of unseen gunfire.
 - People of the host's that dropped dead on a guest's screen while alive for the host
   (and got up again, over and over): a copy's health is never held below 5% (one
   writhing under 1% for the host came over as 0%, its copy sat on 1 health, so a bump
