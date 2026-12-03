@@ -208,7 +208,7 @@ namespace RDR2Coop.Mod
                 if (Peds.Exists(_settlingMover) && !ENTITY.HAS_COLLISION_LOADED_AROUND_ENTITY(_settlingMover) && now < _settleUntilMs) return;
                 if (Peds.Exists(_settlingMover))
                 {
-                    SnapToGround(_settlingMover, _settleTarget);
+                    Settle(_settlingMover, _settleTarget);
                     ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);
                 }
                 _settlingMover = 0;
@@ -317,24 +317,35 @@ namespace RDR2Coop.Mod
             _prompt.Reset();
         }
 
-        // Next to the host (a couple of metres behind them), fanned out laterally by player id
-        // so multiple guests don't pile up on the same coordinate.
+        // Next to the host: the first clear spot round them at their own level (Mod/Landing.cs: behind first, fanned out
+        // by player id so guests don't pile up), never on a table, wagon, horse, roof or the host. From far away the
+        // collision there isn't loaded yet: we go to the spot behind them first and land properly once it is (Settle).
         internal static Vector3 MoveTo(PlayerState host, byte slot = 0)
         {
             var me = Game.Player.Character;
-            double r = host.Heading * Math.PI / 180.0;
-            float lateral = slot == 0 ? 0f : ((slot % 3) - 1) * 2.0f;
-            var at = CoopScript.ToGame(host.Position) + new Vector3(
-                (float)(Math.Sin(r) * 2.5 + Math.Cos(r) * lateral),
-                (float)(-Math.Cos(r) * 2.5 + Math.Sin(r) * lateral),
-                0f);
+            var hostAt = CoopScript.ToGame(host.Position);
+            var at = CoopScript.ToGame(Landing.At(host.Position, host.Heading, (slot == 0 ? 0f : ((slot % 3) - 1) * 2f, -2.5f)));
             EnsureWorldZone(at);
             STREAMING.REQUEST_COLLISION_AT_COORD(at);
             int mover = RideDouble.Mover(me);
-            ENTITY.SET_ENTITY_COORDS(mover, at, false, false, false, false);
-            SnapToGround(mover, at);
-            CoopScript.Log($"party: moved next to the host at {at}");
+            _landHost = hostAt; _landHeading = host.Heading; _landSlot = slot;
+            if (!LandingSpot.Land(mover, hostAt, host.Heading, slot, "party"))
+            {
+                ENTITY.SET_ENTITY_COORDS(mover, at, false, false, false, false);
+                SnapToGround(mover, at);
+            }
+            CoopScript.Log($"party: moved next to the host at {Peds.Position(mover)}");
             return at;
+        }
+
+        static Vector3 _landHost;
+        static float _landHeading;
+        static byte _landSlot;
+
+        // Once the collision round the host has loaded: a clear spot, else the ground under where we are.
+        static void Settle(int mover, Vector3 target)
+        {
+            if (!LandingSpot.Land(mover, _landHost, _landHeading, _landSlot, "party")) SnapToGround(mover, target);
         }
 
         internal static void EnsureWorldZone(Vector3 target)
@@ -351,7 +362,8 @@ namespace RDR2Coop.Mod
         static unsafe void SnapToGround(int mover, Vector3 target)
         {
             float gz = 0f;
-            if (MISC.GET_GROUND_Z_FOR_3D_COORD(target.X, target.Y, target.Z + 20f, &gz, false))
+            // From just above the host's height, not 20 m up: that found the highest surface (a roof, a tree, a shelf).
+            if (MISC.GET_GROUND_Z_FOR_3D_COORD(target.X, target.Y, target.Z + 1f, &gz, false))
             {
                 var cur = Peds.Position(mover);
                 if (cur.Z < gz - 0.5f || Math.Abs(cur.Z - gz) > 5f)

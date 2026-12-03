@@ -180,6 +180,13 @@ static class FakePlayer
         {
             if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
             if (rawArgs[i] == "--clerk-model" && i + 1 < rawArgs.Length && uint.TryParse(rawArgs[i + 1], System.Globalization.NumberStyles.HexNumber, null, out uint cm)) { ShopMode.ClerkModel = cm; i++; continue; }
+            if (rawArgs[i] == "--host-at" && i + 4 < rawArgs.Length)   // owner: stand here (x y z heading), e.g. by a saloon table, to see where a guest brought over lands
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                HostAt.At = new Vec3(float.Parse(rawArgs[i + 1], inv), float.Parse(rawArgs[i + 2], inv), float.Parse(rawArgs[i + 3], inv));
+                HostAt.Heading = float.Parse(rawArgs[i + 4], inv);
+                i += 4; continue;
+            }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
@@ -1042,6 +1049,7 @@ static class FakePlayer
                     }
                 }
                 if (mode == "doors" && otherState != null) DoorsDemo(link, owner, other, otherState.Value, ref s, now);
+                if (owner && HostAt.At.HasValue) { s.Position = HostAt.At.Value; s.Velocity = new Vec3(0, 0, 0); s.Heading = HostAt.Heading; }
                 { if (!args.Contains("nobubbles")) s.Flags |= StateFlags.Bubbles; link.SendState(s); }   // says [Gameplay] Bubbles is on here: your game runs bubbles only if everyone does ('nobubbles': a mixed session)
                 if (mode == "waypoint" && otherState != null)
                 {
@@ -1601,6 +1609,8 @@ static class WeaponsMode
         "weapon_bow", "weapon_melee_lantern", "weapon_lasso", "weapon_shotgun_pump",
     };
 }
+
+static class HostAt { public static Vec3? At; public static float Heading; }
 
 static class ShopMode
 {
