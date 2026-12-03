@@ -490,7 +490,9 @@ namespace RDR2Coop.Mod
                 }
                 Cutscenes.Scripted.Remove(existing.Veh);
             }
-            if (!_vehicles.TryGetValue(v.Id, out var mv) || mv.Model != v.Model || !Peds.Exists(mv.Veh))
+            // A copy we blew up while the owner's wagon is whole (an older host called a parked or broken-down wagon
+            // destroyed: guests drove behind a wheel-less, smoking mission wagon, 2 Dec): made anew.
+            if (!_vehicles.TryGetValue(v.Id, out var mv) || mv.Model != v.Model || !Peds.Exists(mv.Veh) || (mv.Destroyed && (v.Flags & VehicleFlags.Destroyed) == 0))
             {
                 if (mv != null) RemoveVehicle(v.Id);
                 if (!STREAMING.IS_MODEL_A_VEHICLE(v.Model)) { _missingModels.Add(v.Model); return; }
