@@ -41,6 +41,8 @@ namespace RDR2Coop.Mod
             public int LassoHolder;                         // the ped we had lasso it (a puppet), for letting go
             public bool LassoSent;                          // we roped it ourselves and the owner was told
             public long TalkSentMs;                         // our last greeting or taunt to it went out then
+            public int Deaths;                              // died here on its own while alive for the owner ...
+            public long FirstDeathMs;                       // ... this many times since then (CopyHealth.Died)
             // Hit feedback (beta.20, Net/HitFeel.cs): the copy's own max health (the owner's NPC is the same model), our
             // hits the owner hasn't answered yet, our last hit, and whether we dropped it ourselves on a sure kill.
             public int EstMax;
@@ -252,7 +254,8 @@ namespace RDR2Coop.Mod
                 // The owner's word on its health, applied to the trap: local hits measure against
                 // the baseline, then the baseline follows the owner, so a copy limps and weakens
                 // with the real one instead of standing fresh until it drops dead (v15).
-                int want = Math.Max(1, kv.Value.HealthPct * (Peds.TrapHealth / 100));
+                // Never below CopyHealth.FloorPct: held at 1 health, anything here killed it while the real one lived.
+                int want = CopyHealth.Trap(kv.Value.HealthPct, Peds.TrapHealth);
                 kv.Value.Baseline = want;
                 if (ENTITY.GET_ENTITY_HEALTH(kv.Value.Ped) != want) ENTITY.SET_ENTITY_HEALTH(kv.Value.Ped, want, 0);
             }
@@ -289,6 +292,20 @@ namespace RDR2Coop.Mod
         }
 
         // Whether we caused this copy's death: the game names us as its source, or we damaged it.
+        // What the game says about a copy that died here on its own, so testers' logs show the cause.
+        static string DeathNote(Mirror m, EntityState e)
+        {
+            int p = m.Ped;
+            var at = Peds.Position(p);
+            string how = $"cause {PED.GET_PED_CAUSE_OF_DEATH(p):X8}, held at {m.Baseline} health (owner {e.HealthPct}%), "
+                       + $"{at.DistanceTo(CoopScript.ToGame(e.Position)):0.0} m from the owner's spot, {ENTITY.GET_ENTITY_HEIGHT_ABOVE_GROUND(p):0.0} m above ground";
+            if (PED.IS_PED_SWIMMING(p)) how += ", swimming";
+            if (FIRE.IS_ENTITY_ON_FIRE(p)) how += ", on fire";
+            if (PED.IS_PED_FALLING(p)) how += ", falling";
+            if (PED.IS_PED_RAGDOLL(p)) how += ", ragdoll";
+            return how + $", {m.Deaths} in {CopyHealth.WindowMs / 1000} s";
+        }
+
         static bool KilledByUs(int ped)
         {
             int me = PLAYER.PLAYER_PED_ID();
@@ -350,6 +367,12 @@ namespace RDR2Coop.Mod
                 m = new Mirror { Ped = ped, Model = e.Model, Bound = bound, OldMaxHealth = oldMax,
                                  EstMax = estMax > 0 && estMax < Peds.TrapHealth ? estMax : 0 };   // an adopted ped already trapped: unknown
                 _mirrors[e.Id] = m;
+                if (!bound)
+                {
+                    // It swims where the owner's NPC swims and never drowns here: if the real one drowns, the owner says so.
+                    PED.SET_PED_CONFIG_FLAG(ped, 265, false);   // PCF_DrownsInWater
+                    PED.SET_PED_CONFIG_FLAG(ped, 266, false);   // PCF_DiesInstantlyWhenSwimming
+                }
                 // A copy carries only what the owner says its NPC holds (the weapon lines below), never its model's own
                 // loadout: a brawling copy with a revolver of its own drew it on a guest in a saloon fist fight (3 Dec).
                 if (!bound && PED.IS_PED_HUMAN(ped)) WEAPON.REMOVE_ALL_PED_WEAPONS(ped, true, true);   // animals keep their bite
@@ -420,14 +443,18 @@ namespace RDR2Coop.Mod
                 if (m.KillSentMs == 0 && KilledByUs(m.Ped)) { m.KillSentMs = now; m.KillPending = true; return; }   // the hit loop tells the owner; the body stays meanwhile
                 if (m.KillSentMs > 0 && now - m.KillSentMs < KillWaitMs) return;
                 if (m.Guessed) _feel.GuessedWrong++;   // the owner kept it alive: it gets up below
-                if (now - _deadLogMs > 1000)
+                // Keeps dying here on its own (54 times in a minute in one guest's log): a fresh copy at the owner's spot,
+                // not up again where it fell.
+                bool fresh = m.KillSentMs == 0 && CopyHealth.Died(ref m.Deaths, ref m.FirstDeathMs, now);
+                if (fresh || now - _deadLogMs > 1000)
                 {
                     _deadLogMs = now;
                     string what = m.Guessed ? $"copy {e.Id} we dropped on a sure kill is still alive in the owner's game after {KillWaitMs / 1000} s ({e.HealthPct}%)"
                                 : m.KillSentMs > 0 ? $"copy {e.Id} we killed is still alive in the owner's game after {KillWaitMs / 1000} s"
-                                                   : $"copy {e.Id} died in our game but not in the owner's, and not by us (source {PED.GET_PED_SOURCE_OF_DEATH(m.Ped)})";
-                    bool back = Revive(m);
-                    CoopScript.Log(what + (back ? ": back on its feet where it fell" : ": the game won't revive it: removed, respawns"));
+                                                   : $"copy {e.Id} died in our game but not in the owner's, and not by us (source {PED.GET_PED_SOURCE_OF_DEATH(m.Ped)}; {DeathNote(m, e)})";
+                    bool back = !fresh && Revive(m);
+                    CoopScript.Log(what + (fresh ? $": died {CopyHealth.RespawnAfter} times in {CopyHealth.WindowMs / 1000} s, removed, respawns at the owner's spot"
+                                         : back ? ": back on its feet where it fell" : ": the game won't revive it: removed, respawns"));
                     if (back) return;
                 }
                 else if (Revive(m)) return;
