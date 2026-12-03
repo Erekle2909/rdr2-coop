@@ -3952,7 +3952,7 @@ static class NetTests
         Check(Join(r, a, "Host", prefer: true).HostId == 1, "first in hosts");
         Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();   // the host silent 11 s: dropped, Friend stands in
+        t += 11; r.Expire();   // the host silent 11 s: dropped, Friend stands in
         Check(First(r.Handle(Protocol.Hello("Friend", false), b), PacketType.Welcome, b).HostId == 2, "Friend stands in as host");
         var back = Join(r, Addr("10.0.0.1", 3), "Host", prefer: true);   // same machine, a new socket
         Check(back.MyId == 1 && back.HostId == 1, $"the host gets its role back on rejoin: id {back.MyId}, host {back.HostId}");
@@ -3962,13 +3962,13 @@ static class NetTests
         r = new Relay("pw", () => t, null);
         Join(r, a, "Host", prefer: true); Join(r, b, "Alice", prefer: true);
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();
+        t += 11; r.Expire();
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "a stand-in who prefers hosting too keeps it");
 
         r = new Relay("pw", () => t, null);
         Join(r, a, "Host", prefer: true); Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();
+        t += 11; r.Expire();
         t += 121; r.Handle(Protocol.State(At(2, 5)), b); r.Expire();
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "too late (2 minutes): the stand-in keeps it");
     }
@@ -4052,7 +4052,7 @@ static class NetTests
         r = new Relay("pw", () => t, null);
         Join(r, a, "Alice", prefer: true); Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();   // Alice drops, Friend stands in
+        t += 11; r.Expire();   // Alice drops, Friend stands in
         var other = Join(r, Addr("10.0.0.1", 10), "Bob", prefer: true);
         Check(other.HostId == 2, "different name from same IP does not steal lost host");
         var alice = Join(r, Addr("10.0.0.1", 11), "Alice", prefer: true);

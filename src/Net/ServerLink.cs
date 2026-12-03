@@ -27,6 +27,7 @@ namespace RDR2Coop.Net
         // after joining, again on each rejoin, with their own game ticking fine; a link that goes quiet for a few seconds
         // (Wi-Fi, a busy router, the host's game loading) now rides it out. The relay waits longer still (Relay.TimeoutS).
         public const int TimeoutMs = 10000;
+        const int LateChallengeMs = 5000;  // a Challenge this soon after joining is a late one from the join itself
         const int StatsEveryMs = 60000;   // a link line in the log this often while in a session
         const int HelloEveryMs = 1000;      // while joining
         const int KeepaliveEveryMs = 2000;  // once in: the server answers with Welcome
@@ -314,7 +315,7 @@ namespace RDR2Coop.Net
                     // The server only challenges an address it doesn't know: it dropped us (a dead
                     // link, a restart). Start again cleanly instead of rejoining with stale puppets,
                     // copies and area owner. Not in the first seconds: a late challenge from joining.
-                    if (State == LinkState.Connected && nowMs - _connectedMs > TimeoutMs) Drop("the server forgot us", nowMs);
+                    if (State == LinkState.Connected && nowMs - _connectedMs > LateChallengeMs) Drop("the server forgot us", nowMs);
                     lock (_helloLock) _lastHelloTick = Environment.TickCount;   // this Auth answers it: no second Hello for a second
                     Send(Protocol.Auth(p.Nonce, _password));
                     return;
