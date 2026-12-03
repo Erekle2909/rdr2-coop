@@ -60,3 +60,31 @@ mod built with a new key.
 `./build.sh` runs them all: `tests/NetTests` (mod and network protocol) under mono
 and under dotnet, `api/CoreTests` (the script host) under dotnet, and the server's
 `python3 -m unittest test_relay` in `server/`.
+
+## Dev bridge (automated in-game testing)
+
+A local HTTP bridge into the running game for test tools. It is **off** for players: it only starts when the
+game folder has `scripts\RDR2Coop.devbridge` (a test tool makes and removes it; the mod notices within 2 s,
+no reload) or the settings say `[Testing] DevBridge=Yes`. It listens on `127.0.0.1:27469` only
+(`[Testing] DevBridgePort=` to change), wants the header `X-RDR2Coop-Dev: 1` on every request, and refuses
+browser requests. Requests run on the game's script tick; the listener's threads never call the game.
+
+    python tools/rdr2_mcp.py on                    # flag file: bridge on
+    python tools/rdr2_mcp.py state                 # player, mission, screen, HostWorld, mirrors, pools
+    python tools/rdr2_mcp.py nearby 60             # peds, puppets, mirrors, horses, vehicles near us
+    python tools/rdr2_mcp.py net                   # roster, packets, partners' drift, recent notices
+    python tools/rdr2_mcp.py watchdog              # invariant violations
+    python tools/rdr2_mcp.py cmd "tp -283 790 118" # the file bridge's commands (status, goto, tp, heal, menu)
+    python tools/rdr2_mcp.py deploy                # build, copy in, hot-reload, wait for the bridge
+    python tools/rdr2_mcp.py mcp                   # the same as MCP tools (stdio)
+
+Endpoints: `GET /ping /state /nearby?radius=&limit= /net /watchdog /global?index=&count= /log?after=&max=`,
+`POST /cmd` (commands in the body, one per line), `POST /watchdog?on=0|1&reset=1`.
+
+The watchdog runs while the bridge is on (or with `[Testing] Watchdog=Yes`) and logs `watchdog: <rule>: ...`
+to `RDR2Coop.log`: `black_screen` (black over 12 s outside a cutscene, loading screen, story swap, or being
+down), `mirror_pool_climb` / `hidden_pool_climb` (up 40+ in 2 minutes without falling), `puppet_drift`
+(a stand-in 15 m off its player's fresh position for 3 s), `saveguard_stuck` (saves guarded 60 s with no
+host story), `tick_error` (an error in the tick).
+
+The file bridge (`scripts\RDR2Coop.cmd` -> `RDR2Coop.status.json`) works as before.

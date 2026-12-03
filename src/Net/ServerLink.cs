@@ -36,6 +36,12 @@ namespace RDR2Coop.Net
         public byte HostId { get; private set; }
         public bool IAmHost => MyId != 0 && MyId == HostId;
         public List<RosterEntry> Roster { get; private set; } = new List<RosterEntry>();
+        // Traffic counters for the dev bridge's /net: packets from the server (counted on the main tick) and to it.
+        public long PacketsIn { get; private set; }
+        public long BytesIn { get; private set; }
+        long _packetsOut, _bytesOut;
+        public long PacketsOut => Interlocked.Read(ref _packetsOut);
+        public long BytesOut => Interlocked.Read(ref _bytesOut);
         public int LocalPort => ((IPEndPoint)_udp.Client.LocalEndPoint).Port;
 
         public event Action Joined;
@@ -160,7 +166,7 @@ namespace RDR2Coop.Net
             _lastPollTick = Environment.TickCount;
 
             while (_inbox.TryDequeue(out var msg))
-                if (msg.from.Equals(_server)) Handle(msg.data, nowMs);
+                if (msg.from.Equals(_server)) { PacketsIn++; BytesIn += msg.data.Length; Handle(msg.data, nowMs); }
 
             HelloIfDue(State == LinkState.Connected ? KeepaliveEveryMs : HelloEveryMs);
 
@@ -354,6 +360,7 @@ namespace RDR2Coop.Net
 
         void Send(byte[] data)
         {
+            Interlocked.Increment(ref _packetsOut); Interlocked.Add(ref _bytesOut, data.Length);
             try { _udp.Send(data, data.Length, _server); }
             catch (SocketException) { }
             catch (ObjectDisposedException) { }
