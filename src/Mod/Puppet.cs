@@ -72,26 +72,76 @@ namespace RDR2Coop.Mod
 
         // The weapon in their hand (0 or unarmed: empty hands). Given with no ammo:
         // it's for show, and the stand-in ignores threats anyway (Peds.Spawn).
-        // False while the weapon's model is still loading.
-        public bool ShowWeapon(uint weapon)
+        // False while the weapon's model is still loading or the stand-in is still drawing it.
+        //
+        // Their weapon cycled on our screen (report of 3 Dec: "the host's character constantly cycles through
+        // weapons, only on the guest's screen"; issue #7). The players' logs showed the stand-in's hand flipping
+        // between two weapons, or between empty and unarmed, several times a second while theirs stayed the same:
+        //  - it was given with unlocks honoured, so a weapon our own save hasn't unlocked (double-action, Schofield,
+        //    a unique cattleman...) never arrived and the stand-in drew some other gun it had instead;
+        //  - its hand was checked right after the equip order, before the draw finished, so every try counted as a
+        //    miss, and every third miss took the weapon away and gave it again: the hand emptied and refilled forever.
+        // Now: given once per weapon with unlocks ignored, like every other ped weapon in the mod; checked after the
+        // draw has had time; and a gun of the same kind the game hands out instead (a base model for a variant) counts.
+        public bool ShowWeapon(uint weapon, long now)
         {
             uint unarmed = MISC.GET_HASH_KEY("WEAPON_UNARMED");
             if (weapon == 0 || weapon == unarmed || !WEAPON.IS_WEAPON_VALID(weapon))
             {
+                _equipFor = 0;
                 WEAPON.SET_CURRENT_PED_WEAPON(_ped, unarmed, true, 0, false, false);
                 return true;
             }
             if (!WEAPON._HAS_WEAPON_ASSET_LOADED(weapon)) { WEAPON._REQUEST_WEAPON_ASSET(weapon, 31, false); return false; }
-            // Checked, not assumed: the stand-in often stayed empty-handed (a partner's Cattleman, M1899 and lasso, 30 Oct:
-            // "can't see his friend's weapons"); given with ammo, and after a few misses taken away and given afresh.
-            if (!WEAPON.HAS_PED_GOT_WEAPON(_ped, weapon, 0, false) || _equipMisses > 0)
-                WEAPON.GIVE_WEAPON_TO_PED(_ped, weapon, 100, true, false, 0, false, 0.5f, 1f, 0, false, 0f, false);
+            uint held = Peds.CurrentWeapon(_ped);
+            if (held == weapon || (held != 0 && _equipFor == weapon && SameKind(held, weapon))) { _equipFor = weapon; return true; }
+            if (_equipFor == weapon && now - _equipAskedMs < EquipSettleMs) return false;   // still drawing it: no new order
+            if (!WEAPON.HAS_PED_GOT_WEAPON(_ped, weapon, 0, false))
+                WEAPON.GIVE_WEAPON_TO_PED(_ped, weapon, 100, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
             WEAPON.SET_CURRENT_PED_WEAPON(_ped, weapon, true, 0, false, false);
-            if (Peds.CurrentWeapon(_ped) == weapon) { _equipMisses = 0; return true; }
-            if (++_equipMisses % 3 == 0) WEAPON.REMOVE_WEAPON_FROM_PED(_ped, weapon, true, 0);
-            return false;
+            _equipFor = weapon;
+            _equipAskedMs = now;
+            return Peds.CurrentWeapon(_ped) == weapon;
         }
-        int _equipMisses;
+        uint _equipFor;        // the weapon the last equip order was for
+        long _equipAskedMs;    // when it was given
+        const int EquipSettleMs = 1500;   // a long gun's draw off the back takes about a second
+
+        // Their weapon wouldn't show at all (the LeMat in the weapons test: given, asset loaded, never equipped).
+        // The stand-in then holds the base gun of the same kind (a Cattleman for a revolver, a Carbine for a
+        // repeater...), or empty hands, instead of whatever it held before. Returns what it now holds (0: empty hands).
+        public uint ShowStandInFor(uint weapon)
+        {
+            uint g = WEAPON.GET_WEAPONTYPE_GROUP(weapon);
+            if (g != 0 && (WEAPON.IS_WEAPON_A_GUN(weapon) || WEAPON.IS_WEAPON_BOW(weapon)))
+                foreach (var name in BaseGuns)
+                {
+                    uint b = MISC.GET_HASH_KEY(name);
+                    if (b == weapon || WEAPON.GET_WEAPONTYPE_GROUP(b) != g) continue;
+                    if (!WEAPON._HAS_WEAPON_ASSET_LOADED(b)) { WEAPON._REQUEST_WEAPON_ASSET(b, 31, false); break; }
+                    if (!WEAPON.HAS_PED_GOT_WEAPON(_ped, b, 0, false))
+                        WEAPON.GIVE_WEAPON_TO_PED(_ped, b, 100, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
+                    WEAPON.SET_CURRENT_PED_WEAPON(_ped, b, true, 0, false, false);
+                    _equipFor = weapon;   // ShowWeapon now takes this same-kind gun as theirs
+                    _equipAskedMs = 0;
+                    return b;
+                }
+            WEAPON.SET_CURRENT_PED_WEAPON(_ped, MISC.GET_HASH_KEY("WEAPON_UNARMED"), true, 0, false, false);
+            return 0;
+        }
+        static readonly string[] BaseGuns =
+        {
+            "WEAPON_REVOLVER_CATTLEMAN", "WEAPON_PISTOL_VOLCANIC", "WEAPON_REPEATER_CARBINE", "WEAPON_RIFLE_SPRINGFIELD",
+            "WEAPON_SNIPERRIFLE_ROLLINGBLOCK", "WEAPON_SHOTGUN_PUMP", "WEAPON_BOW",
+        };
+
+        // A gun the game equipped in place of the one asked for, of the same kind (a revolver for a revolver...).
+        static bool SameKind(uint held, uint wanted)
+        {
+            if (!(WEAPON.IS_WEAPON_A_GUN(held) || WEAPON.IS_WEAPON_BOW(held))) return false;
+            uint g = WEAPON.GET_WEAPONTYPE_GROUP(wanted);
+            return g != 0 && g == WEAPON.GET_WEAPONTYPE_GROUP(held);
+        }
 
         // On while our game runs the area this player is in: our NPCs' hits on
         // the puppet are caught and sent to them. Off: invincible stand-in.
