@@ -659,11 +659,28 @@ namespace RDR2Coop.Mod
             return r;
         }
 
+        // Once per player and version: a guest hears about the host's version, the host about each guest's.
+        readonly HashSet<string> _versionSaid = new HashSet<string>();
+        void WarnOtherVersions()
+        {
+            foreach (var e in _link.Roster)
+            {
+                if (e.Id == _link.MyId) continue;
+                bool theyHost = e.Id == _link.HostId;
+                if (!theyHost && !_link.IAmHost) continue;   // guests: only the host's version decides what we see
+                string note = ConnectHelp.VersionNote(BuildInfo.Version, e.Build, e.Name, theyHost);
+                if (note == null || !_versionSaid.Add(e.Id + "/" + (e.Build ?? "?"))) continue;
+                Log($"version: {e.Name} (id {e.Id}) runs {(e.Build == null ? "a build older than 0.9.0-beta.19 (no versions in the roster)" : e.Build.Length == 0 ? "a build older than 0.9.0-beta.7" : e.Build)}; we run {BuildInfo.Version}");
+                Say(note);
+            }
+        }
+
         void OnRoster()
         {
             StartTrace();
             Trace("roster");
             var ids = new HashSet<byte>(_link.Roster.Select(e => e.Id));
+            WarnOtherVersions();
             foreach (var id in _remotes.Keys.Where(id => !ids.Contains(id)).ToList())
             {
                 _hostWorld?.OnRosterLeft(id);

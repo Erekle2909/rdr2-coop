@@ -16,6 +16,11 @@ the server's relay.py together with the mod.
   every destination its own port (strict NAT), where direct joining can't work, is
   said at once: the host isn't offered a "direct" address and is pointed to Playit or
   Tailscale, and a guest is told to ask the host for a Playit address.
+- Versions: the server now tells every player each other's mod version (after the
+  roster, so older builds still read it). A guest whose host runs another version, or a
+  host older than this one, is told once that cutscenes need the same version and both
+  should update; the host hears the same about each guest. Players' logs: beta.18
+  guests of beta.15 hosts sat through black cutscenes.
 
 ## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
 - Self-updater (`[Coop] AutoUpdate=Yes`, on by default): a new release is offered at once

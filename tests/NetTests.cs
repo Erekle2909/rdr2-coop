@@ -3233,6 +3233,20 @@ static class NetTests
             new RosterEntry { Id = 1, Role = PlayerRole.Host, Name = "Alice" }, new RosterEntry { Id = 2, Name = "Friend" } } });
         var r = Protocol.Read(roster, roster.Length).Roster;
         Check(r.Count == 2 && r[0].Role == PlayerRole.Host && r[1].Name == "Friend", "roster");
+        Check(r[0].Build == "" && r[1].Build == "", "roster: builds after the list (none given: empty)");
+        var old = Protocol.Read(roster, roster.Length - 2).Roster;   // a server before 0.9.0-beta.19: no builds after the list
+        Check(old != null && old.Count == 2 && old[0].Build == null && old[1].Name == "Friend", "roster from an older server: builds unknown");
+        var withBuilds = Protocol.Write(new Packet { Type = PacketType.Roster, Roster = new System.Collections.Generic.List<RosterEntry> {
+            new RosterEntry { Id = 1, Role = PlayerRole.Host, Name = "Alice", Build = "0.9.0-beta.15 net9" }, new RosterEntry { Id = 2, Name = "Friend", Build = "0.9.0-beta.19 net9" } } });
+        var rb = Protocol.Read(withBuilds, withBuilds.Length).Roster;
+        Check(rb[0].Build == "0.9.0-beta.15 net9" && rb[1].Build == "0.9.0-beta.19 net9", "roster carries each player's build");
+        // A beta.18 guest of a beta.15 host got black cutscenes (logs, 3 Dec): versions that differ are said.
+        Check(ConnectHelp.VersionNote("0.9.0-beta.19", "0.9.0-beta.19 net9", "Alice", true) == null, "same version: nothing");
+        string vn = ConnectHelp.VersionNote("0.9.0-beta.19", "0.9.0-beta.15 net9", "Alice", true);
+        Check(vn != null && vn.Contains("the host (Alice)") && vn.Contains("0.9.0-beta.15") && vn.Contains("Update") && vn.Length < 160, "host's older version: said, short");
+        Check(ConnectHelp.VersionNote("0.9.0-beta.19", null, new string('x', 40), true).Contains("older Co-op") && ConnectHelp.VersionNote("0.9.0-beta.19", null, new string('x', 40), true).Length < 160, "an older server: said, short");
+        Check(ConnectHelp.VersionNote("0.9.0-beta.19", "", "Zak", false).StartsWith("Co-op: Zak runs an older"), "a guest older than beta.7");
+        Check(ConnectHelp.VersionNote("0.9.0-beta.19", "0.9.0-beta.20-rc.1 net9", new string('y', 40), false).Length < 160, "long names and versions stay short");
     }
 
     static OtherPlayer O(float x, byte following = 0) => new OtherPlayer { Position = new Vec3(x, 0, 0), Following = following };

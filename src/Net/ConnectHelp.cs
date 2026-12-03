@@ -32,6 +32,20 @@ namespace RDR2Coop.Net
             return "Co-op: " + reason;
         }
 
+        /// <summary>The note when another player's mod version isn't ours, or null when it is. build is their roster
+        /// Build: null from a server older than 0.9.0-beta.19, "" from a player older than 0.9.0-beta.7. Players' logs
+        /// (3 Dec): beta.18 guests of beta.15 hosts got black cutscenes, the host's old build sending too little.</summary>
+        public static string VersionNote(string ours, string build, string name, bool theyHost)
+        {
+            string theirs = (build ?? "").Trim().Split(' ')[0];
+            if (theirs == ours) return null;
+            name = (name ?? "").Length > 20 ? name.Substring(0, 20) : name ?? "";
+            string who = theyHost ? $"the host ({name})" : name;
+            return theirs.Length == 0
+                ? $"Co-op: {who} runs an older Co-op than your {ours}: cutscenes and missions can go black. Both update: F10 twice > Update."
+                : $"Co-op: {who} has Co-op {theirs}, you {ours}: cutscenes need the same version. Both update (F10 twice > Update).";
+        }
+
         /// <summary>The subtitle when nobody answers us for a while (ServerLink.NoAnswer). Without a password the
         /// address isn't the problem: say that instead.</summary>
         public static string NoAnswer(string why, bool havePassword, bool hosting, string key = "F10", string addressNote = null)

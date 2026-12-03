@@ -94,6 +94,7 @@ namespace RDR2Coop.Net
                 body.Add(p.Role);
                 body.AddRange(ShortString(p.Name));
             }
+            foreach (var p in _players.Values.OrderBy(p => p.Id)) body.AddRange(ShortString(p.Build));   // after the list: older readers stop before it
             return Cat(Header(PacketType.Roster, 0, Broadcast), body.ToArray());
         }
 

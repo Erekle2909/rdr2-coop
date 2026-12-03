@@ -161,6 +161,7 @@ namespace RDR2Coop.Net
         public byte Id;
         public PlayerRole Role;
         public string Name;
+        public string Build;   // the player's mod version and build ("0.9.0-beta.19 net9"); null from servers before 0.9.0-beta.19
     }
 
     public struct PlayerState
@@ -344,6 +345,7 @@ namespace RDR2Coop.Net
                         var roster = p.Roster ?? new List<RosterEntry>();
                         w.Write((byte)roster.Count);
                         foreach (var e in roster) { w.Write(e.Id); w.Write((byte)e.Role); WriteString(w, e.Name); }
+                        foreach (var e in roster) WriteString(w, e.Build);   // after the list: older readers stop before it
                         break;
                     case PacketType.State:
                         WriteState(w, p.State);
@@ -447,6 +449,12 @@ namespace RDR2Coop.Net
                             p.Roster = new List<RosterEntry>(count);
                             for (int i = 0; i < count; i++)
                                 p.Roster.Add(new RosterEntry { Id = r.ReadByte(), Role = (PlayerRole)r.ReadByte(), Name = ReadString(r) });
+                            for (int i = 0; i < count && r.BaseStream.Position < r.BaseStream.Length; i++)   // absent from servers before 0.9.0-beta.19
+                            {
+                                var e = p.Roster[i];
+                                e.Build = ReadString(r);
+                                p.Roster[i] = e;
+                            }
                             break;
                         case PacketType.State:
                             p.State = ReadState(r);

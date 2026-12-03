@@ -338,7 +338,7 @@ namespace RDR2Coop.Net
         {
             if (a.Count != b.Count) return true;
             for (int i = 0; i < a.Count; i++)
-                if (a[i].Id != b[i].Id || a[i].Role != b[i].Role || a[i].Name != b[i].Name) return true;
+                if (a[i].Id != b[i].Id || a[i].Role != b[i].Role || a[i].Name != b[i].Name || a[i].Build != b[i].Build) return true;
             return false;
         }
 
