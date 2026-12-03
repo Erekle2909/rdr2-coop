@@ -318,6 +318,7 @@ namespace RDR2Coop.Mod
             _hostWorld = new HostWorld(id => _remotes.TryGetValue(id, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null);
             _hostWorld.AtStart(_clock.ElapsedMilliseconds);
             _mirror = new MirrorWorld(_smoothingMs);
+            TestBridge.BumpCopies = dmg => string.Join("; ", new[] { _mirror.Bump(dmg) }.Concat(_bubbleMirrors.Values.Select(b => b.Bump(dmg))));
             _name = name;
             _logs = new LogSender(iniPath, ini, name, BuildInfo.Version, _clock.ElapsedMilliseconds, () => _clock.ElapsedMilliseconds);
             _missionRec = new MissionRecorder(_logs.On && !ini.Get("Testing", "RecordMissions", "Yes").Trim().Equals("No", StringComparison.OrdinalIgnoreCase),

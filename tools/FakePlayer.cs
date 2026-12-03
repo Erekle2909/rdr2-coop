@@ -1120,9 +1120,30 @@ static class FakePlayer
                     }));
                 }
 
+                // Copy health floor check (mode "writhe", owner): people of the host's that live at 0% (shot and writhing)
+                // next to the guest: one down and limp, one standing, one limp 5 m up (the copy is put back up there and
+                // drops again), and a healthy one to compare. Copies held at 1 health died on the guest's side over and over.
+                if (owner && mode == "writhe" && otherState != null)
+                {
+                    if (now - lastWorld < 100) goto writheSent;   // only this world: the usual walkers use the same ids
+                    lastWorld = now;
+                    if (WritheAt == null) { WritheAt = otherState.Value.Position; Console.WriteLine($"writhe: 3 people at 0% (down, standing, falling) and 1 healthy by the guest at {WritheAt}"); }
+                    var at = WritheAt.Value;
+                    uint townsman = ToolUtil.Joaat("a_m_m_valtownfolk_01");
+                    var none = new Dictionary<ushort, int>();
+                    var w1 = Npc(1, townsman, new Vec3(at.X + 3f, at.Y, at.Z), 90, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w2 = Npc(2, townsman, new Vec3(at.X - 3f, at.Y, at.Z), 270, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w3 = Npc(3, townsman, new Vec3(at.X, at.Y + 4f, at.Z + 5f), 180, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w4 = Npc(4, townsman, new Vec3(at.X, at.Y - 4f, at.Z), 0, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    w1.HealthPct = 0; w1.Action = EntityAction.Ragdoll;
+                    w2.HealthPct = 0;
+                    w3.HealthPct = 0; w3.Action = EntityAction.Ragdoll;
+                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = new List<EntityState> { w1, w2, w3, w4 }, Vehicles = new List<VehicleState>() });
+                    writheSent:;
+                }
                 // Shop check (mode "shop", owner): the host's copy of the guest's shop clerk (same model, by the guest at
                 // the counter: the guest keeps its own clerk and makes no copy) and a calm townsman to focus and greet.
-                if (owner && mode == "shop" && otherState != null && now - lastWorld >= 100)
+                else if (owner && mode == "shop" && otherState != null && now - lastWorld >= 100)
                 {
                     lastWorld = now;
                     if (ShopMode.At == null) { ShopMode.At = otherState.Value.Position; Console.WriteLine($"shop: clerk {ShopMode.ClerkModel:X8} and a townsman placed by the guest at {ShopMode.At}"); }
@@ -1450,6 +1471,8 @@ static class FakePlayer
             Thread.Sleep(10);
         }
     }
+
+    static Vec3? WritheAt;   // mode "writhe": where the guest stood when the check began
 
     static EntityState Npc(ushort id, uint model, Vec3 pos, float heading, Vec3 vel, Dictionary<ushort, int> damage,
                            EntityFlags flags, byte aim, uint weapon, byte shots)

@@ -4,6 +4,14 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## 0.9.0-beta.20 (not released yet) - protocol 14
+- People of the host's that dropped dead on a guest's screen while alive for the host
+  (and got up again, over and over): a copy's health is never held below 5% (one
+  writhing under 1% for the host came over as 0%, its copy sat on 1 health, so a bump
+  killed it), copies don't drown, and a copy that dies on its own 3 times in 30 s comes
+  back at the host's spot instead of where it fell. The log line for such a death now
+  says the cause, its health, distance from the host's spot, height above ground and
+  whether it was swimming, burning, falling or ragdolling. Thanks to IceMunkz, whose
+  fix for the original mod this is.
 - Guests' gunfights: a marker at the crosshair for every hit on the host's people (white)
   and every kill (red, with a sound) (`[Visuals] HitFeedback`). A shot that surely kills
   by what the host's game last said of the man's health drops him at once, instead of a
