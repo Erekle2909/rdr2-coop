@@ -286,8 +286,13 @@ namespace RDR2DN
 		/// <param name="argPtr">A pointer of function arguments.</param>
 		/// <param name="argCount">The length of <paramref name="argPtr" />.</param>
 		/// <returns>A pointer to the return value of the call.</returns>
+		/// <summary>The native called last: a native that throws (SEHException) aborts the script with no managed caller
+		/// in the stack, so the crash log names it from here. Players' logs, 3 Dec: 6 such crashes, none traceable.</summary>
+		public static ulong LastHash;
+
 		public static ulong* InvokeInternal(ulong hash, ulong* argPtr, int argCount)
 		{
+			LastHash = hash;
 			NativeInit(hash);
 			for (int i = 0; i < argCount; i++)
 			{
@@ -304,6 +309,7 @@ namespace RDR2DN
 		/// <returns>A pointer to the return value of the call.</returns>
 		public static ulong* InvokeInternal(ulong hash, params ulong[] args)
 		{
+			LastHash = hash;
 			NativeInit(hash);
 			foreach (ulong arg in args)
 			{

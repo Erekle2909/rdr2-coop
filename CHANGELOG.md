@@ -27,6 +27,8 @@ the server's relay.py together with the mod.
   updated to (`RDR2Coop\RDR2Coop.dll.version`), says when an older one was put back and
   installs the newer one again; the setup keeps a newer installed mod and only changes
   the settings.
+- Crash log: when a game function the mod calls crashes (SEHException, the script stops),
+  `RDR2Coop.Core.log` now names that function's hash, so such crashes can be traced.
 
 ## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
 - Self-updater (`[Coop] AutoUpdate=Yes`, on by default): a new release is offered at once

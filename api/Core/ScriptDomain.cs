@@ -810,6 +810,8 @@ namespace RDR2DN
 		public static void HandleUnhandledException(object sender, UnhandledExceptionEventArgs args)
 		{
 			Log.Message(Log.Level.Error, args.IsTerminating ? "Caught fatal unhandled exception:" : "Caught unhandled exception:", Environment.NewLine, args.ExceptionObject.ToString());
+			if (args.ExceptionObject is System.Runtime.InteropServices.SEHException)
+				Log.Message(Log.Level.Error, "The native that threw: 0x", NativeFunc.LastHash.ToString("X16"));
 
 			if (sender is Script script)
 			{
