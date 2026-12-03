@@ -19,6 +19,7 @@ namespace RDR2Coop.Mod
             public uint Model;
             public uint Weapon;
             public long LastTaskMs;
+            public long BrawlLogMs;   // the last "brawl: copy ... holds" line
             public int Group = -1;   // -1 not set yet, 0 neutral copies, 1 hostile
             public uint Outfit;
             public int LastShots = -1;
@@ -41,6 +42,14 @@ namespace RDR2Coop.Mod
             public int LassoHolder;                         // the ped we had lasso it (a puppet), for letting go
             public bool LassoSent;                          // we roped it ourselves and the owner was told
             public long TalkSentMs;                         // our last greeting or taunt to it went out then
+            public int Deaths;                              // died here on its own while alive for the owner ...
+            public long FirstDeathMs;                       // ... this many times since then (CopyHealth.Died)
+            // Hit feedback (beta.20, Net/HitFeel.cs): the copy's own max health (the owner's NPC is the same model), our
+            // hits the owner hasn't answered yet, our last hit, and whether we dropped it ourselves on a sure kill.
+            public int EstMax;
+            public int Pending;
+            public long PendingAt, LastHitMs;
+            public bool Guessed, KillShown;
         }
 
         sealed class MirrorVehicle
@@ -88,6 +97,9 @@ namespace RDR2Coop.Mod
         readonly Dictionary<ushort, Mirror> _mirrors = new Dictionary<ushort, Mirror>();
         long _hitLogMs, _deadLogMs;   // diagnostics (0.9.0): one line a second at most
         const int KillWaitMs = 3000;  // a copy we killed stays down this long for the owner's game to catch up
+        public static bool HitFeedback = true;   // [Visuals] HitFeedback: the crosshair marker, and a sure kill drops the copy at once
+        readonly HitFeelStats _feel = new HitFeelStats();
+        long _feelLogMs;
         readonly HashSet<uint> _missingModels = new HashSet<uint>();   // not in this game's files: never tried again
         readonly RetryBook _retry = new RetryBook();                     // refused or slow for now: tried again after a wait
         readonly Dictionary<uint, long> _loadingSince = new Dictionary<uint, long>();
@@ -184,6 +196,11 @@ namespace RDR2Coop.Mod
             SimTick(now);
             TalkScan(now);
 
+            if (now - _feelLogMs > 60000)
+            {
+                _feelLogMs = now;
+                if (_feel.Any) { CoopScript.Log(_feel.Line()); _feel.Reset(); }
+            }
             int me = PLAYER.PLAYER_PED_ID();
             foreach (var kv in _mirrors)
             {
@@ -215,13 +232,31 @@ namespace RDR2Coop.Mod
                 int damage = TakeDamage(kv.Value, me, out int bone);
                 if (damage > 0)
                 {
+                    var hm = kv.Value;
                     link.SendHit(owner, kv.Key, (short)Math.Min(damage, Hit.MaxDamage), bone, Peds.CurrentWeapon(me));   // more is dropped as a bad packet
-                    if (now - _hitLogMs > 1000) { _hitLogMs = now; CoopScript.Log($"hit sent to {owner}'s game: copy {kv.Key}, damage {damage}"); }
+                    if (now - _hitLogMs > 1000) { _hitLogMs = now; CoopScript.Log($"hit sent to {owner}'s game: copy {kv.Key}, damage {damage} (owner said {hm.HealthPct}% of ~{hm.EstMax}, {hm.Pending} pending)"); }
+                    _feel.Hits++;
+                    hm.LastHitMs = now;
+                    if (now - hm.PendingAt > KillGuess.PendingMs) hm.Pending = 0;
+                    // A sure kill by what the owner last said: the copy falls now instead of a snapshot later. Only
+                    // enemies (a fight, no crime for the local game to book) and never a ped of ours on loan.
+                    if (HitFeedback && hm.Group == 1 && !hm.Bound && KillGuess.Kills(hm.HealthPct, hm.EstMax, hm.Pending, damage, bone))
+                    {
+                        hm.KillSentMs = now; hm.Guessed = true; hm.KillShown = true;
+                        _feel.Guessed++;
+                        HitMarker.Kill();
+                        PED.APPLY_DAMAGE_TO_PED(hm.Ped, ENTITY.GET_ENTITY_HEALTH(hm.Ped) + 100, 0, bone, me);
+                        CoopScript.Log($"hit feedback: copy {kv.Key} ({hm.Model:X8}) down at once (owner said {hm.HealthPct}% of ~{hm.EstMax}, {hm.Pending} pending, our hit {damage}{(bone == Hit.HeadBone ? ", head" : "")})");
+                        continue;
+                    }
+                    hm.Pending += damage; hm.PendingAt = now;
+                    if (HitFeedback) HitMarker.Hit();
                 }
                 // The owner's word on its health, applied to the trap: local hits measure against
                 // the baseline, then the baseline follows the owner, so a copy limps and weakens
                 // with the real one instead of standing fresh until it drops dead (v15).
-                int want = Math.Max(1, kv.Value.HealthPct * (Peds.TrapHealth / 100));
+                // Never below CopyHealth.FloorPct: held at 1 health, anything here killed it while the real one lived.
+                int want = CopyHealth.Trap(kv.Value.HealthPct, Peds.TrapHealth);
                 kv.Value.Baseline = want;
                 if (ENTITY.GET_ENTITY_HEALTH(kv.Value.Ped) != want) ENTITY.SET_ENTITY_HEALTH(kv.Value.Ped, want, 0);
             }
@@ -253,10 +288,40 @@ namespace RDR2Coop.Mod
             if (ENTITY.IS_ENTITY_DEAD(m.Ped)) return false;
             TASK.CLEAR_PED_TASKS_IMMEDIATELY(m.Ped, false, true);
             m.KillSentMs = 0; m.KillPending = false; m.LastTaskMs = 0; m.Guarded = null; m.KnockoutLogged = false;
+            m.Guessed = false; m.KillShown = false; m.Pending = 0;
             return true;
         }
 
         // Whether we caused this copy's death: the game names us as its source, or we damaged it.
+        // What the game says about a copy that died here on its own, so testers' logs show the cause.
+        static string DeathNote(Mirror m, EntityState e)
+        {
+            int p = m.Ped;
+            var at = Peds.Position(p);
+            string how = $"cause {PED.GET_PED_CAUSE_OF_DEATH(p):X8}, held at {m.Baseline} health (owner {e.HealthPct}%), "
+                       + $"{at.DistanceTo(CoopScript.ToGame(e.Position)):0.0} m from the owner's spot, {ENTITY.GET_ENTITY_HEIGHT_ABOVE_GROUND(p):0.0} m above ground";
+            if (PED.IS_PED_SWIMMING(p)) how += ", swimming";
+            if (FIRE.IS_ENTITY_ON_FIRE(p)) how += ", on fire";
+            if (PED.IS_PED_FALLING(p)) how += ", falling";
+            if (PED.IS_PED_RAGDOLL(p)) how += ", ragdoll";
+            return how + $", {m.Deaths} in {CopyHealth.WindowMs / 1000} s";
+        }
+
+        // Test bridge "bump": every live copy that isn't ours on loan takes this much damage from nobody.
+        public string Bump(int damage)
+        {
+            var said = new List<string>();
+            foreach (var kv in _mirrors)
+            {
+                var m = kv.Value;
+                if (m.Bound || !Peds.Exists(m.Ped) || ENTITY.IS_ENTITY_DEAD(m.Ped)) continue;
+                int before = ENTITY.GET_ENTITY_HEALTH(m.Ped);
+                PED.APPLY_DAMAGE_TO_PED(m.Ped, damage, 0, 0, 0);
+                said.Add($"copy {kv.Key} {before}->{ENTITY.GET_ENTITY_HEALTH(m.Ped)}{(ENTITY.IS_ENTITY_DEAD(m.Ped) ? " dead" : "")}");
+            }
+            return said.Count == 0 ? "no live copies" : string.Join(", ", said);
+        }
+
         static bool KilledByUs(int ped)
         {
             int me = PLAYER.PLAYER_PED_ID();
@@ -314,8 +379,19 @@ namespace RDR2Coop.Mod
                         }
                     }
                 }
-                m = new Mirror { Ped = ped, Model = e.Model, Bound = bound, OldMaxHealth = oldMax };
+                int estMax = bound ? oldMax : ENTITY.GET_ENTITY_MAX_HEALTH(ped, false);
+                m = new Mirror { Ped = ped, Model = e.Model, Bound = bound, OldMaxHealth = oldMax,
+                                 EstMax = estMax > 0 && estMax < Peds.TrapHealth ? estMax : 0 };   // an adopted ped already trapped: unknown
                 _mirrors[e.Id] = m;
+                if (!bound)
+                {
+                    // It swims where the owner's NPC swims and never drowns here: if the real one drowns, the owner says so.
+                    PED.SET_PED_CONFIG_FLAG(ped, 265, false);   // PCF_DrownsInWater
+                    PED.SET_PED_CONFIG_FLAG(ped, 266, false);   // PCF_DiesInstantlyWhenSwimming
+                }
+                // A copy carries only what the owner says its NPC holds (the weapon lines below), never its model's own
+                // loadout: a brawling copy with a revolver of its own drew it on a guest in a saloon fist fight (3 Dec).
+                if (!bound && PED.IS_PED_HUMAN(ped)) WEAPON.REMOVE_ALL_PED_WEAPONS(ped, true, true);   // animals keep their bite
             }
             if (Cutscenes.Scripted.Contains(m.Ped)) return;   // playing the host's cutscene here
 
@@ -359,22 +435,42 @@ namespace RDR2Coop.Mod
                        hostile ? "BLIP_STYLE_ENEMY" : "BLIP_STYLE_COMPANION");
 
             bool deadHere = ENTITY.IS_ENTITY_DEAD(m.Ped);
+            if (e.HealthPct != m.HealthPct) m.Pending = 0;   // the owner answered our hits: its word counts from here
             if (e.Dead)
             {
                 if (!deadHere) ENTITY.SET_ENTITY_HEALTH(m.Ped, 0, 0);
+                if (m.LastHitMs > 0 && !m.KillShown && now - m.LastHitMs < KillWaitMs)
+                {
+                    m.KillShown = true;
+                    _feel.OwnerKills++;
+                    _feel.Confirmed((int)(now - m.LastHitMs));
+                    if (HitFeedback) HitMarker.Kill();
+                }
+                if (m.Guessed)
+                {
+                    m.Guessed = false;
+                    _feel.OwnerKills++;
+                    _feel.Confirmed((int)(now - m.LastHitMs));
+                }
                 return;
             }
             if (deadHere)
             {
                 if (m.KillSentMs == 0 && KilledByUs(m.Ped)) { m.KillSentMs = now; m.KillPending = true; return; }   // the hit loop tells the owner; the body stays meanwhile
                 if (m.KillSentMs > 0 && now - m.KillSentMs < KillWaitMs) return;
-                if (now - _deadLogMs > 1000)
+                if (m.Guessed) _feel.GuessedWrong++;   // the owner kept it alive: it gets up below
+                // Keeps dying here on its own (54 times in a minute in one guest's log): a fresh copy at the owner's spot,
+                // not up again where it fell.
+                bool fresh = m.KillSentMs == 0 && CopyHealth.Died(ref m.Deaths, ref m.FirstDeathMs, now);
+                if (fresh || now - _deadLogMs > 1000)
                 {
                     _deadLogMs = now;
-                    string what = m.KillSentMs > 0 ? $"copy {e.Id} we killed is still alive in the owner's game after {KillWaitMs / 1000} s"
-                                                   : $"copy {e.Id} died in our game but not in the owner's, and not by us (source {PED.GET_PED_SOURCE_OF_DEATH(m.Ped)})";
-                    bool back = Revive(m);
-                    CoopScript.Log(what + (back ? ": back on its feet where it fell" : ": the game won't revive it: removed, respawns"));
+                    string what = m.Guessed ? $"copy {e.Id} we dropped on a sure kill is still alive in the owner's game after {KillWaitMs / 1000} s ({e.HealthPct}%)"
+                                : m.KillSentMs > 0 ? $"copy {e.Id} we killed is still alive in the owner's game after {KillWaitMs / 1000} s"
+                                                   : $"copy {e.Id} died in our game but not in the owner's, and not by us (source {PED.GET_PED_SOURCE_OF_DEATH(m.Ped)}; {DeathNote(m, e)})";
+                    bool back = !fresh && Revive(m);
+                    CoopScript.Log(what + (fresh ? $": died {CopyHealth.RespawnAfter} times in {CopyHealth.WindowMs / 1000} s, removed, respawns at the owner's spot"
+                                         : back ? ": back on its feet where it fell" : ": the game won't revive it: removed, respawns"));
                     if (back) return;
                 }
                 else if (Revive(m)) return;
@@ -420,7 +516,11 @@ namespace RDR2Coop.Mod
 
             // The weapon and its shots go on before the mount and seat checks, so a rider
             // or passenger shows them too (before v15 only foot soldiers were ever armed).
-            if (e.Weapon != 0 && e.Weapon != m.Weapon && WEAPON.IS_WEAPON_VALID(e.Weapon))
+            // Brawling: fists or the melee weapon only, whatever gun the owner's NPC is said to hold (a test owner that
+            // said "revolver" mid-brawl got the copy shooting at the guest with real bullets, 3 Dec).
+            bool brawl = e.Action == EntityAction.Fighting && Sync.Brawling && PED.IS_PED_HUMAN(m.Ped);
+            if (brawl) { if (m.Weapon != BrawlWeapon(e.Weapon)) FistsOnly(m, e.Weapon); }
+            else if (e.Weapon != 0 && e.Weapon != m.Weapon && WEAPON.IS_WEAPON_VALID(e.Weapon))
             {
                 WEAPON.GIVE_WEAPON_TO_PED(m.Ped, e.Weapon, 100, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
                 WEAPON.SET_PED_INFINITE_AMMO(m.Ped, true, e.Weapon);
@@ -665,7 +765,15 @@ namespace RDR2Coop.Mod
             if (_gapCount > 0 || _snaps > 0)
                 CoopScript.Log($"vehicles ({VehicleMode}): {_vehicles.Count} copies, gap avg {_gapSum / Math.Max(1, _gapCount):0.0} m, max {_gapMax:0.0} m, snaps {_snaps}");
             _gapSum = 0; _gapCount = 0; _gapMax = 0; _snaps = 0;
+            // People copies, when the count changes: testers' logs show whether the owner's people were made here at all.
+            int people = _mirrors.Count, down = _mirrors.Values.Count(x => ENTITY.IS_ENTITY_DEAD(x.Ped));
+            if (people != _statsPeople || down != _statsDown)
+            {
+                _statsPeople = people; _statsDown = down;
+                CoopScript.Log($"people: {people} copies of the owner's ({down} down here)");
+            }
         }
+        int _statsPeople = -1, _statsDown = -1;
 
         // Driving style for the copies' drivers (GTA-family "normal").
         public static int DriveMode = 786603;
@@ -715,10 +823,13 @@ namespace RDR2Coop.Mod
             TASK.TASK_START_SCENARIO_IN_PLACE_HASH(ped, scenario, -1, true, 0, heading, false);
         }
 
-        // The ground under a point (searching from a little above it), else the point.
-        static unsafe Vector3 OnGround(Vector3 p)
+        // The ground under a point (searching from just above it), else the point. From 1 m up, not 5: a copy standing
+        // by a table, a wagon or a shelf landed on top of it (3 Dec).
+        internal static unsafe Vector3 OnGround(Vector3 p)
         {
             float z = 0f;
+            if (MISC.GET_GROUND_Z_FOR_3D_COORD(p.X, p.Y, p.Z + 1f, &z, false)) return new Vector3(p.X, p.Y, z);
+            // Our ground a little higher than the owner's here (5 m, as before): still on it, not under it.
             return MISC.GET_GROUND_Z_FOR_3D_COORD(p.X, p.Y, p.Z + 5f, &z, false) ? new Vector3(p.X, p.Y, z) : p;
         }
 
@@ -859,6 +970,12 @@ namespace RDR2Coop.Mod
                         // Brawling with a player in the owner's game: brawl with the same player here. Its
                         // fists can't actually hurt anyone (Melee.cs zeroes what reaches us; puppets' traps
                         // skip copies): the damage comes from the owner's game, like with bullets.
+                        if (changed && PED.IS_PED_HUMAN(m.Ped)) FistsOnly(m, e.Weapon);
+                        if (m.BrawlLogMs == 0 || now - m.BrawlLogMs > 15000)
+                        {
+                            m.BrawlLogMs = now;
+                            CoopScript.Log($"brawl: copy {e.Id} ({m.Model:X8}) holds {Peds.CurrentWeapon(m.Ped):X8} (its owner's NPC {e.Weapon:X8})");
+                        }
                         int enemy = FightTarget(e, puppets);
                         if (enemy == 0) return false;   // nobody here to fight: follow instead
                         if (Peds.Position(m.Ped).DistanceTo(Peds.Position(enemy)) > 25f) return false;   // too far: follow first
@@ -1002,10 +1119,36 @@ namespace RDR2Coop.Mod
             return clerk;
         }
 
+        // A brawl stays a brawl here: the copy holds only the melee weapon (or bare fists) the owner's NPC fights with,
+        // and the combat task can't pick a gun (a scripted saloon fight turned into a gunfight on a guest's screen).
+        static uint _unarmed;
+        static uint BrawlWeapon(uint weapon)
+        {
+            if (_unarmed == 0) _unarmed = MISC.GET_HASH_KEY("WEAPON_UNARMED");
+            bool melee = weapon != 0 && weapon != _unarmed && WEAPON.IS_WEAPON_VALID(weapon)
+                         && (WEAPON.IS_WEAPON_MELEE_WEAPON(weapon) || WEAPON._IS_WEAPON_KNIFE(weapon));
+            return melee ? weapon : _unarmed;
+        }
+
+        static void FistsOnly(Mirror m, uint weapon)
+        {
+            uint held = BrawlWeapon(weapon);
+            WEAPON.REMOVE_ALL_PED_WEAPONS(m.Ped, true, true);
+            if (held != _unarmed) WEAPON.GIVE_WEAPON_TO_PED(m.Ped, held, 1, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
+            WEAPON.SET_CURRENT_PED_WEAPON(m.Ped, held, true, 0, false, false);
+            m.Weapon = held;
+            PED.SET_PED_COMBAT_ATTRIBUTES(m.Ped, 5, true);    // CA_CAN_FIGHT_ARMED_PEDS_WHEN_NOT_ARMED: fists against a gun too
+            PED.SET_PED_COMBAT_ATTRIBUTES(m.Ped, 46, true);   // CA_ALWAYS_FIGHT: no running from a player who draws
+        }
+
         // Who a brawling copy goes for: us, or the stand-in of the player it fights.
         int FightTarget(EntityState e, IDictionary<byte, Puppet> puppets)
         {
-            if (e.Aim == _myId) { var me = Game.Player.Character; return me != null && me.Exists() ? me.Handle : 0; }
+            if (e.Aim == _myId)
+            {
+                if (DownState.MeDown) return 0;   // nobody kicks a man who's down: the copy stands by instead (the owner's hits still land)
+                var me = Game.Player.Character; return me != null && me.Exists() ? me.Handle : 0;
+            }
             return e.Aim != 0 && puppets.TryGetValue(e.Aim, out var p) && p.Exists ? p.Handle : 0;
         }
 
@@ -1201,6 +1344,11 @@ namespace RDR2Coop.Mod
             int ped = Adoption.Pick(cands, e.Model, e.Position);
             if (ped == 0) return 0;
             ENTITY.SET_ENTITY_AS_MISSION_ENTITY(ped, true, true);   // ours to steer and remove now
+            // Obedient like a spawned copy (Peds.Spawn): without this an adopted townsman kept his own mind, and in the
+            // hostile group (which hates us) he fought us on his own, with his own gun and real bullets (3 Dec report).
+            PED.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+            PED.SET_PED_KEEP_TASK(ped, true);
+            TASK.CLEAR_PED_TASKS(ped, false, false);
             Peds.Ours.Add(ped);   // never hidden or cleared as a stray while it's a mirror
             CoopScript.Log($"adopted our own {e.Model:X8} as the copy of {e.Id}: no delete + spawn");
             return ped;
@@ -1462,9 +1610,12 @@ namespace RDR2Coop.Mod
 
         List<EntityState> _lastStates = new List<EntityState>();
 
-        // An enemy near `p` that fights (shoots or targets a player) right now.
+        // An enemy near `p` that fights (shoots or targets a player) right now: the down state's "fight's not over".
+        // A fist fight doesn't count: a brawler goes on swinging at whoever's down, so a downed guest never got up and
+        // nobody came (3 Dec test: ragdolled again and again until a revive).
         public bool CombatNear(Vector3 p, float radius) => _lastStates.Any(e =>
             !e.Dead && (e.Flags & EntityFlags.Hostile) != 0 && ((e.Flags & EntityFlags.Shooting) != 0 || e.Aim != 0)
+            && e.Action != EntityAction.Fighting
             && CoopScript.ToGame(e.Position).DistanceTo(p) < radius);
     }
 }

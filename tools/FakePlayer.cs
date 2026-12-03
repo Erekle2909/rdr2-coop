@@ -147,7 +147,9 @@
 //   (WeaponsMode below): its stand-in's hand should change once per weapon, never cycle.
 // park: tests their horse waiting where they leave it (ParkTest below); park-stay
 //   gets off once for good (its horse should go after 10 minutes).
-// double: ride double. On foot, you find it waiting on its horse 3 m from you:
+// owner wagon: its stand-in drives a stagecoach parked 8 m west of you (an NPC in seat 0); press F by it: you should
+//   be put in a free passenger seat (not pull it off the reins), and 5 s later it drives a 25 m circle with you aboard.
+// double: ride double ("double jump": 12 s into the ride its horse is suddenly 40 m on). On foot, you find it waiting on its horse 3 m from you:
 //   press F next to the horse (or your RideDouble key) to sit behind it; it
 //   walks a 10 m circle with you for 30 s, gets off (you should be put down
 //   too) and is back on its horse 10 s later. On your own horse, it sits behind
@@ -161,6 +163,12 @@
 //   your head every 1.5 s and hits you for 10 every 15 s. Your game shows them
 //   as copies; shoot them and they die after 100 damage. A stagecoach with a
 //   driver and a passenger drives a 25 m circle around you.
+//   mono build/FakePlayer.exe <server> <port> <password> owner brawl
+// brawl (owner): the owner area with townsfolk walking the circle and, instead of the shooter, an O'Driscoll
+//   (a model that carries a gun) 1.5 m from you, brawling with you (Action Fighting, bare-handed): his copy must
+//   fight you with fists, no gun drawn. Every 90 s, for the last 30 s, the owner says he holds a revolver while
+//   still brawling (no game sends that; the copy should stay bare-handed anyway). Punch or shoot the townsfolk:
+//   as a guest in another game's area your own game must book no crime (no bounty, no lawmen of your own).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -180,6 +188,13 @@ static class FakePlayer
         {
             if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
             if (rawArgs[i] == "--clerk-model" && i + 1 < rawArgs.Length && uint.TryParse(rawArgs[i + 1], System.Globalization.NumberStyles.HexNumber, null, out uint cm)) { ShopMode.ClerkModel = cm; i++; continue; }
+            if (rawArgs[i] == "--host-at" && i + 4 < rawArgs.Length)   // owner: stand here (x y z heading), e.g. by a saloon table, to see where a guest brought over lands
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                HostAt.At = new Vec3(float.Parse(rawArgs[i + 1], inv), float.Parse(rawArgs[i + 2], inv), float.Parse(rawArgs[i + 3], inv));
+                HostAt.Heading = float.Parse(rawArgs[i + 4], inv);
+                i += 4; continue;
+            }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
@@ -201,6 +216,9 @@ static class FakePlayer
         bool markers = args.Length > 4 && args[4] == "markers";
         bool quiet = owner && mode == "table";   // owner table: party's cycle without NPCs
         bool hostworld = owner && mode == "hostworld";
+        bool brawl = owner && mode == "brawl";
+        bool brawlGun = false;
+        ushort brawlId = 5; long brawlDeadAt = -1;   // a new brawler 15 s after one dies
         long lastKeys = 0;
         ulong[] hwWorld = null; List<string> hwPieces = null; var hwQueue = new Queue<(byte to, string line)>(); long hwLastSums = 0, hwEnd = long.MaxValue;
         if (hostworld)
@@ -238,6 +256,11 @@ static class FakePlayer
         Vec3? onMarker = null; bool joinedSaid = false;
         long lastMarkers = -3000, lastAsk = -15000;
         bool down = owner && args.Length > 4 && args[4] == "down";
+        // owner wagon: its stand-in drives the coach (an NPC sits in seat 0); parked 8 m from you until you're aboard, then
+        // round its circle. F by the coach should seat you in a free passenger seat, never pull it off the reins.
+        bool wagonRide = owner && mode == "wagon";
+        bool driverParked = false;
+        Vec3? wagonAt = null; long wagonBoarded = -1; double wagonAngle = 0;
         // owner nemesis: acts as a host whose enRage sends a far-away ambush plan
         // to the other player (who must be a guest: press Insert after this joins).
         bool nemesis = owner && args.Length > 4 && args[4] == "nemesis";
@@ -259,7 +282,7 @@ static class FakePlayer
         List<EntityState> world = null;
         List<VehicleState> worldVehicles = new List<VehicleState>();
         List<TrainState> worldTrains = new List<TrainState>();
-        ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0;
+        ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0; float driveYaw = 0;
         // train: the one it drives, its front (learnt from how it moves) and our speed.
         ushort trainId = 0; Vec3? trainFwd = null; Vec3 trainSeenAt = default; long trainSeenMs = 0, lastTrainReport = 0; float trainSpeed = 0;
         int snapshots = 0, convNotices = 0, objNotices = 0, cutNotices = 0, partyInvites = 0, hostWorldNotices = 0, disconnects = 0, maxRoster = 0;
@@ -363,6 +386,8 @@ static class FakePlayer
         {
             if (other == 0) Console.WriteLine($"player {from} is at {s.Position}");
             other = from;
+            if (otherState.HasValue && otherState.Value.Shots != s.Shots)
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} player {from} fired: shot counter {otherState.Value.Shots} -> {s.Shots} (weapon {s.Weapon:X8})");   // their shots reach us
             otherState = s;
             if (gauntlet && from == gauntletGuest) gauntletGuestPos = s.Position;
             if (down && (s.Flags & StateFlags.Downed) != 0 && otherDownSince < 0)
@@ -450,7 +475,7 @@ static class FakePlayer
 
         float speed = mode == "ride" ? 7f : mode == "run" ? 4f : mode == "tables" ? 0f : 1.4f;   // at a table it stands still
         uint horseModel = ToolUtil.Joaat("a_c_horse_morgan_bay");
-        var dbl = mode == "double" ? new DoubleRide { Speed = args.Contains("fast") ? 7f : 2f, Throw = args.Contains("throw") } : null;   // "double fast": canters you round (7 m/s); "throw": thrown off 15 s into the ride   // "double fast": canters you round (7 m/s)
+        var dbl = mode == "double" ? new DoubleRide { Speed = args.Contains("fast") ? 7f : 2f, Throw = args.Contains("throw"), Jump = args.Contains("jump") } : null;   // "double fast": canters you round (7 m/s); "throw": thrown off 15 s into the ride   // "double fast": canters you round (7 m/s)
         int fishing = -1;   // activity: 1 rod in hand, 0 put away (as last announced)
         // ride: copy the real player's own horse (breed, saddle, coat) once they send its look,
         // and send that look back as ours, so they see their own horse under us.
@@ -537,6 +562,7 @@ static class FakePlayer
                     var a = anchor ?? centre;
                     s.Position = new Vec3(a.X + 8, a.Y, a.Z);
                     s.Heading = 270;
+                    if (wagonRide && wagonAt.HasValue) { s.Position = wagonAt.Value; s.VehicleId = 100; s.VehicleOwner = link.MyId; s.Seat = -1; }
                     if (gauntlet && gauntletGuest != 0 && gauntletGuestPos.HasValue && link.IAmHost)
                     {
                         s.Flags |= StateFlags.InMission;
@@ -863,20 +889,27 @@ static class FakePlayer
                             var v = worldVehicles.OrderBy(x => (x.Flags & VehicleFlags.Draft) != 0 ? 0 : 1)
                                                  .ThenBy(x => Vec3.Distance(x.Position, centre)).FirstOrDefault();
                             if (v.Id == 0) goto skip;
-                            driveVehicle = v.Id; driveCentre = v.Position; driveAngle = 0;
+                            driveVehicle = v.Id; driveCentre = v.Position; driveAngle = 0; driveYaw = v.Rotation.Z;
                             Console.WriteLine($"driving vehicle {v.Id} at {v.Position}");
                         }
-                        driveAngle += 5.0 / 20.0 * 0.033;
+                        // "driver park": parked at the reins until you're aboard (F by it), then round the circle.
+                        bool parked = args.Contains("park") && otherState?.VehicleId != driveVehicle;
+                        if (args.Contains("park") && parked != driverParked)
+                        {
+                            driverParked = parked;
+                            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (parked ? "parked at the reins: press F by the wagon" : $"you're aboard (seat {otherState?.Seat}): driving round"));
+                        }
+                        if (!parked) driveAngle += 5.0 / 20.0 * 0.033;
                         var dc = driveCentre;
                         var pos = new Vec3(dc.X + 20f * (float)Math.Cos(driveAngle) - 20f, dc.Y + 20f * (float)Math.Sin(driveAngle), dc.Z);
-                        var vel = new Vec3(-5f * (float)Math.Sin(driveAngle), 5f * (float)Math.Cos(driveAngle), 0);
+                        var vel = parked ? new Vec3(0, 0, 0) : new Vec3(-5f * (float)Math.Sin(driveAngle), 5f * (float)Math.Cos(driveAngle), 0);
                         s.Position = pos;
                         s.VehicleId = driveVehicle;
                         s.VehicleOwner = other;   // bubbles: the wagon is in the real game's world
                         s.Seat = -1;
                         s.Flags = StateFlags.Driving;
                         s.MountPosition = pos;
-                        s.MountHeading = (float)(Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90);
+                        s.MountHeading = parked ? driveYaw : (float)(Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90);
                         s.Velocity = vel;
                     }
                     skip:
@@ -1042,6 +1075,7 @@ static class FakePlayer
                     }
                 }
                 if (mode == "doors" && otherState != null) DoorsDemo(link, owner, other, otherState.Value, ref s, now);
+                if (owner && HostAt.At.HasValue) { s.Position = HostAt.At.Value; s.Velocity = new Vec3(0, 0, 0); s.Heading = HostAt.Heading; }
                 { if (!args.Contains("nobubbles")) s.Flags |= StateFlags.Bubbles; link.SendState(s); }   // says [Gameplay] Bubbles is on here: your game runs bubbles only if everyone does ('nobubbles': a mixed session)
                 if (mode == "waypoint" && otherState != null)
                 {
@@ -1103,9 +1137,30 @@ static class FakePlayer
                     }));
                 }
 
+                // Copy health floor check (mode "writhe", owner): people of the host's that live at 0% (shot and writhing)
+                // next to the guest: one down and limp, one standing, one limp 5 m up (the copy is put back up there and
+                // drops again), and a healthy one to compare. Copies held at 1 health died on the guest's side over and over.
+                if (owner && mode == "writhe" && otherState != null)
+                {
+                    if (now - lastWorld < 100) goto writheSent;   // only this world: the usual walkers use the same ids
+                    lastWorld = now;
+                    if (WritheAt == null) { WritheAt = otherState.Value.Position; Console.WriteLine($"writhe: 3 people at 0% (down, standing, falling) and 1 healthy by the guest at {WritheAt}"); }
+                    var at = WritheAt.Value;
+                    uint townsman = ToolUtil.Joaat("a_m_m_valtownfolk_01");
+                    var none = new Dictionary<ushort, int>();
+                    var w1 = Npc(1, townsman, new Vec3(at.X + 3f, at.Y, at.Z), 90, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w2 = Npc(2, townsman, new Vec3(at.X - 3f, at.Y, at.Z), 270, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w3 = Npc(3, townsman, new Vec3(at.X, at.Y + 4f, at.Z + 5f), 180, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    var w4 = Npc(4, townsman, new Vec3(at.X, at.Y - 4f, at.Z), 0, new Vec3(0, 0, 0), none, EntityFlags.None, 0, 0, 0);
+                    w1.HealthPct = 0; w1.Action = EntityAction.Ragdoll;
+                    w2.HealthPct = 0;
+                    w3.HealthPct = 0; w3.Action = EntityAction.Ragdoll;
+                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = new List<EntityState> { w1, w2, w3, w4 }, Vehicles = new List<VehicleState>() });
+                    writheSent:;
+                }
                 // Shop check (mode "shop", owner): the host's copy of the guest's shop clerk (same model, by the guest at
                 // the counter: the guest keeps its own clerk and makes no copy) and a calm townsman to focus and greet.
-                if (owner && mode == "shop" && otherState != null && now - lastWorld >= 100)
+                else if (owner && mode == "shop" && otherState != null && now - lastWorld >= 100)
                 {
                     lastWorld = now;
                     if (ShopMode.At == null) { ShopMode.At = otherState.Value.Position; Console.WriteLine($"shop: clerk {ShopMode.ClerkModel:X8} and a townsman placed by the guest at {ShopMode.At}"); }
@@ -1126,11 +1181,26 @@ static class FakePlayer
                     {
                         double t = npcAngle + i * (2 * Math.PI / walkerCount);
                         var vel = new Vec3(-1.4f * (float)Math.Sin(t), 1.4f * (float)Math.Cos(t), 0);
-                        list.Add(Npc(i, otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
+                        list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
-                    bool hostileAlive = !gauntlet && (damage.TryGetValue(5, out int hd) ? hd : 0) < 100;
-                    if (!gauntlet)
+                    bool hostileAlive = !gauntlet && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
+                    if (brawl)
+                    {
+                        bool gun = now % 90000 >= 60000;
+                        if (gun != brawlGun || npcShots == 0) { brawlGun = gun; npcShots = 1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} brawl: the brawler {(gun ? "is said to hold a revolver" : "is bare-handed")}"); }
+                        var me = otherState.Value.Position;
+                        if (damage.TryGetValue(brawlId, out int bd) && bd >= 100)
+                        {
+                            if (brawlDeadAt < 0) brawlDeadAt = now;
+                            else if (now - brawlDeadAt > 15000) { brawlId = (ushort)(brawlId == 5 ? 30 : brawlId + 1); brawlDeadAt = -1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} brawl: a new brawler, NPC {brawlId}"); }
+                        }
+                        var b = Npc(brawlId, ToolUtil.Joaat("g_m_m_uniduster_01"), new Vec3(me.X + 1.5f, me.Y, me.Z), 270, new Vec3(0, 0, 0), damage,
+                            EntityFlags.Hostile, other, ToolUtil.Joaat(gun ? "weapon_revolver_cattleman" : "weapon_unarmed"), 0);
+                        if (!b.Dead) b.Action = EntityAction.Fighting;
+                        list.Add(b);
+                    }
+                    else if (!gauntlet)
                     {
                         bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
                         if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
@@ -1140,7 +1210,17 @@ static class FakePlayer
                     }
                     // A stagecoach (or blipped mission wagon in gauntlet) circling at 4 m/s, 2 NPCs aboard.
                     double c = npcAngle * 4.0 / 1.4 * 10.0 / 25.0;
-                    var cvel = new Vec3(-4f * (float)Math.Sin(c), 4f * (float)Math.Cos(c), 0);
+                    float cspeed = 4f;
+                    if (wagonRide)
+                    {
+                        bool aboard = otherState.Value.VehicleId == 100;
+                        if (aboard && wagonBoarded < 0) { wagonBoarded = now; Console.WriteLine($"{DateTime.Now:HH:mm:ss} wagon: you're aboard (seat {otherState.Value.Seat}): driving round in 5 s"); }
+                        if (!aboard && wagonBoarded >= 0) { wagonBoarded = -1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} wagon: you got off: parked again"); }
+                        if (wagonBoarded >= 0 && now - wagonBoarded > 5000) wagonAngle += 4.0 / 25.0 * 0.05;
+                        else cspeed = 0f;
+                        c = wagonAngle - Math.PI;   // parked on the circle's west side (8 m west of you, below)
+                    }
+                    var cvel = new Vec3(-cspeed * (float)Math.Sin(c), cspeed * (float)Math.Cos(c), 0);
                     float cyaw = (float)(Math.Atan2(cvel.Y, cvel.X) * 180 / Math.PI - 90);
                     var coach = new VehicleState
                     {
@@ -1151,9 +1231,15 @@ static class FakePlayer
                         Position = new Vec3(a.X + 25f * (float)Math.Cos(c), a.Y + 25f * (float)Math.Sin(c), a.Z),
                         Rotation = new Vec3(0, 0, cyaw), Velocity = cvel,
                     };
+                    if (wagonRide)   // the circle's centre 17 m east, so the parked coach stands 8 m west of you
+                    {
+                        coach.Position = new Vec3(a.X + 17f + 25f * (float)Math.Cos(c), a.Y + 25f * (float)Math.Sin(c), a.Z);
+                        wagonAt = coach.Position;
+                    }
                     ushort drvId = (ushort)(gauntlet ? 14 : 6), psgId = (ushort)(gauntlet ? 15 : 7);
                     foreach (var (id, seat) in new[] { (drvId, (sbyte)-1), (psgId, (sbyte)0) })
                     {
+                        if (wagonRide && seat == -1) continue;   // our own stand-in drives
                         var p = Npc(id, otherState.Value.PedModel, coach.Position, cyaw, cvel, damage, EntityFlags.None, 0, 0, 0);
                         p.VehicleId = 100;
                         p.Seat = seat;
@@ -1419,6 +1505,8 @@ static class FakePlayer
         }
     }
 
+    static Vec3? WritheAt;   // mode "writhe": where the guest stood when the check began
+
     static EntityState Npc(ushort id, uint model, Vec3 pos, float heading, Vec3 vel, Dictionary<ushort, int> damage,
                            EntityFlags flags, byte aim, uint weapon, byte shots)
     {
@@ -1523,6 +1611,8 @@ sealed class DoubleRide
 {
     public float Speed = 2f;
     public bool Throw;
+    public bool Jump;         // "double jump": 12 s into the ride its horse is suddenly 40 m on (as if yours had stalled behind a fence)
+    bool _jumped;
     enum Phase { Wait, Carry, Off, Behind, Down }
     Phase _phase;
     long _since = -1;
@@ -1558,6 +1648,12 @@ sealed class DoubleRide
         if (_phase == Phase.Carry)
         {
             _angle += Speed / 10.0 * 0.033;   // Speed m/s round 10 m, at ~30 states a second
+            if (Jump && !_jumped && now - _since > 12000)
+            {
+                _jumped = true;
+                _centre = new Vec3(_centre.X + 40f, _centre.Y, _centre.Z);
+                Console.WriteLine(DateTime.Now.ToString("HH:mm:ss ") + "jumped 40 m on: my horse in your game should catch up at once, with you still behind me");
+            }
             _at = new Vec3(_centre.X + 10f * (float)Math.Cos(_angle), _centre.Y + 10f * (float)Math.Sin(_angle), _centre.Z);
             s.Velocity = new Vec3(-Speed * (float)Math.Sin(_angle), Speed * (float)Math.Cos(_angle), 0);
             s.Heading = (float)((Math.Atan2(s.Velocity.Y, s.Velocity.X) * 180 / Math.PI - 90 + 360) % 360);
@@ -1601,6 +1697,8 @@ static class WeaponsMode
         "weapon_bow", "weapon_melee_lantern", "weapon_lasso", "weapon_shotgun_pump",
     };
 }
+
+static class HostAt { public static Vec3? At; public static float Heading; }
 
 static class ShopMode
 {

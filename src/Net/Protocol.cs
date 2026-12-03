@@ -139,7 +139,9 @@ namespace RDR2Coop.Net
         // Story mission dialogue in guests' games (src/Net/Conversation.cs, src/Mod/MissionDialogue.cs).
         Conversation = 29,
         // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
-        Objective = 30 }
+        Objective = 30,
+        // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
+        CompanionEnd = 31 }
 
     public struct NoticeMsg
     {

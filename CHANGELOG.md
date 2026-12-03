@@ -3,6 +3,58 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.20 (beta, 4 Dec 2026) - protocol 14
+- Combat and posse feel: hits and kills shown at once for guests, enemies share their
+  fire between players, bar brawls stay fist fights, riding behind a partner keeps up,
+  and guests can board a partner's wagon.
+- Crash fix: every game crash in players' beta.19 logs was the game running out of item
+  sets (the lists of entities the mod asks for near the players) in the middle of a
+  session. The mod now makes its few item sets once and reuses them.
+- Guests in the host's area: their own game no longer books crimes for hitting the host's
+  people (no lawmen of their own turning up in a bar brawl, no bounty), adopted copies of
+  the host's people obey the copy instead of their own AI, and copies in a fist fight
+  (mudtown2's saloon brawl) stay bare-fisted even when the owner's snapshot names a gun.
+  Shared fire leaves brawlers alone.
+- Knocked down in a fist fight: the guest lies still instead of getting up and falling
+  over again and again, brawlers leave a downed player alone, only an armed fight keeps
+  them down, and they get up where they lie instead of being dropped beside the host.
+- Riding behind a partner: their horse no longer stalls behind theirs (it catches up with
+  us on it), and getting off far from them lands us beside them. The game's mount key (F,
+  or E where it is bound there) next to a partner's wagon, coach or boat seats us in a free
+  passenger seat instead of trying to pull the driver off the reins.
+- Partner gunfire: once a minute the log counts our shots sent and partners' shots
+  arrived, shown and dropped, to trace reports of unseen gunfire.
+- People of the host's that dropped dead on a guest's screen while alive for the host
+  (and got up again, over and over): a copy's health is never held below 5% (one
+  writhing under 1% for the host came over as 0%, its copy sat on 1 health, so a bump
+  killed it), copies don't drown, and a copy that dies on its own 3 times in 30 s comes
+  back at the host's spot instead of where it fell. The log line for such a death now
+  says the cause, its health, distance from the host's spot, height above ground and
+  whether it was swimming, burning, falling or ragdolling. Thanks to IceMunkz, whose
+  fix for the original mod this is.
+- Guests' gunfights: a marker at the crosshair for every hit on the host's people (white)
+  and every kill (red, with a sound) (`[Visuals] HitFeedback`). A shot that surely kills
+  by what the host's game last said of the man's health drops him at once, instead of a
+  round trip later (no more two or three bullets into a dead man); the host's game still
+  decides, and one it keeps alive gets up again. Once a minute the log counts hits,
+  kills, those shown at once (and how many got up) and how long the host's "dead" took.
+- Shared fire (`[Gameplay] SplitAggro`, on): enemies fighting the host go for a guest
+  who is clearly nearer, and while the host draws more than a fair share the ones
+  nearest a guest go over. A choice holds 8 s; a guest who goes down, or plays a mission
+  companion, is given nobody. Never the law, a wagon's driver, or a quiet enemy.
+- Posse difficulty (`[Gameplay] PosseDifficulty`, off): per partner in the host's area,
+  enemies hit 25% harder and shoot 8 points straighter (up to three partners).
+- Co-op notes in a small box on the right (`[Visuals] Feed`) instead of the game's one
+  subtitle line, which is the story's dialogue again. A countdown updates its own line.
+  The notes wait while a cutscene, the pause menu or a black screen hides them.
+- Companion play: the guest sees "Playing as Dutch" over the notes while the host's
+  mission has them play him; it goes when the mission takes him back.
+- Stand-ins (and NPC copies) in view that are still more than 8 m (16 m on a horse)
+  behind after 2 s jump to their player instead of chasing forever: one galloping after
+  a partner who gallops too never closed the gap (18-128 m behind in story missions).
+- Guests moved next to the host land on clear floor at the host's level: not on tables,
+  wagons, horses, roofs, in trees or on the host.
+
 ## 0.9.0-beta.19 (beta, 3 Dec 2026) - protocol 14
 **Update with the newest setup:** an older `RDR2CoopSetup.exe` run again copies its own,
 older mod over a newer one. Use the setup from this release (it keeps a newer mod), or

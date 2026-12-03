@@ -15,11 +15,16 @@ namespace RDR2Coop.Mod
         public static bool Wear = true;       // wet, dirty or bloody clothes
         public static bool Emotes = true;     // emotes, sitting and other actions
         public static bool GameFont = true;   // the co-op menu in the game's own fonts (No: the plain font; a translation mod can blank them)
+        public static bool HitFeedback = true; // a marker at the crosshair for hits on another game's NPCs; a sure kill drops the copy at once (beta.20)
+        public static bool FeedBox = true;     // co-op notes in a small box on the right instead of the game's subtitle line (beta.20)
 
         public static void Load(Ini ini)
         {
             Aiming = On(ini, "Aiming"); Horses = On(ini, "Horses"); Stance = On(ini, "Stance");
             Carrying = On(ini, "Carrying"); Names = On(ini, "Names"); Wear = On(ini, "Wear"); Emotes = On(ini, "Emotes");
+            HitFeedback = On(ini, "HitFeedback"); FeedBox = On(ini, "Feed");
+            MirrorWorld.HitFeedback = HitMarker.On = HitFeedback;
+            Mod.Feed.On = FeedBox;
             // True/False like enRage's own GameFont (players copy that line); No and 0 count as False too.
             var font = ini.Get("Visuals", "GameFont", "True").Trim().ToLowerInvariant();
             GameFont = !(font.StartsWith("f") || font.StartsWith("n") || font == "0");
@@ -47,6 +52,8 @@ namespace RDR2Coop.Mod
         public static bool Talk = true;          // greet / antagonize / defuse reach the owner's real NPC (0.9.0-beta.8.7)
         public static bool Campfires = true;     // wilderness campfires placed by a player show for partners (#19)
         public static bool FriendlyFire = false; // partners can shoot and hurt each other (off unless enabled)
+        public static bool SplitAggro = true;    // enemies in a fight also go for the guests, not only the host (beta.20)
+        public static bool PosseDifficulty = false;   // enemies shoot straighter and harder for each partner (beta.20, off unless asked for)
 
         public static void Load(Ini ini)
         {
@@ -62,6 +69,8 @@ namespace RDR2Coop.Mod
             EntityMigration = ini.Get("Gameplay", "EntityMigration", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for
             Brawling = On(ini, "Brawling"); Lasso = On(ini, "Lasso"); Talk = On(ini, "Talk"); Campfires = On(ini, "Campfires");
             FriendlyFire = ini.Get("Gameplay", "FriendlyFire", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
+            SplitAggro = On(ini, "SplitAggro");
+            PosseDifficulty = ini.Get("Gameplay", "PosseDifficulty", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             Puppet.CarrySteer = ini.Get("Testing", "RideDoubleSteer", "rider").Trim().ToLowerInvariant();   // a stand-in's horse with our player behind: rider | horse | none
             Puppet.CarryGroup = ini.Get("Testing", "RideDoubleGroup", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             BubbleCrowd.Volumes = ini.Get("Testing", "BubbleVolumes", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // spawn blocks round players instead of whole-map suppression

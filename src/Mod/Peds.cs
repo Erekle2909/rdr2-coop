@@ -13,6 +13,8 @@ namespace RDR2Coop.Mod
     {
         public const float TeleportDistance = 8f;   // further than this: snap, don't walk
         public static int RetaskEveryMs = 150;      // re-issuing a task every frame resets its animation
+        public const int CatchUpMs = 2000;          // in view and still further than TeleportDistance behind after this: snap
+        static readonly System.Collections.Generic.Dictionary<int, long> _behindSince = new System.Collections.Generic.Dictionary<int, long>();
 
         // True when the model is a valid ped or vehicle present in game files.
         public static bool CanLoad(uint model) =>
@@ -93,14 +95,26 @@ namespace RDR2Coop.Mod
             if (lastTaskMs == 0) standing = false;
 
             // Far behind: jump there where nobody sees it; in view, run to catch up
-            // (unless it's hopelessly far).
+            // (unless it's hopelessly far, or it hasn't caught up in CatchUpMs: a stand-in
+            // galloping after a partner who gallops too never closes the gap, and the
+            // 3 Dec story sweep saw them 18-128 m behind in missions).
             float snapAt = TeleportDistance * (horse ? 2f : 1f);
-            if (gap > snapAt && (gap > snapAt * 4f || !ENTITY.IS_ENTITY_ON_SCREEN(ped)))
+            if (gap > snapAt)
             {
-                ENTITY._SET_ENTITY_COORDS_AND_HEADING(ped, target, heading, false, false, false);
-                standing = false;
-                return 0;
+                if (!_behindSince.TryGetValue(ped, out long since))
+                {
+                    if (_behindSince.Count > 256) _behindSince.Clear();
+                    _behindSince[ped] = since = now;
+                }
+                if (gap > snapAt * 4f || !ENTITY.IS_ENTITY_ON_SCREEN(ped) || now - since > CatchUpMs)
+                {
+                    ENTITY._SET_ENTITY_COORDS_AND_HEADING(ped, target, heading, false, false, false);
+                    _behindSince.Remove(ped);
+                    standing = false;
+                    return 0;
+                }
             }
+            else _behindSince.Remove(ped);
             if (now - lastTaskMs < RetaskEveryMs) return lastTaskMs;
 
             if (speed < 0.3f && gap < (horse ? 1f : 0.6f))

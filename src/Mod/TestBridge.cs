@@ -22,6 +22,10 @@ namespace RDR2Coop.Mod
 
         long _nextPollMs;
 
+        /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short
+        /// fall), as the local game does in a fight. Set by CoopScript; returns a line for the log.</summary>
+        public static Func<int, string> BumpCopies;
+
         public sealed class Snapshot
         {
             public string Mission;
@@ -92,6 +96,27 @@ namespace RDR2Coop.Mod
                 case "heal":
                     Heal();
                     break;
+                case "bump":   // bump [damage]: each live copy of the owner's people takes this much, from nobody
+                    {
+                        int dmg = 50;
+                        if (parts.Length >= 2) int.TryParse(parts[1], out dmg);
+                        CoopScript.Log($"test bridge: bump {dmg}: " + (BumpCopies?.Invoke(dmg) ?? "no copies here"));
+                    }
+                    break;
+                case "ride":   // ride: the RideDouble key (behind a partner on their horse, into their wagon, or off again)
+                    RideDouble.TestPress = true;
+                    CoopScript.Log("test bridge: ride");
+                    break;
+                case "out":   // out: out of any vehicle or off any horse at once, on foot where we are
+                    {
+                        int me = PLAYER.PLAYER_PED_ID();
+                        TASK.CLEAR_PED_TASKS_IMMEDIATELY(me, false, true);
+                        CoopScript.Log($"test bridge: out (in a vehicle {PED.IS_PED_IN_ANY_VEHICLE(me, false)}, on a mount {PED.IS_PED_ON_MOUNT(me)})");
+                    }
+                    break;
+                case "vehicle":   // vehicle <model>: one parked 7 m ahead of us (a wagon for the partner bot's "driver" mode)
+                    if (parts.Length >= 2) SpawnVehicle(parts[1]);
+                    break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
                         string want = line.Substring(parts[0].Length).Trim();
@@ -111,6 +136,19 @@ namespace RDR2Coop.Mod
                     CoopScript.Log($"test bridge: unknown command '{verb}'");
                     break;
             }
+        }
+
+        static void SpawnVehicle(string name)
+        {
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists()) return;
+            uint model = MISC.GET_HASH_KEY(name);
+            if (!STREAMING.IS_MODEL_A_VEHICLE(model)) { CoopScript.Log($"test bridge: vehicle '{name}' is no vehicle model"); return; }
+            if (!Peds.Load(model)) { CoopScript.Log($"test bridge: vehicle {name} won't load"); return; }
+            var at = me.Position + me.ForwardVector * 7f;
+            int veh = VEHICLE.CREATE_VEHICLE(model, at, me.Heading + 90f, false, false, false, false);
+            STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(model);
+            CoopScript.Log($"test bridge: vehicle {name} -> {veh}");
         }
 
         static void Heal()
@@ -160,6 +198,7 @@ namespace RDR2Coop.Mod
             sb.Append("  \"role\": ").Append(JsonStr(s.Role)).Append(",\n");
             sb.Append("  \"hostWorld\": ").Append(JsonStr(s.HostWorldState)).Append(",\n");
             sb.Append("  \"down\": ").Append(s.IsDown ? "true" : "false").Append(",\n");
+            sb.Append("  \"bounty\": ").Append(LAW.GET_BOUNTY(PLAYER.PLAYER_ID()).ToString(CultureInfo.InvariantCulture)).Append(",\n");
             sb.Append("  \"pos\": ");
             if (hasMe)
             {
