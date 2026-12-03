@@ -1201,6 +1201,7 @@ namespace RDR2Coop.Mod
                     }
                 }
             }
+            _law.FollowerTick(!bubble && owner != myId, now);   // another game's area: its owner judges our crimes there
             CheckFriendlyFireLanded(me, now);
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
