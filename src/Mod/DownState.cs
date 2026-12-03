@@ -153,7 +153,10 @@ namespace RDR2Coop.Mod
             else if (_calmSince < 0) _calmSince = now;
             if (_calmSince >= 0 && now - _calmSince > CalmMs)
             {
-                GetUp(ownerPos.HasValue ? Beside(ownerPos.Value) : (Vector3?)null, "the fight's over - back on your feet");
+                // Near the owner we get up where we lie: moving us beside them dropped us from a height first
+                // (a tester, 3 Dec: "falls from the sky for a moment" after each get-up in a brawl).
+                bool far = ownerPos.HasValue && me.Position.DistanceTo(ownerPos.Value) > FarFromOwnerM;
+                GetUp(far ? Beside(ownerPos.Value) : (Vector3?)null, "the fight's over - back on your feet");
                 return;
             }
             if (now - _lastSay > 4000)
@@ -214,6 +217,8 @@ namespace RDR2Coop.Mod
         }
 
         // Clear floor beside them (Mod/Landing.cs), else a couple of metres off as before.
+        const float FarFromOwnerM = 25f;   // further than this from the owner on getting up: moved beside them
+
         static Vector3 Beside(Vector3 p) =>
             LandingSpot.Near(p, 0f, 0, PLAYER.PLAYER_PED_ID()) is Vector3 at ? at + new Vector3(0f, 0f, 0.5f) : p + new Vector3(2f, 2f, 0f);
     }
