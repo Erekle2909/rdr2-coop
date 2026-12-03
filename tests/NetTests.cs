@@ -2952,7 +2952,8 @@ static class NetTests
         Check(ShopClerks.StandFor(clerks, 0xAAAA, new Vec3(6, 0, 0)) == 0, "same model past the counter: a copy as usual");
         Check(ShopClerks.StandFor(clerks, 0xCCCC, new Vec3(0.8f, 0, 0)) == 21, "another model on the clerk's very spot: still the clerk");
         Check(ShopClerks.StandFor(clerks, 0xCCCC, new Vec3(2, 0, 0)) == 0, "another model a customer's step away: a copy (a customer)");
-        Check(ShopClerks.StandFor(clerks, 0xBBBB, new Vec3(1, 0, 0)) == 0, "the gunsmith's model at the store: not the gunsmith, not the store's clerk past 1.2 m");
+        Check(ShopClerks.StandFor(clerks, 0xBBBB, new Vec3(1.5f, 0, 0)) == 0, "the gunsmith's model at the store, 1.5 m off: neither clerk");
+        Check(ShopClerks.StandFor(clerks, 0xBBBB, new Vec3(39, 0, 0)) == 22, "the gunsmith's model at the gunsmith's: the gunsmith");
         Check(ShopClerks.StandFor(clerks, 0xAAAA, new Vec3(0, 0, 0), new System.Collections.Generic.HashSet<int> { 21 }) == 0, "one copy per clerk");
         Check(ShopClerks.StandFor(new System.Collections.Generic.List<ClerkCandidate>(), 0xAAAA, new Vec3(0, 0, 0)) == 0, "no clerks: nobody");
         Check(System.Array.IndexOf(ShopClerks.Scripts, "shop_general") >= 0 && System.Array.IndexOf(ShopClerks.Scripts, "shop_gunsmith") >= 0, "the general store and the gunsmith are shops");
