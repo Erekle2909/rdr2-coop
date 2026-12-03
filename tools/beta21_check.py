@@ -59,6 +59,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ini-prefix", default="")
     ap.add_argument("--mission", default="")
+    ap.add_argument("--fake-mission", default="", help="a story mission name counted as running here (not really started)")
     ap.add_argument("--skip", default="", help="comma list of phases to skip: pacing,down,link")
     a = ap.parse_args()
     skip = set(x for x in a.skip.split(",") if x)
@@ -129,6 +130,23 @@ def main():
             check("own-mission-ended", bool(got), got or "no end line in 90 s")
             gone = wait(r"story mission ended: " + re.escape(name), 30)
             check("own-mission-gone", bool(gone), gone or "the mission still runs")
+
+        if a.fake_mission:
+            # Nothing runs under this name: the guest's attempts are seen to fail, so the whole loop shows (3 tries, then left).
+            mark = len(lines)
+            cmd("fakemission " + a.fake_mission)
+            nm = re.escape(a.fake_mission)
+            got = wait(r"own story mission running as a guest: " + nm, 15)
+            check("fake-mission-seen", bool(got), got or "not seen as the guest's own mission")
+            got = wait(r"own missions: ended our own " + nm, 30)
+            check("fake-mission-ended", bool(got), got or "no end attempt within 30 s")
+            got = wait(r"own missions: %s started again here: ended again \(3 of 3\)" % nm, 40)
+            check("fake-mission-retries", bool(got), got or "no third attempt")
+            got = wait(r"own missions: %s keeps starting again here: left running" % nm, 20)
+            check("fake-mission-capped", bool(got), got or "no cap line")
+            cmd("fakemission off")
+            got = wait(r"story mission ended: " + nm, 10)
+            check("fake-mission-off", bool(got), got or "still counted as running")
 
         if "pacing" not in skip:
             got = wait(r"copies: \d+ shown; \d+ new ones put off", 40)

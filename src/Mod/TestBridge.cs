@@ -30,6 +30,9 @@ namespace RDR2Coop.Mod
         /// <summary>handback &lt;s&gt;: until this Environment.TickCount, our controls are handed back every frame, as some
         /// mission scripts do (DownState must keep a downed player down without fighting it each frame).</summary>
         public static int HandBackUntil;
+        /// <summary>fakemission &lt;name|off&gt;: MissionProbe reports this story mission as running (it does not really
+        /// run, so a guest's attempts to end it are seen to fail: the 3-tries cap).</summary>
+        public static string FakeMission;
 
         public sealed class Snapshot
         {
@@ -133,6 +136,10 @@ namespace RDR2Coop.Mod
                         HandBackUntil = Environment.TickCount + secs * 1000;
                         CoopScript.Log($"test bridge: handback {secs} s");
                     }
+                    break;
+                case "fakemission":   // fakemission <script name|off>: counts as a running story mission here
+                    FakeMission = parts.Length >= 2 && !parts[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? parts[1] : null;
+                    CoopScript.Log($"test bridge: fakemission {FakeMission ?? "off"}");
                     break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {

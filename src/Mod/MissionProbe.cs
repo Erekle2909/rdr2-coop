@@ -124,6 +124,7 @@ namespace RDR2Coop.Mod
             string running = null;
             foreach (var m in _missions)
                 if (SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(m.hash) > 0) { running = m.name; break; }
+            if (running == null && TestBridge.FakeMission != null) running = TestBridge.FakeMission;   // test bridge: fakemission
             _storyMission = running != null;
             string intro = null;
             if (running == null)
