@@ -1146,8 +1146,21 @@ static class FakePlayer
                         p.Seat = seat;
                         list.Add(p);
                     }
-                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = list,
-                        Vehicles = new List<VehicleState> { coach } });
+                    var vehicles = new List<VehicleState> { coach };
+                    // Gauntlet wreck check: a parked coach that arrives as a wreck (the guest makes no copy), turns whole
+                    // (a copy appears), then is wrecked for real (the guest's copy explodes once).
+                    if (gauntlet && gauntletStart >= 0)
+                    {
+                        long wt = now - gauntletStart;
+                        vehicles.Add(new VehicleState
+                        {
+                            Id = 101, Model = ToolUtil.Joaat("coach3"),
+                            Flags = VehicleFlags.Draft | (wt < 6000 || wt >= 16000 ? VehicleFlags.Destroyed : VehicleFlags.None),
+                            HealthPct = (byte)(wt < 6000 || wt >= 16000 ? 0 : 100),
+                            Position = new Vec3(a.X - 20f, a.Y + 10f, a.Z), Rotation = new Vec3(0, 0, 90), Velocity = new Vec3(0, 0, 0),
+                        });
+                    }
+                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = list, Vehicles = vehicles });
 
                     int every = down ? 2000 : 15000, dmg = down ? 40 : 10;
                     if (hostileAlive && !(down && otherDownSince >= 0) && now - lastHitOnOther > every)

@@ -430,6 +430,8 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
         obj_ok = any("objectives:" in l for l in mod_lines)
         cut_ok = any("cutscene:" in l and "BRT2_INT" in l for l in mod_lines)
         tp_ok = any("reward" in l.lower() or "1500" in l or "party:" in l for l in mod_lines) and ("gauntlet stage 4" in out_h)
+        wreck_ok = any("vehicle 101 " in l and "exploded copy" in l for l in mod_lines)
+        cast_ok = any("cutscene: waited" in l and "BRT2_INT" in l for l in mod_lines) or any("BRT2_INT" in l and "parts given" in l for l in mod_lines)
         errs = [l for l in mod_lines if re.search(r"(?i)exception|tick failed", l)]
 
         record(results, "guest-join", joined, 0.0, f"statuses={len(statuses)}")
@@ -437,6 +439,8 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
         record(results, "stage2-objectives", obj_ok, 0.0, "moving objective on guest")
         record(results, "stage3-cutscene", cut_ok, 0.0, "BRT2_INT on guest")
         record(results, "stage4-tp-reward", tp_ok, 0.0, "Horseshoe tp + $1500 reward")
+        record(results, "wreck-copy", wreck_ok, 0.0, "coach3 arrives wrecked (no copy), whole, then exploded once")
+        record(results, "cutscene-cast-wait", cast_ok, 0.0, "guest waited for the cast before making BRT2_INT")
         record(results, "live-log-clean", not errs, 0.0, errs[0][:120] if errs else f"0 errors in {len(mod_lines)} lines")
     finally:
         for p in procs:
