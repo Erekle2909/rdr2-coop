@@ -3,6 +3,27 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.21 (beta, 4 Dec 2026) - protocol 14
+- Dropped connections: a guest now waits 10 s of silence before leaving the session (was
+  5 s) and the server 15 s (was 10 s), so a link that goes quiet for a few seconds rides it
+  out. Players' logs had guests dropped 25-45 s after joining, again on each rejoin. When a
+  drop still happens the log says what the link did before it (packets each way, the
+  longest quiet), and a link line once a minute shows the traffic.
+- New players: a player who hasn't saved yet now joins the host's story (their empty save
+  folder is guarded, any save of the host's world there is moved aside) instead of being
+  kept out of it.
+- Guests whose own game runs a story mission (a chapter 1 save, mid-mission, or the
+  host's story restored mid-mission) have it ended in their game once they're in the
+  host's story, the way the pause menu's mission replay ends one, so it no longer runs
+  under the host's. Their own story is untouched. [Gameplay] OwnMissionsAsGuest=Yes keeps it.
+- Down during a mission: a mission script that hands the player's controls back every frame
+  no longer fights the mod (and writes a log line a frame); the inputs are blocked instead.
+- Riding into a busy town as a guest, the host's people appear a few a frame, nearest first,
+  with at most 12 models loading at once, instead of all in one frame (after IceMunkz's
+  upstream proposal).
+- Smaller logs: mission prompts, wagon steering and the owned-area count are logged far
+  less often, so the 1 MB that goes up keeps the start of a session.
+
 ## 0.9.0-beta.20 (beta, 4 Dec 2026) - protocol 14
 - Combat and posse feel: hits and kills shown at once for guests, enemies share their
   fire between players, bar brawls stay fist fights, riding behind a partner keeps up,

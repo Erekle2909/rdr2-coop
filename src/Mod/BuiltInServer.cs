@@ -86,7 +86,7 @@ namespace RDR2Coop.Mod
             {
                 if (upnp) OpenPort();
                 if (Punch.Enabled)
-                    for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); _stop.WaitOne(500); }
+                    for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); if (_stop.WaitOne(500)) return; }   // stopped: no more asking on a closed socket
                 if (_host.Public == null && _unreachable != null) Note(_unreachable);
                 else if (_host.Public != null) CoopScript.Log("hole punching: our port is " + _host.Public + " on the internet");
                 string friends = FriendsJoin();
