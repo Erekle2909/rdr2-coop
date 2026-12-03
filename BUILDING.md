@@ -99,3 +99,9 @@ down), `mirror_pool_climb` / `hidden_pool_climb` (up 40+ in 2 minutes without fa
 host story), `tick_error` (an error in the tick).
 
 The file bridge (`scripts\RDR2Coop.cmd` -> `RDR2Coop.status.json`) works as before.
+
+Live bots: `FakePlayer ... partner --control-stdin [--name Bot1] [--model cs_charlessmith]` takes JSON-line
+commands on stdin (follow, move, weapon, aim, shoot, shootplayer, crime, down, up, revive, health, notice, world,
+status, disconnect, reconnect, quit; see tools/ControlMode.cs) and prints JSON-line events (joined, roster, notice,
+party, hit, shot, arrived, status, error). `python tools/bots_live.py soak` runs two of them beside our player for
+60 s: a fight with three hostiles, one bot down and revived, one dropped and reconnected, and zero watchdog alerts.

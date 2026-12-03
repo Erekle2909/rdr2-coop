@@ -1,6 +1,7 @@
 // A stand-in second player for solo tests through the relay server.
 //   mono build/FakePlayer.exe <server> <port> <password> partner [walk|run|ride|park|park-stay|shoot|shoot-people|passenger|stance|aim|train|double|carry] [model]
 //   mono build/FakePlayer.exe <server> <port> <password> owner
+//   dotnet FakePlayer.dll <server> <port> <password> partner --control-stdin [--name Bot1] [--model cs_charlessmith]   (driven live: tools/ControlMode.cs)
 //   mono build/FakePlayer.exe <server> <port> <password> partner passenger record <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner replay <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner party
@@ -174,6 +175,8 @@ static class FakePlayer
     {
         string customName = null;
         bool jsonSummary = false;
+        bool controlStdin = false;   // --control-stdin: driven live by JSON lines (tools/ControlMode.cs)
+        string controlModel = "cs_charlessmith";
         int maxSeconds = 0;
         var posArgs = new List<string>();
         for (int i = 0; i < rawArgs.Length; i++)
@@ -181,6 +184,8 @@ static class FakePlayer
             if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
             if (rawArgs[i] == "--clerk-model" && i + 1 < rawArgs.Length && uint.TryParse(rawArgs[i + 1], System.Globalization.NumberStyles.HexNumber, null, out uint cm)) { ShopMode.ClerkModel = cm; i++; continue; }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--control-stdin") { controlStdin = true; continue; }
+            if (rawArgs[i] == "--model" && i + 1 < rawArgs.Length) { controlModel = rawArgs[++i]; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
         }
@@ -188,6 +193,7 @@ static class FakePlayer
         if (args.Length < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner [mode] [model] [--name <name>] [--seconds <n>] [--json]"); return 1; }
         string server = args[0], password = args[2], role = args[3];
         int port = int.Parse(args[1]);
+        if (controlStdin) return ControlMode.Run(server, port, password, role == "owner", customName ?? "Bot", ToolUtil.Joaat(controlModel));
         string mode = args.Length > 4 ? args[4] : "walk";
         if (mode == "table" && role == "partner" && args.Length > 5)   // partner table <game>: the mod's tables; plain "table" is the game's own card tables
         {
