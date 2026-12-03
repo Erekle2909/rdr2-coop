@@ -243,6 +243,7 @@ static class FakePlayer
         // owner wagon: its stand-in drives the coach (an NPC sits in seat 0); parked 8 m from you until you're aboard, then
         // round its circle. F by the coach should seat you in a free passenger seat, never pull it off the reins.
         bool wagonRide = owner && mode == "wagon";
+        bool driverParked = false;
         Vec3? wagonAt = null; long wagonBoarded = -1; double wagonAngle = 0;
         // owner nemesis: acts as a host whose enRage sends a far-away ambush plan
         // to the other player (who must be a guest: press Insert after this joins).
@@ -265,7 +266,7 @@ static class FakePlayer
         List<EntityState> world = null;
         List<VehicleState> worldVehicles = new List<VehicleState>();
         List<TrainState> worldTrains = new List<TrainState>();
-        ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0;
+        ushort driveVehicle = 0; Vec3 driveCentre = default; double driveAngle = 0; float driveYaw = 0;
         // train: the one it drives, its front (learnt from how it moves) and our speed.
         ushort trainId = 0; Vec3? trainFwd = null; Vec3 trainSeenAt = default; long trainSeenMs = 0, lastTrainReport = 0; float trainSpeed = 0;
         int snapshots = 0, convNotices = 0, objNotices = 0, cutNotices = 0, partyInvites = 0, hostWorldNotices = 0, disconnects = 0, maxRoster = 0;
@@ -870,20 +871,27 @@ static class FakePlayer
                             var v = worldVehicles.OrderBy(x => (x.Flags & VehicleFlags.Draft) != 0 ? 0 : 1)
                                                  .ThenBy(x => Vec3.Distance(x.Position, centre)).FirstOrDefault();
                             if (v.Id == 0) goto skip;
-                            driveVehicle = v.Id; driveCentre = v.Position; driveAngle = 0;
+                            driveVehicle = v.Id; driveCentre = v.Position; driveAngle = 0; driveYaw = v.Rotation.Z;
                             Console.WriteLine($"driving vehicle {v.Id} at {v.Position}");
                         }
-                        driveAngle += 5.0 / 20.0 * 0.033;
+                        // "driver park": parked at the reins until you're aboard (F by it), then round the circle.
+                        bool parked = args.Contains("park") && otherState?.VehicleId != driveVehicle;
+                        if (args.Contains("park") && parked != driverParked)
+                        {
+                            driverParked = parked;
+                            Console.WriteLine($"{DateTime.Now:HH:mm:ss} " + (parked ? "parked at the reins: press F by the wagon" : $"you're aboard (seat {otherState?.Seat}): driving round"));
+                        }
+                        if (!parked) driveAngle += 5.0 / 20.0 * 0.033;
                         var dc = driveCentre;
                         var pos = new Vec3(dc.X + 20f * (float)Math.Cos(driveAngle) - 20f, dc.Y + 20f * (float)Math.Sin(driveAngle), dc.Z);
-                        var vel = new Vec3(-5f * (float)Math.Sin(driveAngle), 5f * (float)Math.Cos(driveAngle), 0);
+                        var vel = parked ? new Vec3(0, 0, 0) : new Vec3(-5f * (float)Math.Sin(driveAngle), 5f * (float)Math.Cos(driveAngle), 0);
                         s.Position = pos;
                         s.VehicleId = driveVehicle;
                         s.VehicleOwner = other;   // bubbles: the wagon is in the real game's world
                         s.Seat = -1;
                         s.Flags = StateFlags.Driving;
                         s.MountPosition = pos;
-                        s.MountHeading = (float)(Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90);
+                        s.MountHeading = parked ? driveYaw : (float)(Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90);
                         s.Velocity = vel;
                     }
                     skip:

@@ -92,6 +92,9 @@ namespace RDR2Coop.Mod
                 case "heal":
                     Heal();
                     break;
+                case "vehicle":   // vehicle <model>: one parked 7 m ahead of us (a wagon for the partner bot's "driver" mode)
+                    if (parts.Length >= 2) SpawnVehicle(parts[1]);
+                    break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
                         string want = line.Substring(parts[0].Length).Trim();
@@ -111,6 +114,19 @@ namespace RDR2Coop.Mod
                     CoopScript.Log($"test bridge: unknown command '{verb}'");
                     break;
             }
+        }
+
+        static void SpawnVehicle(string name)
+        {
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists()) return;
+            uint model = MISC.GET_HASH_KEY(name);
+            if (!STREAMING.IS_MODEL_A_VEHICLE(model)) { CoopScript.Log($"test bridge: vehicle '{name}' is no vehicle model"); return; }
+            if (!Peds.Load(model)) { CoopScript.Log($"test bridge: vehicle {name} won't load"); return; }
+            var at = me.Position + me.ForwardVector * 7f;
+            int veh = VEHICLE.CREATE_VEHICLE(model, at, me.Heading + 90f, false, false, false, false);
+            STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(model);
+            CoopScript.Log($"test bridge: vehicle {name} -> {veh}");
         }
 
         static void Heal()
