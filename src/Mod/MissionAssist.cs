@@ -182,6 +182,7 @@ namespace RDR2Coop.Mod
             STREAMING.REQUEST_COLLISION_AT_COORD(at);
             ENTITY.SET_ENTITY_COORDS(mover, at, false, false, false, false);
             for (int i = 0; i < 60 && !ENTITY.HAS_COLLISION_LOADED_AROUND_ENTITY(mover); i++) Script.Yield();
+            if (LandingSpot.Land(mover, near, 0f, 0, "mission marker")) at = Peds.Position(mover);   // clear floor beside them, not on a wagon or table
             CAM.DO_SCREEN_FADE_IN(600);
             _moving = false;
             Say($"Co-op: joined {name} at the mission marker");
@@ -189,7 +190,7 @@ namespace RDR2Coop.Mod
         }
 
         // The subtitles carry partners' names: no game markup (~ < >) in them.
-        static void Say(string text) { text = Plain(text); if (!TableGames.Hold(text)) RDR2.UI.Screen.DisplaySubtitle(text); }
+        static void Say(string text) { text = Plain(text); if (!TableGames.Hold(text)) Feed.Say(text); }
 
         static string Plain(string s) => new string((s ?? "").Where(c => c != '~' && c != '<' && c != '>').ToArray());   // names come from strangers
     }

@@ -61,6 +61,7 @@ namespace RDR2Coop.Net
                 udp.Send(req, req.Length, new IPEndPoint(ip, int.Parse(hp[1])));
                 return id;
             }
+            catch (ObjectDisposedException) { return null; }   // the server or link was closed meanwhile: nothing to ask for
             catch (Exception e)
             {
                 Log("hole punching: STUN request failed: " + e.Message);

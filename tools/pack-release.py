@@ -126,7 +126,7 @@ def main():
     os.makedirs(os.path.join(main_dir, "scripts"))
     shutil.copy2(os.path.join(GAME, "RDR2Coop.asi"), main_dir)
     shutil.copytree(os.path.join(GAME, "RDR2Coop"), os.path.join(main_dir, "RDR2Coop"),
-                    ignore=lambda d, names: [n for n in names if n in SKIP or n.endswith((".log", ".bak", ".orig", ".prev", ".version", ".state"))])
+                    ignore=lambda d, names: [n for n in names if n in SKIP or ".old-" in n or n.endswith((".log", ".bak", ".orig", ".prev", ".version", ".state"))])
     shutil.copy2(BUILT, os.path.join(main_dir, "RDR2Coop", "RDR2Coop.dll"))
     shutil.copy2(BUILT_CORE, os.path.join(main_dir, "RDR2Coop", "RDR2Coop.Core.dll"))
     shutil.copy2(os.path.join(REPO, "RDR2Coop.ini"), os.path.join(main_dir, "scripts", "RDR2Coop.ini"))

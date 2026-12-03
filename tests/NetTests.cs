@@ -13,6 +13,9 @@ static class NetTests
 
     static int Main()
     {
+        Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
+        Run("save guard: which profile folder; a player with no save yet is guarded empty, not kept out", SaveGuardProfiles);
         Run("state packet round trip", StateRoundTrip);
         Run("garbage and truncated packets are ignored", RejectsGarbage);
         Run("long names are cut to 32 bytes", LongNames);
@@ -62,6 +65,7 @@ static class NetTests
         Run("waypoints: text round trip, clear, bad numbers ignored; the host's followed only without your own", WaypointNotices);
         Run("explosion notices: round trip, foreign kinds and bad numbers refused, bursts capped", ExplosionNotices);
         Run("wagons: only real wrecks explode on partners' screens, not undriveable whole ones", VehicleWreckRules);
+        Run("landing: clear floor at the host's level, behind them first, guests on their own sides", LandingRules);
         Run("campfire notices: set and clear round trip, bad input refused", CampfireNotices);
         Run("chat: text cleaned and wrapped, lines shown 10 s, floods capped", ChatRules);
         Run("entity look round trip", EntityLookRoundTrip);
@@ -184,6 +188,12 @@ static class NetTests
         Run("shop clerks: our own clerk stands for the owner's copy of it, once, only at the counter", ShopClerkMatch);
         Run("migration: grant to the nearest follower only when the owner stands back, cooldown, lapse, drop", MigrationRules);
         Run("companion: guests by id take companions by handle, the same on every game", CompanionAssign);
+        Run("hit feedback: a sure kill by the owner's last word, head shots, pending hits, unknown health never", KillGuessRules);
+        Run("hit feedback: the marker fades, a kill outlasts a hit, the log line", HitMarkerRules);
+        Run("co-op notes: Co-op: and markup out, updates replace, at most four, wait while hidden", FeedRules);
+        Run("shared fire: nearer guests take enemies, fair share, hold, downed guests, quarrels stay", AggroSplitRules);
+        Run("posse difficulty: damage and accuracy rise per partner, capped at three", PosseScaleRules);
+        Run("companion end notice: round trip, an empty text", CompanionEndNotice);
         // The same server tests against relay.py and the server built into the mod.
         foreach (bool builtIn in new[] { false, true })
             using (var server = RelayServer.Start(builtIn))
@@ -2217,6 +2227,23 @@ static class NetTests
         var wire = Protocol.State(p);
         var back = Protocol.Read(wire, wire.Length).State;
         Check(back.RidingWith == 3 && !back.Mounted && back.MountModel == 0, "a passenger's state crosses the wire as it is");
+
+        // Their horse here stalls behind the real one: caught up after a moment, at once when far, never every frame.
+        long far = -1;
+        Check(!Riding.CatchUp(3f, ref far, 0, 10000) && far == -1, "close behind: left to its orders");
+        Check(!Riding.CatchUp(12f, ref far, 0, 10000) && far == 10000, "a few metres behind: not yet, the clock starts");
+        Check(!Riding.CatchUp(12f, ref far, 0, 11000), "still within the grace time: not yet");
+        Check(Riding.CatchUp(12f, ref far, 0, 11600) && far == -1, "stuck behind for a moment: caught up");
+        far = -1;
+        Check(Riding.CatchUp(40f, ref far, 0, 20000), "far behind: caught up at once");
+        far = -1;
+        Check(!Riding.CatchUp(40f, ref far, 19500, 20000), "never twice within a second");
+        far = 5000;
+        Check(!Riding.CatchUp(5f, ref far, 0, 20000) && far == -1, "back close: the clock resets");
+
+        // A partner's wagon: the first free passenger seat, never the driver's.
+        Check(Riding.FreePassengerSeat(3, s => s == 0) == 1, "first free passenger seat");
+        Check(Riding.FreePassengerSeat(2, s => true) == -1 && Riding.FreePassengerSeat(0, s => false) == -1, "full, or no passenger seats: none");
     }
 
     // ---- carrying ----
@@ -2851,6 +2878,31 @@ static class NetTests
         Check(VehicleWreck.IsWrecked(false, 0, true), "no health left is wrecked (an oil wagon blown up by gunfire)");
         Check(VehicleWreck.IsWrecked(false, 5, false), "undriveable with almost no health is wrecked");
         Check(!VehicleWreck.IsWrecked(false, 5, true), "low health but still driveable rolls on");
+    }
+
+    static void LandingRules()
+    {
+        Check(Landing.Standable(100f, 100f), "the host's own floor");
+        Check(Landing.Standable(100f, 100.3f), "a step up");
+        Check(Landing.Standable(100f, 99f), "down a slope");
+        Check(!Landing.Standable(100f, 100.45f), "a chair seat");
+        Check(!Landing.Standable(100f, 100.8f), "a table top");
+        Check(!Landing.Standable(100f, 101f), "a wagon bed");
+        Check(!Landing.Standable(100f, 101.5f), "a horse's back");
+        Check(!Landing.Standable(100f, 97f), "off a balcony");
+        Check(!Landing.Standable(100f, null), "nothing there (collision not loaded)");
+        var host = new Vec3(10f, 20f, 100f);
+        var behind = Landing.At(host, 0f, (0f, -2.5f));
+        Check(Math.Abs(behind.X - 10f) < 0.01f && Math.Abs(behind.Y - 17.5f) < 0.01f, "heading 0 faces north: behind is south");
+        var west = Landing.At(host, 90f, (0f, -2.5f));
+        Check(Math.Abs(west.X - 12.5f) < 0.01f && Math.Abs(west.Y - 20f) < 0.01f, "heading 90 faces west: behind is east");
+        var right = Landing.At(host, 0f, (2f, 0f));
+        Check(Math.Abs(right.X - 12f) < 0.01f, "right of a host facing north is east");
+        var first = new System.Collections.Generic.List<(float, float)>();
+        foreach (byte slot in new byte[] { 1, 2, 3 }) foreach (var o in Landing.Offsets(slot)) { first.Add(o); break; }
+        Check(first[0] != first[1] && first[1] != first[2] && first[0] != first[2], "each guest slot starts on its own spot");
+        int n = 0; foreach (var o in Landing.Offsets(0)) { n++; Check(Math.Sqrt(o.right * o.right + o.ahead * o.ahead) >= 2f, "never on top of the host"); }
+        Check(n >= 8, "enough spots to try in a cramped room");
     }
 
     static void ExplosionNotices()
@@ -3972,8 +4024,11 @@ static class NetTests
         Check(r.PlayerCount == 2, "both in after 30 s of Hello-only from A");
         t += 11;
         r.Handle(Protocol.State(At(2, 5)), b);
+        Check(r.Expire().Count == 0 && r.PlayerCount == 2, "11 s of silence: still in (a guest waits 10 s itself)");
+        t += 5;
+        r.Handle(Protocol.State(At(2, 5)), b);
         var output = r.Expire();
-        Check(r.PlayerCount == 1 && First(output, PacketType.Roster, b)?.Roster.Count == 1, "11 s of silence: A dropped, B told");
+        Check(r.PlayerCount == 1 && First(output, PacketType.Roster, b)?.Roster.Count == 1, "16 s of silence: A dropped, B told");
     }
 
     static void RelayPreferHostRejoin()
@@ -3984,7 +4039,7 @@ static class NetTests
         Check(Join(r, a, "Host", prefer: true).HostId == 1, "first in hosts");
         Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();   // the host silent 11 s: dropped, Friend stands in
+        t += 11; r.Expire();   // the host silent 11 s: dropped, Friend stands in
         Check(First(r.Handle(Protocol.Hello("Friend", false), b), PacketType.Welcome, b).HostId == 2, "Friend stands in as host");
         var back = Join(r, Addr("10.0.0.1", 3), "Host", prefer: true);   // same machine, a new socket
         Check(back.MyId == 1 && back.HostId == 1, $"the host gets its role back on rejoin: id {back.MyId}, host {back.HostId}");
@@ -3994,13 +4049,13 @@ static class NetTests
         r = new Relay("pw", () => t, null);
         Join(r, a, "Host", prefer: true); Join(r, b, "Alice", prefer: true);
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();
+        t += 11; r.Expire();
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "a stand-in who prefers hosting too keeps it");
 
         r = new Relay("pw", () => t, null);
         Join(r, a, "Host", prefer: true); Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();
+        t += 11; r.Expire();
         t += 121; r.Handle(Protocol.State(At(2, 5)), b); r.Expire();
         Check(Join(r, a, "Host", prefer: true).HostId == 2, "too late (2 minutes): the stand-in keeps it");
     }
@@ -4084,7 +4139,7 @@ static class NetTests
         r = new Relay("pw", () => t, null);
         Join(r, a, "Alice", prefer: true); Join(r, b, "Friend");
         t += 5; r.Handle(Protocol.State(At(1, 5)), b);
-        t += 6; r.Expire();   // Alice drops, Friend stands in
+        t += 11; r.Expire();   // Alice drops, Friend stands in
         var other = Join(r, Addr("10.0.0.1", 10), "Bob", prefer: true);
         Check(other.HostId == 2, "different name from same IP does not steal lost host");
         var alice = Join(r, Addr("10.0.0.1", 11), "Alice", prefer: true);
@@ -4667,6 +4722,9 @@ static class NetTests
                            "ASSAULT_ANIMAL", "MURDER_ANIMAL", "ASSAULT_LIVESTOCK", "MURDER_LIVESTOCK" };
         Check(LawRules.FromHits.SequenceEqual(held.Select(n => Joaat("CRIME_" + n))), "held-back crimes");
         Check(LawRules.RelCop == Joaat("rel_cop") && LawRules.RelGuamaLaw == Joaat("rel_guama_law"), "lawmen's groups");
+        Check(LawRules.Joaat("CRIME_MURDER") == LawRules.Murder && LawRules.Joaat("crime_murder") == LawRules.Murder, "the game's hash, any case");
+        Check(LawRules.FollowerExtra.Contains(Joaat("CRIME_THREATEN")) && !LawRules.FollowerExtra.Intersect(LawRules.FromHits).Any()
+              && LawRules.FollowerExtra.Distinct().Count() == LawRules.FollowerExtra.Length, "a follower's extra crimes: no repeats");
     }
 
     static void LawCharges()
@@ -4718,5 +4776,199 @@ static class NetTests
         Check(SpectateOrder.Next(all, 2, id => false) == 0, "nobody in sight");
         Check(SpectateOrder.Next(new byte[0], 0, any) == 0, "nobody there");
         Check(SpectateOrder.Next(new byte[] { 0, 3, 3 }, 0, any) == 3, "no id 0, no repeats");
+    }
+
+    // ---- beta.20: combat and posse feel ----
+    static void KillGuessRules()
+    {
+        // 100% of a 150-health man is 150 left; 1.25x margin: 188 needed.
+        Check(KillGuess.Left(100, 150, 0) == 150, "left: all of it");
+        Check(KillGuess.Left(40, 150, 30) == 30, "left: 40% of 150 less 30 pending");
+        Check(!KillGuess.Kills(100, 150, 0, 150, 0), "exactly what's left isn't sure (the margin)");
+        Check(KillGuess.Kills(100, 150, 0, 190, 0), "well over what's left is");
+        Check(KillGuess.Kills(20, 150, 0, 40, 0), "a wounded man (30 left) to a 40 hit");
+        Check(KillGuess.Kills(100, 150, 0, 30, Hit.HeadBone), "a head shot counts as at least MaxDamage");
+        Check(!KillGuess.Kills(100, 1500, 0, 30, Hit.HeadBone), "not on a man tougher than a head shot");
+        Check(KillGuess.Kills(60, 150, 70, 30, 0), "hits still on their way count (90 - 70 = 20 left)");
+        Check(!KillGuess.Kills(100, 0, 0, 999, Hit.HeadBone), "unknown max health: never");
+        Check(!KillGuess.Kills(0, 150, 0, 999, 0), "the owner says 0%: it's the owner's to drop");
+        Check(!KillGuess.Kills(100, 150, 0, 0, 0), "no damage, no kill");
+    }
+
+    static void HitMarkerRules()
+    {
+        var m = new HitMarkerState();
+        bool kill;
+        Check(m.Alpha(0, out kill) == 0f, "nothing at first");
+        m.Hit(1000);
+        Check(m.Alpha(1000, out kill) == 1f && !kill, "a hit shows white at once");
+        Check(m.Alpha(1000 + HitMarkerState.HitMs, out kill) == 0f, "and is gone after HitMs");
+        m.Kill(2000);
+        m.Hit(2100);
+        Check(m.Alpha(2200, out kill) > 0f && kill, "a hit doesn't cut a kill short");
+        Check(m.Alpha(2000 + HitMarkerState.KillMs, out kill) == 0f, "a kill is gone after KillMs");
+        m.Hit(5000);
+        Check(m.Alpha(5010, out kill) > 0f && !kill, "a later hit is white again");
+
+        var st = new HitFeelStats();
+        Check(!st.Any, "no stats yet");
+        st.Hits = 12; st.Guessed = 3; st.GuessedWrong = 1; st.OwnerKills = 5;
+        st.Confirmed(100); st.Confirmed(300); st.Confirmed(-5); st.Confirmed(99999);
+        string line = st.Line();
+        Check(st.Any && line.Contains("12 hits") && line.Contains("3 shown at once (1 got up again)") && line.Contains("200 ms (max 300)"), "log line: " + line);
+        st.Reset();
+        Check(!st.Any && st.Line().Contains("came - after"), "reset");
+    }
+
+    static void FeedRules()
+    {
+        Check(FeedLines.Clean("Co-op: joined ~r~Bob<b>'s room") == "Joined rBobb's room", "Co-op: and markup out: " + FeedLines.Clean("Co-op: joined ~r~Bob<b>'s room"));
+        Check(FeedLines.Clean("Co-op:x") == "X", "no space after the colon");
+        Check(FeedLines.Clean(new string('a', 200)).Length == FeedLines.MaxChars, "long notes cut");
+        Check(FeedLines.Clean("  \n ") == "", "empty stays empty");
+        string a = FeedLines.Clean("Co-op: you're down - a partner can revive you (you bleed out in 120 s)");
+        string b = FeedLines.Clean("Co-op: you're down - a partner can revive you (you bleed out in 119 s)");
+        Check(FeedLines.KeyOf(a) == FeedLines.KeyOf(b), "a countdown is one note");
+        Check(FeedLines.KeyOf("Alex joined the session") != FeedLines.KeyOf("Bea joined the session"), "different players are different notes");
+
+        var f = new FeedLines();
+        Check(f.Post("Co-op: one", 0) && f.Lines.Count == 1, "a note");
+        Check(!f.Post("", 0) && f.Lines.Count == 1, "an empty note is nothing");
+        Check(f.Post(a, 0) && !f.Post(b, 10) && f.Lines.Count == 2 && f.Lines[1].Text.Contains("119"), "an update replaces, newest last");
+        for (int i = 0; i < 6; i++) f.Post("Co-op: player " + (char)('A' + i) + " arrived at camp", 20 + i);
+        Check(f.Lines.Count == FeedLines.MaxLines && f.Lines[FeedLines.MaxLines - 1].Text.StartsWith("Player F"), "at most four, the newest kept");
+        long until = f.Lines[0].Until;
+        f.Tick(100, true);
+        f.Tick(5100, false);   // 5 s hidden: time stands still for the notes
+        Check(f.Lines.Count == 4 && f.Lines[0].Until == until + 5000, "hidden time doesn't count");
+        f.Tick(until + 5000 + FeedLines.MaxMs, true);
+        Check(f.Lines.Count == 0, "all gone in the end");
+        Check(FeedLines.ShowMs("x") == FeedLines.MinMs && FeedLines.ShowMs(new string('x', 500)) == FeedLines.MaxMs, "show time bounds");
+    }
+
+    static void AggroSplitRules()
+    {
+        const byte host = 1, g2 = 2, g3 = 3;
+        var at = new Func<float, Vec3>(x => new Vec3(x, 0, 0));
+        var players = new System.Collections.Generic.List<AggroPlayer>
+        {
+            new AggroPlayer { Id = host, Position = at(0), CanFight = true },
+            new AggroPlayer { Id = g2, Position = at(40), CanFight = true },
+        };
+        // Four enemies on the host: one right by the guest, the rest near the host.
+        var enemies = new System.Collections.Generic.List<AggroEnemy>
+        {
+            new AggroEnemy { Key = 10, Position = at(38), Target = host, Shared = true },
+            new AggroEnemy { Key = 11, Position = at(5), Target = host, Shared = true },
+            new AggroEnemy { Key = 12, Position = at(6), Target = host, Shared = true },
+            new AggroEnemy { Key = 13, Position = at(25), Target = host, Shared = true },
+        };
+        var s = new AggroSplit();
+        var moves = s.Plan(enemies, players, host, 0);
+        Check(moves.Any(m => m.Key == 10 && m.Value == g2), "the enemy by the guest goes for the guest");
+        Check(moves.Any(m => m.Key == 13 && m.Value == g2), "then the next nearest the guest, for a fair share (2 and 2)");
+        Check(moves.Count == 2, "and no more: " + string.Join(",", moves.Select(m => m.Key)));
+
+        // Applied: the plan holds; nothing moves again within HoldMs.
+        for (int i = 0; i < enemies.Count; i++) { var e = enemies[i]; var mv = moves.FirstOrDefault(m => m.Key == e.Key); if (mv.Key != 0) e.Target = mv.Value; enemies[i] = e; }
+        Check(s.Plan(enemies, players, host, 1000).Count == 0, "settled");
+
+        // The guest goes down: his enemies back to the host.
+        players[1] = new AggroPlayer { Id = g2, Position = at(40), CanFight = false };
+        moves = s.Plan(enemies, players, host, 2000);
+        Check(moves.Count == 2 && moves.All(m => m.Value == host), "a downed guest's enemies go back to the host");
+
+        // A quarrel (not Shared) is never moved, and doesn't count for the fair share.
+        var s2 = new AggroSplit();
+        players[1] = new AggroPlayer { Id = g2, Position = at(40), CanFight = true };
+        var quarrel = new System.Collections.Generic.List<AggroEnemy> { new AggroEnemy { Key = 20, Position = at(39), Target = host, Shared = false } };
+        Check(s2.Plan(quarrel, players, host, 0).Count == 0, "a lawman after the host stays on the host");
+
+        // Nobody beyond MaxGuestDistance; with two guests the least loaded gets the next one.
+        var s3 = new AggroSplit();
+        var three = new System.Collections.Generic.List<AggroPlayer>
+        {
+            new AggroPlayer { Id = host, Position = at(0), CanFight = true },
+            new AggroPlayer { Id = g2, Position = at(20), CanFight = true },
+            new AggroPlayer { Id = g3, Position = at(-20), CanFight = true },
+        };
+        var six = new System.Collections.Generic.List<AggroEnemy>();
+        for (int i = 0; i < 6; i++) six.Add(new AggroEnemy { Key = 30 + i, Position = at(i % 2 == 0 ? 2 : -2), Target = host, Shared = true });
+        moves = s3.Plan(six, three, host, 0);
+        Check(moves.Count == 4, "6 on the host, 3 players: 4 go over (2 each): " + moves.Count);
+        Check(moves.Count(m => m.Value == g2) == 2 && moves.Count(m => m.Value == g3) == 2, "two to each guest");
+        var far = new System.Collections.Generic.List<AggroPlayer> { three[0], new AggroPlayer { Id = g2, Position = at(500), CanFight = true } };
+        Check(new AggroSplit().Plan(six, far, host, 0).Count == 0, "a guest far off is given nobody");
+        Check(new AggroSplit().Plan(six, new System.Collections.Generic.List<AggroPlayer> { three[1] }, host, 0).Count == 0, "no host in the list: nothing");
+
+        // The host is down: the guest takes those near him even when not "clearly nearer".
+        var hostDown = new System.Collections.Generic.List<AggroPlayer> { new AggroPlayer { Id = host, Position = at(0), CanFight = false }, three[1] };
+        moves = new AggroSplit().Plan(six, hostDown, host, 0);
+        Check(moves.Count == 6 && moves.All(m => m.Value == g2), "host down: the guest takes them all");
+    }
+
+    static void PosseScaleRules()
+    {
+        Check(PosseScale.Damage(0) == 1f && PosseScale.AccuracyAdd(0) == 0, "alone: the game's own");
+        Check(PosseScale.Damage(1) == 1.25f && PosseScale.AccuracyAdd(1) == 8, "one partner");
+        Check(PosseScale.Damage(3) == PosseScale.Damage(9) && PosseScale.AccuracyAdd(9) == 24, "capped at three partners");
+        Check(PosseScale.Accuracy(95, 3) == 100 && PosseScale.Accuracy(-5, 0) == 0, "accuracy stays 0-100");
+    }
+
+    static void CompanionEndNotice()
+    {
+        var pkt = Protocol.NoticePacket(new NoticeMsg { Kind = NoticeKind.CompanionEnd, Text = "" }, 2);
+        var back = Protocol.Read(pkt, pkt.Length);
+        Check(back != null && back.Type == PacketType.Notice && back.Notice.Kind == NoticeKind.CompanionEnd && (back.Notice.Text ?? "") == "", "round trip");
+        Check((byte)NoticeKind.CompanionEnd == 31, "a new kind (older versions ignore it)");
+    }
+
+    static void CopyHealthRules()
+    {
+        Check(CopyHealth.Trap(0, 10000) == 500 && CopyHealth.Trap(1, 10000) == 500, "an NPC near death in the owner's game: its copy isn't held at 1");
+        Check(CopyHealth.Trap(60, 10000) == 6000 && CopyHealth.Trap(100, 10000) == 10000 && CopyHealth.Trap(250, 10000) == 10000, "above the floor it follows the owner");
+        int n = 0; long first = 0;
+        Check(!CopyHealth.Died(ref n, ref first, 1000) && !CopyHealth.Died(ref n, ref first, 2000), "once or twice: stood up again");
+        Check(CopyHealth.Died(ref n, ref first, 3000), "a third time within 30 s: a fresh spawn");
+        n = 0; first = 0;
+        CopyHealth.Died(ref n, ref first, 0); CopyHealth.Died(ref n, ref first, 10000);
+        Check(!CopyHealth.Died(ref n, ref first, 45000) && n == 1, "spread over more than 30 s: the count starts over");
+    }
+    static void SpawnBudgetRules()
+    {
+        var b = new SpawnBudget();
+        b.NewFrame();
+        int made = 0;
+        for (int i = 0; i < 48; i++) if (b.Take()) made++;
+        Check(made == SpawnBudget.PerFrame && b.Deferred == 48 - SpawnBudget.PerFrame && b.MostInOneFrame == 48 - SpawnBudget.PerFrame, "a whole town at once: only a few this frame");
+        int frames = 1, left = 48 - made;
+        while (left > 0) { b.NewFrame(); frames++; while (left > 0 && b.Take()) left--; }
+        Check(frames == 48 / SpawnBudget.PerFrame, "all 48 within " + frames + " frames");
+        b.Report();
+        Check(b.Deferred == 0 && b.MostInOneFrame == 0, "the report starts the count over");
+        Check(SpawnBudget.MayLoad(0) && SpawnBudget.MayLoad(SpawnBudget.ModelsLoading - 1) && !SpawnBudget.MayLoad(SpawnBudget.ModelsLoading), "a few models loading at once");
+    }
+    static void SaveGuardProfiles()
+    {
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-profiles-" + System.Guid.NewGuid().ToString("N"));
+        try
+        {
+            var started = System.DateTime.UtcNow.AddMinutes(-5);
+            Check(SaveGuard.FindProfile(root, started, out string why, out _) == null && why == SaveGuard.NoFolder, "no Profiles folder: none");
+            string a = System.IO.Path.Combine(root, "AAAA0001");
+            System.IO.Directory.CreateDirectory(a);
+            Check(SaveGuard.FindProfile(root, started, out why, out string log) == a && log.Contains("guarded empty"), "one profile, no save yet: that one, guarded empty");
+            string b = System.IO.Path.Combine(root, "BBBB0002");
+            System.IO.Directory.CreateDirectory(b);
+            Check(SaveGuard.FindProfile(root, started, out why, out _) == null && why == SaveGuard.NoSaves, "two profiles, no save in either: not sure which, none");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(b, "SRDR30000"), "x");
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(b, "SRDR30000"), started.AddMinutes(-60));
+            Check(SaveGuard.FindProfile(root, started, out why, out _) == b, "the one with a save");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(a, "SRDR30001"), "y");
+            Check(SaveGuard.FindProfile(root, started, out why, out _) == a, "the one written since the game started");
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(b, "SRDR30000"), System.DateTime.UtcNow);
+            Check(SaveGuard.FindProfile(root, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "both written since the start: not sure, none");
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
     }
 }

@@ -33,6 +33,7 @@ namespace RDR2Coop.Mod
             public bool HasLast;
             public long HeardMs;           // their last position's arrival: silent too long = away (paused)
             public long LastDriveMs;
+            public long SeatLogMs;         // last "not in their seat" log line
             public Appearance Look;
             public long LookAppliedMs = long.MinValue / 2;   // "long ago": now - long.MinValue overflows to a negative and the clothes never went on
             public bool HasLook;
@@ -108,6 +109,7 @@ namespace RDR2Coop.Mod
         readonly MissionBlock _missionBlock = new MissionBlock();
         readonly MissionAssist _assist = new MissionAssist();
         readonly MissionCompanion _companions = new MissionCompanion();   // guests play the mission's companions on the host's screen
+        readonly PosseCombat _posse = new PosseCombat();   // enemies share their fire between the players; posse difficulty (beta.20)
         readonly Chat _chat = new Chat();
         readonly EnrageLink _enrage = new EnrageLink();   // run from the tick: waiting inside a key handler isn't safe
         readonly EnvSync _env = new EnvSync();
@@ -318,6 +320,8 @@ namespace RDR2Coop.Mod
             _hostWorld = new HostWorld(id => _remotes.TryGetValue(id, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null);
             _hostWorld.AtStart(_clock.ElapsedMilliseconds);
             _mirror = new MirrorWorld(_smoothingMs);
+            TestBridge.GoDown = why => _down.GoDown(why);
+            TestBridge.BumpCopies = dmg => string.Join("; ", new[] { _mirror.Bump(dmg) }.Concat(_bubbleMirrors.Values.Select(b => b.Bump(dmg))));
             _name = name;
             _logs = new LogSender(iniPath, ini, name, BuildInfo.Version, _clock.ElapsedMilliseconds, () => _clock.ElapsedMilliseconds);
             _missionRec = new MissionRecorder(_logs.On && !ini.Get("Testing", "RecordMissions", "Yes").Trim().Equals("No", StringComparison.OrdinalIgnoreCase),
@@ -419,7 +423,7 @@ namespace RDR2Coop.Mod
             {
                 ClearSession();
                 Say(ConnectHelp.Explain(reason, !string.IsNullOrEmpty(password), menuKey));   // what to do about it, not just the reason
-                Log("disconnected: " + reason);
+                Log("disconnected: " + reason + (_link.DropDetail is string detail && reason == ConnectHelp.NotAnswering ? " (" + detail + ")" : ""));
             };
             _link.StateReceived += (from, s, at) =>
             {
@@ -467,7 +471,8 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.GamePoker) { _gamePoker.OnNotice(from, n.Text, id => _remotes.TryGetValue(id, out var gp) && gp.HasLast ? gp.Last.Position : (Vec3?)null); return; }
                 if (n.Kind == NoticeKind.Table) { _modTables.OnNotice(from, n.Text, _link, id => _remotes.TryGetValue(id, out var tr) && tr.HasLast ? tr.Last.Position : (Vec3?)null, _clock.ElapsedMilliseconds); return; }
                 // The host's game has us playing one of its mission's companions (0.9.0-beta.8.6).
-                if (n.Kind == NoticeKind.Companion) { if (from == _link.HostId) Say($"Co-op: you're playing {n.Text} in {_link.NameOf(from)}'s mission"); return; }
+                if (n.Kind == NoticeKind.Companion) { if (from == _link.HostId) { Say($"Co-op: you're playing {n.Text} in {_link.NameOf(from)}'s mission"); Feed.SetBadge(n.Text); } return; }
+                if (n.Kind == NoticeKind.CompanionEnd) { if (from == _link.HostId) Feed.SetBadge(null); return; }   // beta.20: the badge goes with it
                 // One receiver for every activity: the tables seat them, and the line shows once (not at each table game's 5 s repeat).
                 if (n.Kind == NoticeKind.Activity) { if (_tables.OnNotice(from, n.Text, _clock.ElapsedMilliseconds)) Activities.OnNotice(from, _link.NameOf(from), n.Text, _clock.ElapsedMilliseconds); return; }
                 _enrage.OnNotice(from, n, _link, _clock.ElapsedMilliseconds);
@@ -548,6 +553,8 @@ namespace RDR2Coop.Mod
             _missionBlock.Restore();
             _party.Leave();
             _companions.Clear();
+            _posse.Clear();
+            Feed.SetBadge(null);
             _chat.Clear();
             if (_down.IsDown) _down.GetUp(null, "disconnected");
             _down.Guard(false);
@@ -723,7 +730,13 @@ namespace RDR2Coop.Mod
         // does nothing at all): log the error, show it, and carry on instead.
         void OnTick(object sender, EventArgs e)
         {
-            try { _logs?.Tick(_clock.ElapsedMilliseconds); TickBody(); }
+            try
+            {
+                _logs?.Tick(_clock.ElapsedMilliseconds);
+                Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen);   // the co-op notes box: hidden under the co-op menu
+                HitMarker.Draw();
+                TickBody();
+            }
             // The loader's abort (the mod closing) goes on to the loader, which stops the script: not an error (30 Oct).
             catch (Exception ex) when (ex.GetType().Name != "ScriptAbortedException") { TickFailed(ex); }
         }
@@ -819,6 +832,7 @@ namespace RDR2Coop.Mod
             }
             Trace("tick: poll");
             _link.Poll(now);
+            if (_link.TakeStats() is string linkStats) Log(linkStats);
             if (gap > 2000) _explosions.Clear();   // partners' blasts kept while we were frozen: long over, not into the game now
             Trace("tick: host world");
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
@@ -882,7 +896,7 @@ namespace RDR2Coop.Mod
                 _owner = owner;
             }
 
-            AimSender.CountShots(me.Handle);
+            AimSender.CountShots(me.Handle, now);
             if (now - _lastSendMs >= _sendEveryMs)
             {
                 _lastSendMs = now;
@@ -1082,6 +1096,13 @@ namespace RDR2Coop.Mod
                 if (Visuals.Wear) Wear.Show(kv.Key, r.Puppet.Handle, r.AppliedLook, r.Last, now);   // wet, muddy or bloody clothes
                 Trace($"puppet {kv.Key}: follow");
                 int vehicle = VehicleFor(r.Last, kv.Key, owner, myId);
+                // In a vehicle in their game but not in ours: why, every 5 s (a guest couldn't get on the host's wagon, 3 Dec).
+                if (st.VehicleId != 0 && (vehicle == 0 || Peds.VehicleOf(r.Puppet.Handle) != vehicle) && now - r.SeatLogMs > 5000 && st.RidingWith == 0)
+                {
+                    r.SeatLogMs = now;
+                    Log($"{_link.NameOf(kv.Key)} sits in vehicle {st.VehicleId} (of {VehicleWorld(st, kv.Key)}'s world) seat {st.Seat}: here {vehicle}"
+                        + (vehicle != 0 ? $", seat {st.Seat} holds {(st.Seat >= -1 && st.Seat < VEHICLE.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(vehicle) ? VEHICLE.GET_PED_IN_VEHICLE_SEAT(vehicle, st.Seat) : -2)} (their stand-in {r.Puppet.Handle}, us {me.Handle}), {Peds.Position(vehicle).DistanceTo(ToGame(st.Position)):0.0} m from them" : ""));
+                }
                 // Sitting behind someone (ride double): seated, not steered; its shots still show.
                 if (_ride.Carry(kv.Key, r.Puppet, st, myId, _remotes.TryGetValue(st.RidingWith, out var rider) ? rider.Puppet : null, now))
                     r.Puppet.ShowShots(st, now);
@@ -1128,6 +1149,7 @@ namespace RDR2Coop.Mod
             if (_link.IAmHost) _cutscenes.PrepareHostParts(_missionProbe.Running ?? _missionProbe.Intro ?? MissionProbe.TestMission, _party.IsHosting, _link.Roster.Count, _owned);
             if (bubble)
             {
+                _posse.Clear();
                 BubbleTick(me, myId, myPos, owner, puppets, others, now);
             }
             else if (owner == myId)
@@ -1145,6 +1167,8 @@ namespace RDR2Coop.Mod
                 _owned.Tick(_link, followers, puppets.Values, positions, now, id => _remotes.TryGetValue(id, out var pr) && pr.HasLast ? pr.Last.Pose : PoseFlags.None);
                 _law.OwnerTick(_link, followers, now);
                 _doors.Tick(_link, owner, positions, now);
+                Trace("tick: posse combat");
+                _posse.Tick(followers, myId, _down.IsDown, id => _remotes.TryGetValue(id, out var pc) && pc.HasLast ? pc.Last : (PlayerState?)null, _link.NameOf, now);
                 Trace("tick: take hits");
                 foreach (var kv in followers)
                 {
@@ -1165,6 +1189,7 @@ namespace RDR2Coop.Mod
             else
             {
                 Trace("tick: mirror");
+                _posse.Clear();
                 _mirror.Tick(_link, owner, puppets, now);
                 _doors.Tick(_link, owner, null, now);
                 if (Sync.FriendlyFire)
@@ -1176,6 +1201,7 @@ namespace RDR2Coop.Mod
                     }
                 }
             }
+            _law.FollowerTick(!bubble && owner != myId, now);   // another game's area: its owner judges our crimes there
             CheckFriendlyFireLanded(me, now);
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
@@ -1234,8 +1260,8 @@ namespace RDR2Coop.Mod
                     && Vec3.Distance(pr.Last.Position, myPos) <= Authority.LeaveRadius).ToList();
             }
             bool allOthersDown = partnerIds.Count > 0 && PartyDown.AllDown(partnerIds.Select(id => _remotes.TryGetValue(id, out var dr) && dr.HasLast && (dr.Last.Flags & (StateFlags.Downed | StateFlags.Dead)) != 0));
-            bool fight = bubble ? _owned.CombatNear(me.Position, 60f, now) || _bubbleMirrors.Values.Any(m => m.CombatNear(me.Position, 150f))
-                       : owner != myId ? _mirror.CombatNear(me.Position, 150f) : _owned.CombatNear(me.Position, 60f, now);
+            bool fight = bubble ? _owned.ArmedCombatNear(me.Position, 60f, now) || _bubbleMirrors.Values.Any(m => m.CombatNear(me.Position, 150f))
+                       : owner != myId ? _mirror.CombatNear(me.Position, 150f) : _owned.ArmedCombatNear(me.Position, 60f, now);   // fist fights don't keep anyone down
             if (!TableGames.Busy) _down.Tick(owner != myId, ownerPos, fight, ownerHidden, _link.NameOf(owner), partnerIds.Count, allOthersDown, now);
             _spectate.Tick(_down.IsDown || me.IsDead, _link, id => _remotes.TryGetValue(id, out var sr) && sr.Puppet != null && sr.Puppet.Exists ? sr.Puppet.Handle : 0, now);
             var downed = DownedNear(me.Position);
@@ -1512,24 +1538,49 @@ namespace RDR2Coop.Mod
             return s;
         }
 
-        // A guest whose own game is already in a story mission (a save in chapter 1, which runs as one long
-        // mission, or mid-mission): the block only stops missions starting, so that mission's people appear on top
-        // of the host's copies (bug #4, Zaxxon's log). Said every 30 s while it lasts, logged once per mission.
+        // A guest whose own game is in a story mission (a save in chapter 1, which runs as one long mission, mid-mission,
+        // or the host's story restored here mid-mission): the block only stops missions starting, so that mission ran on
+        // under the host's (bug #4; 21 of 85 installs on 3 Dec), its people hidden but its fail checks, cutscenes, blips
+        // and prompts all live, and the guest was told to load a save after chapter 1, which a new player doesn't have.
+        // Now it's ended here the way the pause menu's mission replay ends a running mission (FORCE_CLEANUP with flag 2,
+        // which every story mission script answers by cleaning up and stopping: winter1 4642, rcm_down1 4650). Our own
+        // story is untouched: in the host's story it's held aside and comes back on leaving; otherwise the save on disk
+        // has it and its start point comes back with the others. Waits for the host's story to settle in, and never
+        // during a cutscene (a fade would stay). If the game starts it again, ended again up to 3 times, then left with
+        // the old note. [Gameplay] OwnMissionsAsGuest=Yes keeps it running.
         string _ownMissionWarned;
-        long _ownMissionSaid;
+        long _ownMissionSaid, _ownMissionSeenMs = -1;
+        readonly Dictionary<string, int> _ownMissionEnded = new Dictionary<string, int>();
+        const int OwnMissionSettleMs = 8000, OwnMissionTries = 3;
         void OwnMissionWarning(long now)
         {
-            string running = _link != null && _link.State == LinkState.Connected && !_link.IAmHost && !Sync.OwnMissionsAsGuest ? _missionProbe.Running : null;
-            if (running == null) { _ownMissionWarned = null; return; }
+            bool guest = _link != null && _link.State == LinkState.Connected && !_link.IAmHost && !Sync.OwnMissionsAsGuest;
+            string running = guest ? _missionProbe.Running : null;
+            if (!guest) _ownMissionEnded.Clear();
+            if (running == null) { _ownMissionWarned = null; _ownMissionSeenMs = -1; return; }
             if (running != _ownMissionWarned)
             {
                 _ownMissionWarned = running;
                 _ownMissionSaid = long.MinValue / 2;
-                Log($"own story mission running as a guest: {running}: its people appear on top of the host's (a save in chapter 1 or mid-mission)");
+                _ownMissionSeenMs = now;
+                Log($"own story mission running as a guest: {running}: ending it here once the host's story has settled (its people are hidden meanwhile)");
+            }
+            _ownMissionEnded.TryGetValue(running, out int ended);
+            if (ended < OwnMissionTries)
+            {
+                if (now - _ownMissionSeenMs < OwnMissionSettleMs || HostWorld.Swapping || MissionProbe.InMissionScene || Cutscenes.Active) return;
+                _ownMissionEnded[running] = ended + 1;
+                _ownMissionSeenMs = now;   // a restart gets the settle time again
+                PLAYER.FORCE_CLEANUP_FOR_ALL_THREADS_WITH_THIS_NAME(running, 2);
+                Log(ended == 0 ? $"own missions: ended our own {running} (the host's story is the one played; our own comes back on leaving)"
+                               : $"own missions: {running} started again here: ended again ({ended + 1} of {OwnMissionTries})");
+                if (ended == 0) Feed.Say($"Co-op: your own {running} mission stopped here - you play {_link.NameOf(_link.HostId)}'s story together");
+                return;
             }
             if (now - _ownMissionSaid < 30000) return;
+            if (_ownMissionSaid < 0) Log($"own missions: {running} keeps starting again here: left running");
             _ownMissionSaid = now;
-            Say($"Co-op: your own save is in a story mission ({running}), so its people appear on top of {_link.NameOf(_link.HostId)}'s. Load a save outside a mission (after chapter 1) and rejoin.");
+            Say($"Co-op: your own save keeps starting its story mission ({running}), so its people may appear on top of {_link.NameOf(_link.HostId)}'s. Rejoin after saving outside a mission.");
         }
 
         // The weapon in our hand (unarmed, or one in a holster, counts as none).
@@ -1650,8 +1701,9 @@ namespace RDR2Coop.Mod
                 var target = _remotes.Values.Where(r => r.Puppet != null && r.Puppet.Exists)
                     .OrderBy(r => r.Puppet.Position.DistanceTo(me.Position)).FirstOrDefault();
                 if (target == null) { Say("Co-op: nobody close enough to teleport to"); return; }
-                var to = target.Puppet.Position + new Vector3(1.5f, 1.5f, 0f);
-                ENTITY.SET_ENTITY_COORDS(RideDouble.Mover(me), to, false, false, false, false);
+                int mover = RideDouble.Mover(me);
+                if (!LandingSpot.Land(mover, target.Puppet.Position, ENTITY.GET_ENTITY_HEADING(target.Puppet.Handle), 0, "teleport key"))
+                    ENTITY.SET_ENTITY_COORDS(mover, target.Puppet.Position + new Vector3(1.5f, 1.5f, 0f), false, false, false, false);
             }
         }
 
@@ -1765,7 +1817,7 @@ namespace RDR2Coop.Mod
         internal static Vec3 ToNet(Vector3 v) => new Vec3(v.X, v.Y, v.Z);
         internal static Vector3 ToGame(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
 
-        internal static void Say(string text) { if (!TableGames.Hold(text)) Screen.DisplaySubtitle(text); }
+        internal static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
 
         // [Testing] TraceJoins=Yes: for 20 s after anyone joins or leaves, or a
         // story cutscene starts or ends, log a marker before each step of the
