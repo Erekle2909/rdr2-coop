@@ -59,6 +59,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ini-prefix", default="")
     ap.add_argument("--mission", default="")
+    ap.add_argument("--replay", action="store_true", help="a mission replay already runs in the game: join and see it ended")
     ap.add_argument("--fake-mission", default="", help="a story mission name counted as running here (not really started)")
     ap.add_argument("--skip", default="", help="comma list of phases to skip: pacing,down,link")
     a = ap.parse_args()
@@ -124,7 +125,12 @@ def main():
         joined = wait(r"joined 127\.0\.0\.1:%d" % PROXY_PORT, 60)
         check("guest-join", bool(joined), joined or "not joined in 60 s")
 
-        if a.mission and mission_running:
+        if a.replay:   # a mission the player started from the pause menu's replay, before this run
+            got = wait(r"own story mission running as a guest: \S+:", 20)
+            check("replay-seen-as-own", bool(got), got or "no own mission seen after joining")
+            if got:
+                mission_running = "story mission running: " + got.split("as a guest: ", 1)[1].split(":", 1)[0]
+        if (a.mission or a.replay) and mission_running:
             name = mission_running.split("story mission running: ", 1)[1].strip()
             got = wait(r"own missions: ended our own " + re.escape(name), 90)
             check("own-mission-ended", bool(got), got or "no end line in 90 s")
