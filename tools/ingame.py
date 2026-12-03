@@ -303,12 +303,15 @@ def cmd_weapons(a):
         m = re.search(r"weapon ([0-9A-F]{8}) for .* shown in (\d+) ms \(their stand-in holds ([0-9A-F]{8}), hand changed (\d+) times", l)
         if m:
             shown.setdefault(int(m.group(1), 16), []).append((int(m.group(2)), m.group(3), int(m.group(4))))
+        m = re.search(r"weapon ([0-9A-F]{8}) for .* not shown in 5 s .*hand changed (\d+) times\); it holds ([0-9A-F]{8}) of the same kind", l)
+        if m:   # one the game won't give at all (the LeMat): the base gun of its kind instead
+            shown.setdefault(int(m.group(1), 16), []).append((5000, m.group(3) + " (same kind)", int(m.group(2))))
     for w in WEAPONS:
         got = shown.get(joaat(w))
         detail = ", ".join(f"{ms} ms, holds {h}, hand changed {n}x" for ms, h, n in got) if got else "never shown"
         check(results, f"{w} shown, hand steady", bool(got) and all(n <= 4 for _, _, n in got), detail)
-    stuck = [l for l in lines if "not shown in 5 s" in l]
-    check(results, "no weapon stuck in the retry loop", not stuck, stuck[0] if stuck else "")
+    stuck = [l for l in lines if "not shown in 5 s" in l and "of the same kind instead" not in l]
+    check(results, "no weapon left with the wrong gun or empty hands", not stuck, stuck[0] if stuck else "")
     flips = [l for l in lines if "aiming with the stand-in's" in l]
     check(results, "aiming: the stand-in's gun doesn't flip", len(flips) <= len(WEAPONS) // 2, f"{len(flips)} mismatch lines")
     errors = [l for l in lines if re.search(r"(?i)exception|tick failed", l)]

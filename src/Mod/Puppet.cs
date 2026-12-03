@@ -107,6 +107,34 @@ namespace RDR2Coop.Mod
         long _equipAskedMs;    // when it was given
         const int EquipSettleMs = 1500;   // a long gun's draw off the back takes about a second
 
+        // Their weapon wouldn't show at all (the LeMat in the weapons test: given, asset loaded, never equipped).
+        // The stand-in then holds the base gun of the same kind (a Cattleman for a revolver, a Carbine for a
+        // repeater...), or empty hands, instead of whatever it held before. Returns what it now holds (0: empty hands).
+        public uint ShowStandInFor(uint weapon)
+        {
+            uint g = WEAPON.GET_WEAPONTYPE_GROUP(weapon);
+            if (g != 0 && (WEAPON.IS_WEAPON_A_GUN(weapon) || WEAPON.IS_WEAPON_BOW(weapon)))
+                foreach (var name in BaseGuns)
+                {
+                    uint b = MISC.GET_HASH_KEY(name);
+                    if (b == weapon || WEAPON.GET_WEAPONTYPE_GROUP(b) != g) continue;
+                    if (!WEAPON._HAS_WEAPON_ASSET_LOADED(b)) { WEAPON._REQUEST_WEAPON_ASSET(b, 31, false); break; }
+                    if (!WEAPON.HAS_PED_GOT_WEAPON(_ped, b, 0, false))
+                        WEAPON.GIVE_WEAPON_TO_PED(_ped, b, 100, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
+                    WEAPON.SET_CURRENT_PED_WEAPON(_ped, b, true, 0, false, false);
+                    _equipFor = weapon;   // ShowWeapon now takes this same-kind gun as theirs
+                    _equipAskedMs = 0;
+                    return b;
+                }
+            WEAPON.SET_CURRENT_PED_WEAPON(_ped, MISC.GET_HASH_KEY("WEAPON_UNARMED"), true, 0, false, false);
+            return 0;
+        }
+        static readonly string[] BaseGuns =
+        {
+            "WEAPON_REVOLVER_CATTLEMAN", "WEAPON_PISTOL_VOLCANIC", "WEAPON_REPEATER_CARBINE", "WEAPON_RIFLE_SPRINGFIELD",
+            "WEAPON_SNIPERRIFLE_ROLLINGBLOCK", "WEAPON_SHOTGUN_PUMP", "WEAPON_BOW",
+        };
+
         // A gun the game equipped in place of the one asked for, of the same kind (a revolver for a revolver...).
         static bool SameKind(uint held, uint wanted)
         {

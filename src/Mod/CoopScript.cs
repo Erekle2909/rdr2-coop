@@ -1029,7 +1029,8 @@ namespace RDR2Coop.Mod
                 if ((r.Last.Pose & PoseFlags.Aiming) != 0 && !r.LoggedAim) { r.LoggedAim = true; Log($"{_link.NameOf(kv.Key)} aims (weapon {r.Last.Weapon:X8}; their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8})"); }
                 // A weapon the stand-in won't take (a partner's Carbine Repeater, #7) was given and equipped again every
                 // 300 ms forever; each forced equip broke its walk, so it stood still and only jumped to catch up.
-                // After 5 s of misses it's tried every WeaponSlowRetryMs instead, and the stand-in walks unarmed meanwhile.
+                // After 5 s of misses it's tried every WeaponSlowRetryMs instead, and meanwhile the stand-in holds the base gun
+                // of the same kind (Puppet.ShowStandInFor) or walks empty-handed, not the gun it held before.
                 if (r.Last.Weapon != r.WeaponTrying) { r.WeaponTrying = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; r.WeaponSince = now; r.HandChanges = 0; }
                 uint hand = Peds.CurrentWeapon(r.Puppet.Handle);
                 if (hand != r.HandWas) { r.HandWas = hand; r.HandChanges++; }
@@ -1049,8 +1050,12 @@ namespace RDR2Coop.Mod
                     else if (r.WeaponWaitSince < 0) r.WeaponWaitSince = now;
                     else if (!r.WeaponSlow && now - r.WeaponWaitSince > 5000)
                     {
-                        Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}, hand changed {r.HandChanges} times); trying every {WeaponSlowRetryMs / 1000} s, the stand-in walks unarmed meanwhile");
+                        uint heldBefore = Peds.CurrentWeapon(r.Puppet.Handle);
+                        uint standIn = r.Puppet.ShowStandInFor(r.Last.Weapon);
+                        Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in held {heldBefore:X8}, hand changed {r.HandChanges} times); "
+                            + (standIn != 0 ? $"it holds {standIn:X8} of the same kind instead" : "it walks empty-handed") + $", and theirs is tried again every {WeaponSlowRetryMs / 1000} s");
                         r.WeaponSlow = true;
+                        if (standIn != 0) r.AppliedWeapon = r.Last.Weapon;   // settled: the same-kind gun stays until their weapon changes
                     }
                 }
                 // Set friendly fire / combat flags BEFORE Follow() so AimShots starts with the right relationship group on tick 1.
