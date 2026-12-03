@@ -198,6 +198,7 @@ static class NetTests
                 Run(s + ": join, roster, first in hosts", () => ServerJoin(server.Port));
                 Run(s + ": positions, NPC updates and hits reach the right game", () => ServerRouting(server.Port));
                 Run(s + ": 4-player mission fan-out: notices, multi-packet world, concurrent hits, mid-mission rejoin", () => ServerFourPlayerMission(server.Port));
+                Run(s + ": cutscene relay with a duo, a mid-scene third player and a fourth on retry", () => ServerCutsceneRoster(server.Port));
                 Run(s + ": friendly fire: the setting and a partner's shot reach the target with weapon and bone", () => ServerFriendlyFire(server.Port));
                 Run(s + ": wrong password refused", () => ServerWrongPassword(server.Port));
                 Run(s + ": alone you stay connected (keepalive); a server that forgot you is rejoined cleanly", () => ServerKeepalive(server));
@@ -4346,6 +4347,57 @@ static class NetTests
         Check(hits.Exists(x => x.Item1 == "c" && x.Item2 == b.MyId && x.Item3.EntityId == 1), "b's hit reached c");
         Check(hits.Exists(x => x.Item1 == "b" && x.Item2 == a.MyId && x.Item3.Damage == 10), "a's hit reached b");
         Bye(a, b, c);
+    }
+
+    static void ServerCutsceneRoster(int port)
+    {
+        var host = Link(port, "Host");
+        var links = new System.Collections.Generic.List<ServerLink> { host };
+        var views = new CutsceneInbox[3];
+        var heard = new int[3];
+
+        void Send(long run, long seq, bool end = false)
+        {
+            var scene = new CutsceneMsg { Label = "INTRO", Run = run, Sequence = seq, End = end };
+            host.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, scene.Write());
+        }
+
+        try
+        {
+            Check(PumpUntil(() => host.IAmHost && host.State == LinkState.Connected, host), "host joined first");
+            for (int seat = 0; seat < views.Length; seat++)
+            {
+                int guest = seat;
+                views[guest] = new CutsceneInbox();
+                var link = Link(port, "G" + (guest + 1));
+                links.Add(link);
+                link.NoticeReceived += (from, notice) =>
+                {
+                    if (from != host.MyId || notice.Kind != NoticeKind.Cutscene) return;
+                    heard[guest]++;
+                    views[guest].Accept(CutsceneMsg.Read(notice.Text));
+                };
+                var current = links.ToArray();
+                Check(PumpUntil(() => current.All(l => l.Roster.Count == current.Length), current), "party grew to " + current.Length);
+
+                // The third player hears the current scene for the first time. The fourth joins its retry.
+                long run = seat < 2 ? 1 : 2, seq = seat + 1;
+                Array.Clear(heard, 0, heard.Length);
+                Send(run, seq);
+                Send(run, seq);
+                if (seat == 2) Send(1, 4, end: true);
+                int expected = seat == 2 ? 3 : 2;
+                Check(PumpUntil(() => heard.Take(guest + 1).All(n => n >= expected), current), "notices delivered to " + (guest + 1) + " guests");
+                Check(views.Take(guest + 1).All(v => v.Last != null && !v.Last.End && v.Last.Run == run && v.Last.Sequence == seq),
+                      "each guest is watching the current scene with " + current.Length + " players");
+            }
+            Array.Clear(heard, 0, heard.Length);
+            Send(2, 4, end: true);
+            Send(2, 3);
+            Check(PumpUntil(() => heard.All(n => n >= 2), links.ToArray()), "all three guests received the skip and delayed snapshot");
+            Check(views.All(v => v.Last.End && v.Last.Sequence == 4), "all guests stay out of the skipped scene");
+        }
+        finally { Bye(links.ToArray()); }
     }
 
     static void ServerFourPlayerMission(int port)
