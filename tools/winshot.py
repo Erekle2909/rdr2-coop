@@ -1,9 +1,10 @@
 """Screenshot of the RDR2 window for in-game checks.
 
-The game (borderless windowed, pauseOnFocusLoss off) is brought to the front for the
-grab and the window that had focus gets it back right after, so a run takes it away
-for a fraction of a second. Flip-model DX12/Vulkan windows can't be read while
-covered (PrintWindow returns black frames), hence the brief raise.
+With dxcam installed (pip install dxcam) the frame comes from Desktop Duplication on the
+game's monitor, with focus handed for ~0.3 s to a tiny helper window: a focused borderless
+DX12/Vulkan game runs in independent flip, which neither duplication nor GDI can read.
+pauseOnFocusLoss must be off. Without dxcam the game is raised and the screen read by GDI,
+which can return a stale frame.
 
     python tools/winshot.py out.png [--scale 0.5]
     python tools/winshot.py dir/ --every 2 --count 10     # a numbered series
@@ -25,6 +26,8 @@ user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
 user32.SetForegroundWindow.argtypes = [wt.HWND]
 user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
 user32.IsIconic.argtypes = [wt.HWND]
+user32.GetParent.restype = wt.HWND
+user32.GetParent.argtypes = [wt.HWND]
 
 
 def find(title):
@@ -44,46 +47,103 @@ def raise_window(hwnd):
     user32.SetForegroundWindow(hwnd)
 
 
-_dxcam = None
-last_foreground = None   # whether the game was in front for the last capture (a covered DX12 window gives an old frame)
-last_method = None
+_cams = {}               # dxcam camera per monitor
+last_foreground = None   # whether the game was in front for the last capture
+last_method = None       # "dxgi" (a live frame) or "gdi" (may be the last frame the compositor saw)
+
+user32.MonitorFromWindow.restype = ctypes.c_void_p
+user32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
 
 
-def _dxgi_grab(rect):
-    """Desktop Duplication (pip install dxcam), when available: sees what DX12/Vulkan present, where GDI can hand back
-    the last frame it saw. None when dxcam isn't installed or has no new frame."""
-    global _dxcam
+def _dxcam_available():
+    try:
+        import dxcam  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _dxgi_grab(hwnd, rect):
+    """Desktop Duplication (pip install dxcam) on the monitor the game is on. While the game has focus Windows
+    shows it in independent flip, past the compositor: duplication then only reports access lost and GDI gets
+    a stale frame. capture() therefore hands focus to a tiny helper window for the grab. None when dxcam is
+    missing or has no new frame."""
     try:
         import dxcam
     except ImportError:
         return None
     try:
-        if _dxcam is None:
-            _dxcam = dxcam.create(output_color="RGB")
+        mon = user32.MonitorFromWindow(hwnd, 2)   # MONITOR_DEFAULTTONEAREST
+        outputs = vars(dxcam)["__factory"].outputs[0]
+        idx = next((i for i, o in enumerate(outputs) if int(o.hmonitor or 0) == int(mon or 0)), 0)
+        cam = _cams.get(idx)
+        if cam is None:
+            cam = _cams[idx] = dxcam.create(output_idx=idx, output_color="RGB")
+        desk = outputs[idx].desc.DesktopCoordinates
+        w, h = cam.width, cam.height
+        left = min(max(0, rect.left - desk.left), w - 1)
+        top = min(max(0, rect.top - desk.top), h - 1)
+        right = min(max(left + 1, rect.right - desk.left), w)
+        bottom = min(max(top + 1, rect.bottom - desk.top), h)
         frame = None
-        for _ in range(10):
-            frame = _dxcam.grab(region=(max(0, rect.left), max(0, rect.top), rect.right, rect.bottom))
+        for _ in range(20):
+            frame = cam.grab(region=(left, top, right, bottom))
             if frame is not None:
                 break
             time.sleep(0.03)
         return Image.fromarray(frame) if frame is not None else None
-    except Exception:  # noqa: BLE001 (several monitors, odd rects: fall back to GDI)
+    except Exception:  # noqa: BLE001 (odd setups: fall back to GDI)
         return None
+
+
+def _focus_helper():
+    """A 1x1, nearly transparent, topmost window that takes focus so the game is composed again."""
+    import tkinter as tk
+    root = tk.Tk()
+    root.overrideredirect(True)
+    root.attributes("-topmost", True)
+    root.attributes("-alpha", 0.01)
+    root.geometry("1x1+0+0")
+    root.update()
+    helper = user32.GetParent(root.winfo_id()) or root.winfo_id()
+    raise_window(helper)
+    root.focus_force()
+    root.update()
+    return root
 
 
 def capture(hwnd, settle=0.25):
     global last_foreground, last_method
     before = user32.GetForegroundWindow()
+    rect = wt.RECT()
+    if _dxcam_available():
+        helper = None
+        try:
+            try:
+                helper = _focus_helper()
+            except Exception:  # noqa: BLE001 (no Tk: grab anyway)
+                helper = None
+            time.sleep(settle)
+            last_foreground = user32.GetForegroundWindow() == hwnd
+            user32.GetWindowRect(hwnd, ctypes.byref(rect))
+            img = _dxgi_grab(hwnd, rect)
+        finally:
+            if helper is not None:
+                helper.destroy()
+            if before:
+                raise_window(before)
+        if img is not None:
+            last_method = "dxgi"
+            return img
+    # Without dxcam: raise the game and read the screen (may be a stale frame for a focused DX12/Vulkan game).
     try:
         if before != hwnd:
             raise_window(hwnd)
             time.sleep(settle)
         last_foreground = user32.GetForegroundWindow() == hwnd
-        rect = wt.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        img = _dxgi_grab(rect)
-        last_method = "dxgi" if img is not None else "gdi"
-        return img if img is not None else ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
+        last_method = "gdi"
+        return ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
     finally:
         if before and before != hwnd:
             raise_window(before)
