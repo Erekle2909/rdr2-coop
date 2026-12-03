@@ -143,6 +143,8 @@
 //   "aim" holds a revolver and repeats 16 s: 6 s standing still aiming at you, 6 s walking the
 //   circle aiming at a point 30 m north of you, a shot every 1.5 s through both
 //   (flash and bang only: no bullets), then 4 s with the gun down.
+//   "weapons" walks the circle holding a dozen weapons in turn, 12 s each, aiming north for the last 5 s of each gun
+//   (WeaponsMode below): its stand-in's hand should change once per weapon, never cycle.
 // park: tests their horse waiting where they leave it (ParkTest below); park-stay
 //   gets off once for good (its horse should go after 10 minutes).
 // double: ride double. On foot, you find it waiting on its horse 3 m from you:
@@ -465,6 +467,7 @@ static class FakePlayer
         long lastReport = 0, lastShot = 0, lastWorld = 0, lastHitOnOther = 0, lastNpcShot = 0;
         byte npcShots = 0, aimShots = 0;
         long lastAimShot = 0; int aimPhase = -1;
+        int weaponIdx = -1;   // "weapons": which of WeaponsMode.List it holds
         Vec3? anchor = null, waypointBase = null;
         var park = mode.StartsWith("park") ? new ParkTest(mode == "park-stay") : null;
         string stancePhase = "", waypoint = null;
@@ -781,6 +784,19 @@ static class FakePlayer
                         s.Pose = pose;
                         s.Position = s.Position + new Vec3(0, 0, up);
                         if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} stance: {phase}"); }
+                    }
+                    if (mode == "weapons")
+                    {
+                        long t = now % (WeaponsMode.List.Length * WeaponsMode.EachMs);
+                        int i = (int)(t / WeaponsMode.EachMs);
+                        long inIt = t % WeaponsMode.EachMs;
+                        s.Weapon = ToolUtil.Joaat(WeaponsMode.List[i]);
+                        if (i != weaponIdx) { weaponIdx = i; Console.WriteLine($"{DateTime.Now:HH:mm:ss} weapons: holds {WeaponsMode.List[i]} ({s.Weapon:X8})"); }
+                        if (inIt >= WeaponsMode.AimFromMs && !WeaponsMode.List[i].Contains("lantern") && !WeaponsMode.List[i].Contains("lasso"))
+                        {
+                            s.Pose = PoseFlags.Aiming;
+                            s.AimAt = new Vec3(centre.X, centre.Y + 30, centre.Z + 1);
+                        }
                     }
                     if (mode == "aim")
                     {
@@ -1545,3 +1561,18 @@ sealed class DoubleRide
 
     static Vec3 Beside(PlayerState you) => new Vec3(you.Position.X + 3f, you.Position.Y, you.Position.Z);
 }
+
+// "weapons": walks round you holding each of these for EachMs, aiming (not firing) for its last part, so the stand-in's
+// hand can be checked weapon by weapon (3 Dec report: the host's weapons cycled on the guest's screen; issue #7).
+// Long guns, base and unique revolvers a fresh save may not have unlocked, a bow, a lantern, a lasso.
+static class WeaponsMode
+{
+    public const int EachMs = 12000, AimFromMs = 7000;
+    public static readonly string[] List =
+    {
+        "weapon_revolver_cattleman", "weapon_repeater_carbine", "weapon_revolver_doubleaction", "weapon_revolver_schofield",
+        "weapon_rifle_springfield", "weapon_shotgun_sawedoff", "weapon_revolver_lemat", "weapon_revolver_cattleman_mexican",
+        "weapon_bow", "weapon_melee_lantern", "weapon_lasso", "weapon_shotgun_pump",
+    };
+}
+

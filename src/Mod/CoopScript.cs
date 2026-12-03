@@ -41,6 +41,9 @@ namespace RDR2Coop.Mod
             public long WeaponTryMs, WeaponWaitSince = -1;
             public uint WeaponTrying;      // the weapon the retries below are for
             public bool WeaponSlow;        // it wouldn't show for 5 s: try only every WeaponSlowRetryMs (#7)
+            public long WeaponSince;       // diagnostics: when their weapon last changed,
+            public uint HandWas;           // what the stand-in's hand held last tick,
+            public int HandChanges;        // and how often that changed since (a cycling hand, 3 Dec report)
             public uint LoggedWeapon;      // diagnostics (0.9.0): said once per weapon and once for aiming
             public bool LoggedAim;
             public Appearance MountLook;   // their own horse's look (saddle, coat...)
@@ -1027,7 +1030,9 @@ namespace RDR2Coop.Mod
                 // A weapon the stand-in won't take (a partner's Carbine Repeater, #7) was given and equipped again every
                 // 300 ms forever; each forced equip broke its walk, so it stood still and only jumped to catch up.
                 // After 5 s of misses it's tried every WeaponSlowRetryMs instead, and the stand-in walks unarmed meanwhile.
-                if (r.Last.Weapon != r.WeaponTrying) { r.WeaponTrying = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; }
+                if (r.Last.Weapon != r.WeaponTrying) { r.WeaponTrying = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; r.WeaponSince = now; r.HandChanges = 0; }
+                uint hand = Peds.CurrentWeapon(r.Puppet.Handle);
+                if (hand != r.HandWas) { r.HandWas = hand; r.HandChanges++; }
                 bool weaponChanged = r.Last.Weapon != r.AppliedWeapon && now - r.WeaponTryMs > (r.WeaponSlow ? WeaponSlowRetryMs : 300);
                 bool disarmed = !weaponChanged && r.Last.Weapon != 0 && r.Last.Weapon == r.AppliedWeapon && now - r.WeaponTryMs > 1000
                     && (WEAPON.IS_WEAPON_A_GUN(r.Last.Weapon) || WEAPON.IS_WEAPON_BOW(r.Last.Weapon))
@@ -1035,11 +1040,16 @@ namespace RDR2Coop.Mod
                 if (weaponChanged || disarmed)
                 {
                     r.WeaponTryMs = now;
-                    if (r.Puppet.ShowWeapon(r.Last.Weapon)) { r.AppliedWeapon = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; }
+                    if (r.Puppet.ShowWeapon(r.Last.Weapon, now))
+                    {
+                        if (r.Last.Weapon != 0 && r.AppliedWeapon != r.Last.Weapon)
+                            Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} shown in {now - r.WeaponSince} ms (their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}, hand changed {r.HandChanges} times)");
+                        r.AppliedWeapon = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false;
+                    }
                     else if (r.WeaponWaitSince < 0) r.WeaponWaitSince = now;
                     else if (!r.WeaponSlow && now - r.WeaponWaitSince > 5000)
                     {
-                        Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}); trying every {WeaponSlowRetryMs / 1000} s, the stand-in walks unarmed meanwhile");
+                        Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}, hand changed {r.HandChanges} times); trying every {WeaponSlowRetryMs / 1000} s, the stand-in walks unarmed meanwhile");
                         r.WeaponSlow = true;
                     }
                 }
