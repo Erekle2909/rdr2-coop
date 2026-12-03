@@ -69,7 +69,7 @@ namespace RDR2Coop.Mod
                 guests.Add(id);
             }
 
-            var want = Companion.Assign(guests, comps);
+            var want = Companion.Assign(guests, comps, CurrentPed);
             // Release what changed or went: a guest who left or went down, a companion the mission took back or lost.
             foreach (var kv in _taken.ToList())
             {
@@ -85,6 +85,8 @@ namespace RDR2Coop.Mod
                 if (s.HasValue) Drive(kv.Value, kv.Key, s.Value, puppetOf, now);
             }
         }
+
+        int CurrentPed(byte guest) => _taken.TryGetValue(guest, out var taken) ? taken.Ped : 0;
 
         void Take(ServerLink link, byte guest, int ped, Func<byte, Puppet> puppetOf)
         {

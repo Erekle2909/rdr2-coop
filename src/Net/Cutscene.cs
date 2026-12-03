@@ -10,6 +10,7 @@
 //   next <list> ...                                                      the playback lists (phases) the mission has
 //                                                                        queued next, up to 4: load them early
 //   end <label>                                                          it's over
+//   sync <run> <sequence>                                                optional second line on scenes and ends
 // Pure: format, checks, cast selection and playback-rate rule are tested without the game.
 using System;
 using System.Collections.Generic;
@@ -26,6 +27,7 @@ namespace RDR2Coop.Net
 
         public string Label, List = "NormalStart";
         public bool End;
+        public long Run, Sequence;   // zero on notices from older hosts
         public float Time;
         public Vec3 Origin, Rotation;
         public readonly List<KeyValuePair<string, ushort>> Parts = new List<KeyValuePair<string, ushort>>();
@@ -33,10 +35,13 @@ namespace RDR2Coop.Net
 
         public string Write()
         {
-            if (End) return "end " + Label;
+            string stamp = Run > 0 && Sequence > 0
+                ? string.Format(CultureInfo.InvariantCulture, "\nsync {0} {1}", Run, Sequence) : "";
+            if (End) return "end " + Label + stamp;
             var sb = new StringBuilder();
             sb.Append(string.Format(CultureInfo.InvariantCulture, "scene {0} {1} {2:0.00} {3:0.00} {4:0.00} {5:0.00} {6:0.0} {7:0.0} {8:0.0}",
                                     Label, List, Time, Origin.X, Origin.Y, Origin.Z, Rotation.X, Rotation.Y, Rotation.Z));
+            sb.Append(stamp);
             if (Next.Count > 0) sb.Append("\nnext " + string.Join(" ", Next.Where(n => Name(n, 32)).Take(4)));
             foreach (var p in Parts.Take(MaxParts))
             {
@@ -52,13 +57,24 @@ namespace RDR2Coop.Net
         {
             var lines = (text ?? "").Split('\n');
             var f = lines[0].Split(' ');
-            if (f.Length == 2 && f[0] == "end" && Name(f[1], 32)) return new CutsceneMsg { Label = f[1], End = true };
+            long run = 0, sequence = 0;
+            foreach (var line in lines.Skip(1))
+            {
+                if (line != "sync" && !line.StartsWith("sync ", StringComparison.Ordinal)) continue;
+                var fields = line.Split(' ');
+                if (run != 0 || fields.Length != 3
+                    || !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out run) || run < 1
+                    || !long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out sequence) || sequence < 1)
+                    return null;
+            }
+            if (f.Length == 2 && f[0] == "end" && Name(f[1], 32))
+                return new CutsceneMsg { Label = f[1], End = true, Run = run, Sequence = sequence };
             if (f.Length < 10 || f[0] != "scene" || !Name(f[1], 32) || !Name(f[2], 32)) return null;
             var n = new float[7];
             for (int i = 0; i < 7; i++)
                 if (!float.TryParse(f[3 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]) || float.IsNaN(n[i]) || Math.Abs(n[i]) > 20000f) return null;
             if (n[0] < 0 || n[0] > 3600) return null;
-            var m = new CutsceneMsg { Label = f[1], List = f[2], Time = n[0], Origin = new Vec3(n[1], n[2], n[3]), Rotation = new Vec3(n[4], n[5], n[6]) };
+            var m = new CutsceneMsg { Run = run, Sequence = sequence, Label = f[1], List = f[2], Time = n[0], Origin = new Vec3(n[1], n[2], n[3]), Rotation = new Vec3(n[4], n[5], n[6]) };
             foreach (var l in lines.Skip(1))
             {
                 var p = l.Split(' ');
@@ -75,6 +91,28 @@ namespace RDR2Coop.Net
         /// <summary>Playback rate stays at 1x: SET_ANIM_SCENE_RATE scales animation without scaling
         /// RDR2's dialogue audio, so any catch-up rate desynchronizes lips and voice.</summary>
         public static float Rate(float hostTime, float ourTime) => 1f;
+    }
+
+    public sealed class CutsceneInbox
+    {
+        public CutsceneMsg Last { get; private set; }
+
+        public void Clear() { Last = null; }
+
+        public bool Accept(CutsceneMsg message)
+        {
+            if (message == null) return false;
+            var last = Last;
+            if (last != null)
+            {
+                if (message.Run < last.Run) return false;
+                if (message.Run > 0 && message.Run == last.Run
+                    && (last.End || message.Label != last.Label || message.Sequence <= last.Sequence)) return false;
+                if (message.Run == 0 && message.End && message.Label != last.Label) return false;
+            }
+            Last = message;
+            return true;
+        }
     }
 
     public sealed class CutsceneBind

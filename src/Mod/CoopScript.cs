@@ -865,7 +865,12 @@ namespace RDR2Coop.Mod
                                                                                 // A game in a cutscene or a loading fade goes quiet for longer: keep its area rather than
                                                                                 // spawning our own people into it and theirs back on top (Kaz's "two of each NPC")
                                                                                 && !((kv.Value.Last.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0 && now - kv.Value.HeardMs < Authority.CutsceneAwayMs) };
-            byte owner = Authority.Pick(myId, myPos, _link.HostId, others, _owner == 0 ? myId : _owner);
+            PlayerState? hostState = _remotes.TryGetValue(_link.HostId, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null;
+            bool hostAvailable = hostState.HasValue && others.TryGetValue(_link.HostId, out var hostArea) && !hostArea.Away;
+            bool canFollow = hostAvailable && _party.CanFollow(_link.HostId);
+            // A guest already following the scene keeps its cast when the mission moves the host.
+            bool followTransition = canFollow && _party.FollowsTransition(hostState.Value, myPos, now);
+            byte owner = followTransition ? _link.HostId : Authority.Pick(myId, myPos, _link.HostId, others, _owner == 0 ? myId : _owner);
             if (Activities.Busy && !Tables.Seated) owner = myId;   // in a mini-game or activity our own game runs our area (a mod table keeps the shared world)
 
             // Bubbles: our own world always runs; linked players' worlds show next to it. The old area owner stays only
@@ -877,7 +882,7 @@ namespace RDR2Coop.Mod
             bool everyone = _link.Roster.Where(p => p.Id != myId).All(p => !_remotes.TryGetValue(p.Id, out var br) || !br.HasLast || (br.Last.Flags & StateFlags.Bubbles) != 0);
             bool strictFollow = Bubbles.StrictFollow(_link.IAmHost, _party.IsMember, hostInMission, nearHost)
                              || Bubbles.StrictFollowHost(_link.IAmHost, _party.IsHosting, MissionProbe.StoryMission);
-            bool bubble = Sync.Bubbles && everyone && !strictFollow;
+            bool bubble = Sync.Bubbles && everyone && (followTransition ? _bubbleMode : !strictFollow);
             if (bubble != _bubbleMode)
             {
                 Log(bubble ? "bubbles: on (our own world runs, linked players' worlds show alongside)"
@@ -891,6 +896,7 @@ namespace RDR2Coop.Mod
                 var was = new HashSet<byte>(_linked);
                 _linked.Clear();
                 foreach (var kv in others) if (Bubbles.Linked(myPos, kv.Value, was.Contains(kv.Key))) _linked.Add(kv.Key);
+                if (followTransition) _linked.Add(_link.HostId);
                 foreach (var id in _linked.Where(id => !was.Contains(id))) Log($"bubbles: linked with {_link.NameOf(id)}");
                 foreach (var id in was.Where(id => !_linked.Contains(id))) { Log($"bubbles: unlinked from {(_link.NameOf(id) is var who && who != "?" ? who : $"player {id} (left)")}"); _doubles.Forget(id); if (_bubbleMirrors.TryGetValue(id, out var gone)) { gone.Clear(); _bubbleMirrors.Remove(id); } }
             }
@@ -1218,12 +1224,18 @@ namespace RDR2Coop.Mod
             _horseStow.Tick(_link, puppets, now);
             _tackle.Tick(_link, me.Handle, puppets, now);
 
-            PlayerState? hostState = _remotes.TryGetValue(_link.HostId, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null;
             Trace("tick: party");
-            _party.Tick(_link, TableGames.Busy ? null : hostState, now);   // at a table: no fading or fetching us
+            _party.Tick(_link, TableGames.Busy || !hostAvailable ? null : hostState, now, followTransition);   // at a table: no fading or fetching us
             Trace("tick: cutscenes");
             if (_link.IAmHost) _cutscenes.HostTick(_link, _owned, _missionProbe.Running ?? _missionProbe.Intro ?? MissionProbe.TestMission, _party.IsHosting, now);
-            else _cutscenes.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var cr) && cr.Puppet != null && cr.Puppet.Exists ? cr.Puppet.Handle : 0, _link.HostId, now, hostState.HasValue && (hostState.Value.Flags & StateFlags.InCutscene) != 0);
+            else
+            {
+                bool watch = canFollow && (_party.Near || followTransition)
+                    && (hostState.Value.Flags & (StateFlags.Downed | StateFlags.Dead)) == 0;
+                _cutscenes.GuestTick(watch, bubble ? BubbleMirror(_link.HostId) : _mirror,
+                    id => _remotes.TryGetValue(id, out var cr) && cr.Puppet != null && cr.Puppet.Exists ? cr.Puppet.Handle : 0,
+                    _link.HostId, now, hostAvailable && (hostState.Value.Flags & StateFlags.InCutscene) != 0);
+            }
             Trace("tick: mission dialogue");
             if (_link.IAmHost) _dialogue.HostTick(_link, _missionProbe.Running, _party.IsHosting, now);
             else _dialogue.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var dr) && dr.Puppet != null && dr.Puppet.Exists ? dr.Puppet.Handle : 0, _link.HostId, now);

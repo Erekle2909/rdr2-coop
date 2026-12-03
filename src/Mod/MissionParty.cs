@@ -47,6 +47,10 @@ namespace RDR2Coop.Mod
         public bool IsMember => _mode == Mode.Member;
         public bool Blacked => _hidden;   // our black "in a cutscene" screen is up
         public bool Near { get; private set; }   // a member within reach of the host (not asked to come over first)
+        public bool CanFollow(byte host) => IsMember && _host == host && !Activities.Busy && !TableGames.Busy && !HostWorld.Swapping;
+        public bool FollowsTransition(PlayerState host, Vec3 here, long now) =>
+            _prompt.FollowTransition(host.Flags, Vec3.Distance(here, host.Position) <= FarDistance, Near, _hidden || _goNow, now);
+
         public bool IsHosting => _mode == Mode.Hosting;
         /// <summary>Who's in (host side): companion play assigns each of them a mission ped.</summary>
         public IReadOnlyCollection<byte> Members => _members;
@@ -80,7 +84,6 @@ namespace RDR2Coop.Mod
         {
             if (_mode == Mode.Hosting) link.SendParty(new PartyMsg { Kind = PartyKind.End, PartyId = _partyId });
             Leave();
-            _mode = Mode.None;
             Say("Co-op: " + why);
         }
 
@@ -116,17 +119,17 @@ namespace RDR2Coop.Mod
             switch (m.Kind)
             {
                 case PartyKind.Invite when from == link.HostId:
-                    if (_mode == Mode.Member && m.PartyId == _partyId)
+                    if (_mode == Mode.Member && from == _host && m.PartyId == _partyId)
                     {
                         // Re-acknowledge in case our earlier Accept was dropped over UDP.
                         link.SendParty(new PartyMsg { Kind = PartyKind.Accept, PartyId = _partyId });
                         break;
                     }
+                    Leave();
                     CoopScript.Log($"party {m.PartyId}: invited by {link.NameOf(from)}");
                     _mode = Mode.Member;   // in by default: the prompt asks before any move while far away
                     _partyId = m.PartyId;
                     _host = from;
-                    _prompt.Reset();
                     link.SendParty(new PartyMsg { Kind = PartyKind.Accept, PartyId = _partyId });
                     Say($"Co-op: you're in {link.NameOf(from)}'s mission party (you're asked before being moved to them from far away)");
                     break;
@@ -150,14 +153,13 @@ namespace RDR2Coop.Mod
                     break;
                 case PartyKind.End when from == _host && m.PartyId == _partyId:
                     Leave();
-                    _mode = Mode.None;
                     Say($"Co-op: {link.NameOf(from)} ended the mission party");
                     break;
             }
         }
 
         // hostState: the host's latest state (null if we have none yet).
-        public void Tick(ServerLink link, PlayerState? hostState, long now)
+        public void Tick(ServerLink link, PlayerState? hostState, long now, bool followTransition)
         {
             _lastNow = now;
             if (HostWorld.Swapping) return;   // the host's story is being swapped in: the screen and the player are the restore's
@@ -193,13 +195,20 @@ namespace RDR2Coop.Mod
             if (link.IAmHost)
             {
                 if (_mode == Mode.None && !_hostOff && link.Roster.Count > 1) Start(link, true);   // on by default once someone else is here
-                if (_mode != Mode.Hosting && _mode != Mode.None) { Leave(); _mode = Mode.None; }
+                if (_mode != Mode.Hosting && _mode != Mode.None) Leave();
                 return;
             }
 
-            if (_mode != Mode.Member || hostState == null) return;
-            if (link.HostId != _host) { Leave(); _mode = Mode.None; return; }
-            if (Activities.Busy) { Show(); _prompt.Tick(false, now); return; }   // in a mini-game or activity: no fades or moves till it's over
+            if (_mode != Mode.Member) return;
+            if (link.HostId != _host) { Leave(); return; }
+            if (!hostState.HasValue || Activities.Busy)
+            {
+                Near = false;
+                _goNow = false;
+                Show();
+                _prompt.Tick(false, now);
+                return;
+            }
 
             var host = hostState.Value;
             // Non-blocking teleport settle / fade-out progression so OnTick never stalls on Script.Yield().
@@ -227,13 +236,13 @@ namespace RDR2Coop.Mod
                 return;
             }
             // A host who's down or dead isn't in a cutscene, whatever their screen shows: we stay free to revive them.
-            bool hostHidden = (host.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0 && (host.Flags & (StateFlags.Downed | StateFlags.Dead)) == 0;
+            bool hostHidden = FollowPrompt.HostTransition(host.Flags);
             var me = Game.Player.Character;
             bool far = me.Position.DistanceTo(CoopScript.ToGame(host.Position)) > FarDistance;
             Near = !far;
 
             // Far from the host and about to be faded out or moved: ask first. Close by, we're in their world already.
-            bool wanted = far && !_hidden, go = _prompt.Tick(wanted, now) || (_goNow && wanted);
+            bool wanted = far && !_hidden && !followTransition, go = _prompt.Tick(wanted, now) || (_goNow && wanted);
             _goNow = false;
             if (wanted && !go)
             {
@@ -304,6 +313,10 @@ namespace RDR2Coop.Mod
 
         public void Leave()
         {
+            _mode = Mode.None;
+            _host = 0;
+            Near = false;
+            _goNow = false;
             _pendingMove = false;
             if (_settlingMover != 0)
             {

@@ -10,6 +10,12 @@ namespace RDR2Coop.Net
 
         long _askedAt = -1, _stayUntil = -1;
 
+        public static bool HostTransition(StateFlags flags) =>
+            (flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0 && (flags & (StateFlags.Downed | StateFlags.Dead)) == 0;
+
+        public bool FollowTransition(StateFlags flags, bool nearNow, bool nearBefore, bool committed, long now) =>
+            HostTransition(flags) && (nearNow || committed || (nearBefore && !Staying(now)));
+
         public bool Asking => _askedAt >= 0;
         public bool Staying(long now) => now < _stayUntil;
 

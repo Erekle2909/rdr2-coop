@@ -97,6 +97,7 @@ static class NetTests
         Run("mission recordings: first read, changes, busy slots muted, a growing stack, the size cap", MissionTapeRecords);
         Run("entity pick: key NPCs (mission cast, cutscene parts) first and from further away", KeyNpcsFirst);
         Run("cutscene notice: round trip, the host as @, odd lines and names dropped, end, 1x rate and fast send", CutsceneNotice);
+        Run("cutscene notices stay in host order across retries and mixed versions", CutsceneOrder);
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
@@ -3106,6 +3107,16 @@ static class NetTests
               "lowest guest id takes the lowest handle, in order: " + string.Join(",", pairs));
         Check(Companion.Assign(new byte[] { 1, 2, 3 }, new[] { 9 }).Count == 1, "more guests than companions: one plays");
         Check(Companion.Assign(new byte[0], new[] { 9 }).Count == 0 && Companion.Assign(new byte[] { 1 }, new int[0]).Count == 0, "nobody, nothing");
+
+        var duo = Companion.Assign(new byte[] { 5 }, new[] { 17, 40 }, id => 40);
+        Check(duo.Count == 1 && duo[0].Value == 40, "duo keeps its companion when another ally enters combat");
+        var trio = Companion.Assign(new byte[] { 2, 5 }, new[] { 17, 40 }, id => id == 5 ? 17 : 0);
+        Check(trio.Count == 2 && trio[0].Value == 40 && trio[1].Value == 17, "a joining guest takes the free role");
+        var quad = Companion.Assign(new byte[] { 2, 5, 7 }, new[] { 17, 23 }, id => id == 7 ? 23 : id == 2 ? 40 : 0);
+        Check(quad.Count == 2 && quad[0].Key == 2 && quad[0].Value == 17 && quad[1].Key == 7 && quad[1].Value == 23,
+              "when an ally leaves, its guest can take a free ally without displacing another guest");
+        var afterLeave = Companion.Assign(new byte[] { 5, 7 }, new[] { 17, 23, 40 }, id => id == 5 ? 23 : 40);
+        Check(afterLeave[0].Value == 23 && afterLeave[1].Value == 40, "remaining guests keep their roles when a guest leaves");
     }
 
 
@@ -3582,6 +3593,27 @@ static class NetTests
               && CutsceneMsg.Read("scene MUD3 NormalStart NaN 0 0 0 0 0 0") == null && CutsceneMsg.Read("scene a~b NormalStart 1 0 0 0 0 0 0") == null, "odd scene lines refused");
         Check(CutsceneMsg.SendEveryMs == 200, "send interval 200 ms: " + CutsceneMsg.SendEveryMs);
         Check(CutsceneMsg.Rate(10f, 10.1f) == 1f && CutsceneMsg.Rate(11f, 10f) == 1f && CutsceneMsg.Rate(20f, 10f) == 1f && CutsceneMsg.Rate(10f, 12f) == 1f, "rate stays 1x so dialogue audio and lips stay in sync");
+    }
+
+    static void CutsceneOrder()
+    {
+        CutsceneMsg Snapshot(long run, long seq, string label = "INTRO", bool end = false) =>
+            CutsceneMsg.Read(new CutsceneMsg { Run = run, Sequence = seq, Label = label, End = end }.Write());
+
+        var start = Snapshot(4, 1);
+        var advance = Snapshot(4, 3);
+        var ended = Snapshot(4, 4, end: true);
+        Check(start.Run == 4 && advance.Sequence == 3 && ended.End && ended.Sequence == 4, "both headers carry the run and sequence");
+        var view = new CutsceneInbox();
+        Check(view.Accept(start) && view.Accept(advance) && !view.Accept(start) && !view.Accept(advance), "only newer updates refresh the scene");
+        Check(!view.Accept(Snapshot(4, 5, "OTHER")) && view.Accept(ended) && !view.Accept(Snapshot(4, 5)) && !view.Accept(ended), "one label per run and end is terminal");
+        Check(view.Accept(Snapshot(5, 1)) && !view.Accept(ended), "retry of the same label survives the old end");
+        Check(view.Accept(Snapshot(6, 4, "NEXT", true)) && !view.Accept(Snapshot(6, 1, "NEXT")), "end arriving before the first snapshot");
+        Check(!view.Accept(Snapshot(0, 0)), "legacy packet cannot overwrite ordered state");
+        view.Clear();
+        Check(view.Accept(Snapshot(0, 0)) && !view.Accept(Snapshot(0, 0, "OTHER", true))
+              && view.Accept(Snapshot(0, 0, end: true)) && view.Accept(Snapshot(1, 1)), "session reset accepts legacy and new hosts");
+        Check(CutsceneMsg.Read("end INTRO\nsync -1 1") == null && CutsceneMsg.Read("end INTRO\nsync 1 2\nsync 3 4") == null, "invalid stamps rejected");
     }
 
     static void CutsceneCastPlan()
@@ -4547,12 +4579,21 @@ static class NetTests
         Check(!p.Decline(52000), "N with no question: nothing");
         p.Tick(true, 60000);
         Check(p.Decline(61000) && !p.Asking && p.Staying(61000), "N: staying");
+        Check(!p.FollowTransition(StateFlags.InCutscene, false, true, false, 61001), "a guest who declined stays out while far away");
         Check(!p.Tick(true, 61000 + FollowPrompt.StayMs - 1) && !p.Asking, "not asked again for 5 minutes, even if far all along");
         Check(!p.Tick(true, 61000 + FollowPrompt.StayMs) && p.Asking, "after 5 minutes: asked again");
         var q = new FollowPrompt();
         q.Tick(true, 100);
         Check(q.Accept() && !q.Asking && !q.Staying(100), "Y: the question is answered, no hold");
         Check(!q.Accept(), "Y with no question: nothing");
+        var scene = StateFlags.InCutscene;
+        Check(q.FollowTransition(scene, false, true, false, 101), "duo partner follows when the host moves as a scene begins");
+        Check(q.FollowTransition(StateFlags.ScreenFaded, false, false, true, 102), "a committed follower keeps watching through a distant transition");
+        Check(!q.FollowTransition(scene, false, false, false, 103) && q.FollowTransition(scene, true, false, false, 103),
+              "a distant late joiner waits for consent while a nearby guest follows");
+        Check(!q.FollowTransition(scene | StateFlags.Downed, true, true, true, 104)
+              && !q.FollowTransition(scene | StateFlags.Dead, true, true, true, 105)
+              && !q.FollowTransition(StateFlags.None, false, true, true, 106), "ordinary gameplay and a downed or dead host release the scene");
     }
 
     static void OnlineRoomIsNotExtra()

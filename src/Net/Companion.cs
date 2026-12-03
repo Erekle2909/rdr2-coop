@@ -12,14 +12,36 @@ namespace RDR2Coop.Net
 {
     public static class Companion
     {
-        // Guests by rising id take companions by rising handle; every game computes the same
-        // pairs from the same inputs, so nothing about the pairing crosses the wire.
-        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions)
+        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions) =>
+            Assign(guests, companions, null);
+
+        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions,
+                                                           System.Func<byte, int> currentPed)
         {
-            var g = new List<byte>(guests); g.Sort();
-            var c = new List<int>(companions); c.Sort();
-            var pairs = new List<KeyValuePair<byte, int>>(System.Math.Min(g.Count, c.Count));
-            for (int i = 0; i < g.Count && i < c.Count; i++) pairs.Add(new KeyValuePair<byte, int>(g[i], c[i]));
+            var waiting = new SortedSet<byte>(guests);
+            var available = new SortedSet<int>(companions);
+            var pairs = new List<KeyValuePair<byte, int>>(System.Math.Min(waiting.Count, available.Count));
+
+            // Reserve surviving pairs before a newly arrived guest can claim another guest's companion.
+            if (currentPed != null)
+            {
+                foreach (byte guest in waiting)
+                {
+                    int ped = currentPed(guest);
+                    if (ped != 0 && available.Remove(ped))
+                        pairs.Add(new KeyValuePair<byte, int>(guest, ped));
+                }
+                foreach (var pair in pairs) waiting.Remove(pair.Key);
+            }
+
+            foreach (byte guest in waiting)
+            {
+                if (available.Count == 0) break;
+                int ped = available.Min;
+                available.Remove(ped);
+                pairs.Add(new KeyValuePair<byte, int>(guest, ped));
+            }
+            pairs.Sort((a, b) => a.Key.CompareTo(b.Key));
             return pairs;
         }
     }
