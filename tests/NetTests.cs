@@ -2222,6 +2222,23 @@ static class NetTests
         var wire = Protocol.State(p);
         var back = Protocol.Read(wire, wire.Length).State;
         Check(back.RidingWith == 3 && !back.Mounted && back.MountModel == 0, "a passenger's state crosses the wire as it is");
+
+        // Their horse here stalls behind the real one: caught up after a moment, at once when far, never every frame.
+        long far = -1;
+        Check(!Riding.CatchUp(3f, ref far, 0, 10000) && far == -1, "close behind: left to its orders");
+        Check(!Riding.CatchUp(12f, ref far, 0, 10000) && far == 10000, "a few metres behind: not yet, the clock starts");
+        Check(!Riding.CatchUp(12f, ref far, 0, 11000), "still within the grace time: not yet");
+        Check(Riding.CatchUp(12f, ref far, 0, 11600) && far == -1, "stuck behind for a moment: caught up");
+        far = -1;
+        Check(Riding.CatchUp(40f, ref far, 0, 20000), "far behind: caught up at once");
+        far = -1;
+        Check(!Riding.CatchUp(40f, ref far, 19500, 20000), "never twice within a second");
+        far = 5000;
+        Check(!Riding.CatchUp(5f, ref far, 0, 20000) && far == -1, "back close: the clock resets");
+
+        // A partner's wagon: the first free passenger seat, never the driver's.
+        Check(Riding.FreePassengerSeat(3, s => s == 0) == 1, "first free passenger seat");
+        Check(Riding.FreePassengerSeat(2, s => true) == -1 && Riding.FreePassengerSeat(0, s => false) == -1, "full, or no passenger seats: none");
     }
 
     // ---- carrying ----
