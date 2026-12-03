@@ -205,6 +205,7 @@ namespace RDR2Coop.Mod
             {
                 Near = false;
                 _goNow = false;
+                CancelMove();
                 Show();
                 _prompt.Tick(false, now);
                 return;
@@ -311,19 +312,23 @@ namespace RDR2Coop.Mod
             Ui.Text(next, 0.5f - next.Length * 0.00875f * 0.4f, 0.5f, 0.4f, Color.FromArgb(220, 200, 190, 170));
         }
 
+        void CancelMove()
+        {
+            if (!_pendingMove && _settlingMover == 0) return;
+            if (_settlingMover != 0 && Peds.Exists(_settlingMover))
+                ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);
+            _pendingMove = false;
+            _settlingMover = 0;
+            CAM.DO_SCREEN_FADE_IN(800);
+        }
+
         public void Leave()
         {
             _mode = Mode.None;
             _host = 0;
             Near = false;
             _goNow = false;
-            _pendingMove = false;
-            if (_settlingMover != 0)
-            {
-                if (Peds.Exists(_settlingMover)) ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);
-                _settlingMover = 0;
-                CAM.DO_SCREEN_FADE_IN(800);
-            }
+            CancelMove();
             _rewardResendAmount = 0;
             Show();
             _members.Clear();

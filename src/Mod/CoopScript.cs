@@ -426,7 +426,7 @@ namespace RDR2Coop.Mod
             _link.StateReceived += (from, s, at) =>
             {
                 var r = RemoteFor(from);
-                r.Interp.Push(s, at);
+                if (!r.Interp.Push(s, at)) return;
                 r.Last = s;
                 r.HasLast = true;
                 r.HeardMs = at;
@@ -887,7 +887,8 @@ namespace RDR2Coop.Mod
             {
                 Log(bubble ? "bubbles: on (our own world runs, linked players' worlds show alongside)"
                     : !Sync.Bubbles ? "bubbles: off" : !everyone ? "bubbles: off for now (not everyone in the session has [Gameplay] Bubbles=Yes)" : "bubbles: off for now (strict follow: the host's story mission)");
-                if (bubble) { if (Cutscenes.Active) _cutscenes.Stop("bubbles switched on"); _mirror.Clear(); } else ClearBubbleMirrors();
+                if (Cutscenes.Active) _cutscenes.Stop("world sharing mode changed");
+                if (bubble) _mirror.Clear(); else ClearBubbleMirrors();
                 _bubbleMode = bubble;
                 MirrorWorld.Bubbles = bubble;
             }
@@ -1165,7 +1166,7 @@ namespace RDR2Coop.Mod
             if (bubble)
             {
                 _posse.Clear();
-                BubbleTick(me, myId, myPos, owner, puppets, others, now);
+                BubbleTick(me, myId, myPos, owner, puppets, others, followTransition, now);
             }
             else if (owner == myId)
             {
@@ -1357,7 +1358,7 @@ namespace RDR2Coop.Mod
         // Bubbles: our own world for the linked players, their worlds as copies, the lead's jobs (law, doors) as before,
         // and the crowd rule: near a higher-priority linked player our game stops spawning ambient life and retires its
         // own off-screen ambient people there (never one on screen, fighting, fleeing, tied or dead).
-        void BubbleTick(Ped me, byte myId, Vec3 myPos, byte lead, Dictionary<byte, Puppet> puppets, Dictionary<byte, OtherPlayer> others, long now)
+        void BubbleTick(Ped me, byte myId, Vec3 myPos, byte lead, Dictionary<byte, Puppet> puppets, Dictionary<byte, OtherPlayer> others, bool followTransition, long now)
         {
             var linkedPuppets = puppets.Where(kv => _linked.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
             var positions = linkedPuppets.Keys.Select(id => _remotes[id].Last.Position).ToList();
@@ -1368,6 +1369,8 @@ namespace RDR2Coop.Mod
             {
                 var m = BubbleMirror(id);
                 if (now - m.NewestMs <= StaleWorldMs) { live.Add(id); continue; }
+                // The local scene can still own these actors while the host's world stream is paused.
+                if (id == _link.HostId && followTransition && Cutscenes.Active) continue;
                 if (!m.Empty) { m.Clear(); Log($"bubbles: {_link.NameOf(id)}'s world stopped arriving: their copies removed until it does"); }
             }
             OwnedWorld.Skip.Clear();
