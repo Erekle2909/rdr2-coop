@@ -124,8 +124,16 @@ static class Setup
 
         // Unpacked straight into the game folder: the files are already in place (deleting first would destroy them).
         bool inPlace = string.Equals(Path.GetFullPath(Path.Combine(Here, "RDR2Coop")), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase);
+        // The version the mod updated itself to (RDR2Coop.dll.version, written by its updater since 0.9.0-beta.19). This
+        // setup re-run to change a setting used to put its own, older copy back over it (players' logs, 3 Dec).
+        string installedMarker = Path.Combine(folder, "RDR2Coop.dll.version");
+        string installed = File.Exists(installedMarker) && File.Exists(Path.Combine(folder, "RDR2Coop.dll")) && File.Exists(asi) ? File.ReadAllText(installedMarker).Trim() : "";
+        string bundled = ReadVersion();
+        bool keepNewer = !inPlace && installed.Length > 0 && bundled.Length > 0 && RDR2Coop.Net.UpdateCheck.Newer(installed, bundled);
         if (inPlace)
             log("RDR2Coop.asi and RDR2Coop\\ are already in the game folder.");
+        else if (keepNewer)
+            log("Co-op " + installed + " is already installed, newer than this setup's " + bundled + ": kept it (only your settings change).");
         else
         {
             ClearKeepingBackup(folder);   // keep backup\ (player saves/checkpoint) and any existing enrage-coop-patch\

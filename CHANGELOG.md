@@ -21,6 +21,12 @@ the server's relay.py together with the mod.
   host older than this one, is told once that cutscenes need the same version and both
   should update; the host hears the same about each guest. Players' logs: beta.18
   guests of beta.15 hosts sat through black cutscenes.
+- Self-update: 5 of 23 updates in the players' logs were undone before the next start,
+  always back to the version first installed: running an older `RDR2CoopSetup.exe` again
+  (to change a setting) copied its own files back. The mod now records the version it
+  updated to (`RDR2Coop\RDR2Coop.dll.version`), says when an older one was put back and
+  installs the newer one again; the setup keeps a newer installed mod and only changes
+  the settings.
 
 ## 0.9.0-beta.18 (beta, 3 Dec 2026) - protocol 14
 - Self-updater (`[Coop] AutoUpdate=Yes`, on by default): a new release is offered at once

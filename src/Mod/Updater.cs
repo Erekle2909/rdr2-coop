@@ -72,6 +72,33 @@ namespace RDR2Coop.Mod
         string PrevPath => _dll + ".prev";
         readonly string _prev;   // the kept version, read once at the start; null when there's none to go back to
 
+        // RDR2Coop.dll.version: the version the updater (or a rollback) last put in place. Players' logs (3 Dec): 5 of 23
+        // self-updates were undone before the next start, always back to the version the player first installed, by an
+        // older RDR2CoopSetup.exe run again (it copies its own files), an old zip or a mod manager. Said, and the updater
+        // installs the newer one again; the setup from this version on keeps a newer mod.
+        string VersionPath => _dll + ".version";
+
+        void CheckNotPutBack()
+        {
+            try
+            {
+                string want = File.Exists(VersionPath) ? File.ReadAllText(VersionPath).Trim() : "";
+                if (want.Length > 0 && UpdateCheck.Newer(want, BuildInfo.Version))
+                {
+                    CoopScript.Log($"update: {want} was installed, but RDR2Coop.dll is {BuildInfo.Version} again: something put the old file back (an older RDR2CoopSetup.exe run again, an old zip unpacked over it, or a mod manager)");
+                    _note = $"Co-op went back to {BuildInfo.Version} after updating to {want}: an older setup or zip put it back. F10 twice > Update, and use the newest setup.";
+                }
+                else if (want != BuildInfo.Version) File.WriteAllText(VersionPath, BuildInfo.Version);
+            }
+            catch (Exception e) { CoopScript.Log("update: couldn't read or write " + VersionPath + ": " + e.Message); }
+        }
+
+        void MarkInstalled(string v)
+        {
+            try { File.WriteAllText(VersionPath, v); }
+            catch (Exception e) { CoopScript.Log("update: couldn't write " + VersionPath + ": " + e.Message); }
+        }
+
         UpdateCheck.UpdateState ReadState()
         {
             try { return File.Exists(StatePath) ? UpdateCheck.ParseUpdateState(File.ReadAllText(StatePath)) : new UpdateCheck.UpdateState(); }
@@ -89,6 +116,7 @@ namespace RDR2Coop.Mod
             _dll = dllPath;
             _autoUpdate = autoUpdate;
             try { File.Delete(_dll + ".new"); } catch (Exception) { }   // left by an update that stopped half way
+            CheckNotPutBack();
             try
             {
                 string pv = File.Exists(PrevPath) && File.Exists(PrevPath + ".version") ? File.ReadAllText(PrevPath + ".version").Trim() : null;
@@ -344,6 +372,7 @@ namespace RDR2Coop.Mod
                     catch (Exception e) { CoopScript.Log("update: couldn't keep the current version to go back to: " + e.Message); }
                     File.Copy(_dll + ".new", _dll, true);
                     File.Delete(_dll + ".new");
+                    MarkInstalled(v);
                     _installed = v;
                     _installedKind = what;
                     _done = true;
@@ -384,6 +413,7 @@ namespace RDR2Coop.Mod
                 File.Copy(PrevPath, _dll + ".new", true);
                 File.Copy(_dll + ".new", _dll, true);
                 File.Delete(_dll + ".new");
+                MarkInstalled(_prev);   // going back on purpose isn't a file put back
                 lock (_gate) { var st = ReadState(); st.Skip = BuildInfo.Version; WriteState(st); }
                 _installed = _prev;
                 _installedKind = "rollback";
