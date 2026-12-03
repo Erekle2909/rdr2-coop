@@ -406,7 +406,8 @@ namespace RDR2Coop.Mod
             _link.RosterChanged += OnRoster;
             string menuKey = (_statusKey == Keys.None ? Keys.F10 : _statusKey).ToString();
             bool hosting = _builtIn != null || _wantsHost;
-            _link.NoAnswer += why => { Say(ConnectHelp.NoAnswer(why, !string.IsNullOrEmpty(password), hosting, menuKey)); Log(why); };
+            string addressNote = hosting ? null : JoinAddress.PlayitPortNote(server, port);
+            _link.NoAnswer += why => { Say(ConnectHelp.NoAnswer(why, !string.IsNullOrEmpty(password), hosting, menuKey, addressNote)); Log(why); };
             _link.Disconnected += reason =>
             {
                 ClearSession();
@@ -528,7 +529,8 @@ namespace RDR2Coop.Mod
 
             _status = $"Co-op: calling {server}:{port}";
             Log(_status);
-            Say(_status);
+            if (addressNote != null) Log("Playit address on the game's own port: " + addressNote);
+            Say(addressNote ?? _status);
         }
 
         // Everything that belonged to the session we were in.

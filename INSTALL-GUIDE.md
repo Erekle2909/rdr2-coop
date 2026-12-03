@@ -258,7 +258,7 @@ Tailscale creates a private virtual network between your PCs. It attempts a dire
 - **Playit says connected, but friends time out / can't join:**
   1. Check the tunnel type in Playit: it **MUST** be **`Custom UDP`**, NOT TCP.
   2. Check the tunnel's local port in Playit: it **MUST** be **`27460`** (or whatever `Port=` is in the host's `RDR2Coop.ini`), and local address **`127.0.0.1`**.
-  3. Make sure the friend typed the **Playit port at the end** (e.g. `name.ply.gg:12345`), NOT `:27460`.
+  3. Make sure the friend typed the **Playit port at the end** (e.g. `name.ply.gg:12345`), NOT `:27460`. A friend stuck on `Co-op: calling name.ply.gg:27460` has the address without Playit's port (27460 is the *Local Address* port on the host's PC): send them the whole Shareable Address again.
   4. Make sure the **Playit app is still open** on the host PC, and the **host is loaded into Story Mode** (not sitting on the main title menu).
   5. Check Windows Firewall on the host PC: allow `Red Dead Redemption 2` (`RDR2.exe`) on both **Private** and **Public** networks (running `RDR2CoopSetup.exe` as host sets this up automatically).
 - **Tailscale won't connect:**

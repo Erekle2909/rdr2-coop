@@ -90,6 +90,7 @@ namespace RDR2Coop.Mod
                 else if (_host.Public != null) CoopScript.Log("hole punching: our port is " + _host.Public + " on the internet");
                 string friends = FriendsJoin();
                 if (friends != null && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note("Co-op server running: " + friends);
+                if (JoinAddress.SharePortNote(_share, _port) is string shareNote) Note(shareNote);   // the wrong port matters more than the list
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 long nextRenew = clock.ElapsedMilliseconds + RenewMs, nextAnnounce = 0;
                 string lastError = "";

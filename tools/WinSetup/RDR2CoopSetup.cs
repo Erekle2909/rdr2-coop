@@ -918,6 +918,13 @@ static class Setup
             RefreshConnectionFields();
         }
 
+        static bool IsPlayit(string name)
+        {
+            string h = (name ?? "").Trim().TrimEnd('.');
+            return h.EndsWith(".ply.gg", StringComparison.OrdinalIgnoreCase) || h.EndsWith(".playit.gg", StringComparison.OrdinalIgnoreCase)
+                   || h.EndsWith(".joinmc.link", StringComparison.OrdinalIgnoreCase);
+        }
+
         void RefreshConnectionFields()
         {
             if (_hostRadio.Checked)
@@ -1021,6 +1028,25 @@ static class Setup
                 MessageBox.Show("Port must be a number between 1 and 65535 (default is 27460).", "RDR2 Co-op Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _portBox.Focus();
                 return;
+            }
+
+            // Playit gives each tunnel its own public port (name.ply.gg:12345). A Playit name with 27460 or no port
+            // is the PC's local port copied by mistake: friends would call it forever.
+            string playitAddr = host ? share : server;
+            int playitPort = portNum;
+            var pm = Regex.Match(playitAddr ?? "", @"^([^:\s\[\]]+)(?::(\d{1,5}))?$");
+            if (pm.Success && host) playitPort = pm.Groups[2].Success ? int.Parse(pm.Groups[2].Value) : portNum;
+            if (pm.Success && IsPlayit(pm.Groups[1].Value) && (playitPort == 27460 || (host && playitPort == portNum)))
+            {
+                var ans = MessageBox.Show(
+                    "This Playit address has no Playit port (or uses " + playitPort + ", the game's own port on the host's PC).\n\n" +
+                    "Playit gives every tunnel its own port: copy the WHOLE address the Playit app shows, like name.ply.gg:12345.\n\n" +
+                    "Use this address anyway?",
+                    "Check the Playit port",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2);
+                if (ans != DialogResult.Yes) { _addrBox.Focus(); return; }
             }
 
             string password = _passwordBox.Text.Trim();

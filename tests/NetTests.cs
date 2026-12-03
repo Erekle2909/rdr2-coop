@@ -2315,6 +2315,16 @@ static class NetTests
         Check(f.Count == 2 && f[0] == "Playit/tunnel: woody-sensing.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
         Check(JoinAddress.ForFriends("", null, "86.1.2.3", 27460).Single() == "internet: 86.1.2.3:27460", "only the opened port");
         Check(JoinAddress.ForFriends("not an address!", null, null, 27460).Count == 0, "a junk ShareAddress is left out");
+        // Playit gives each tunnel its own public port: a Playit name on the game's port is the local port copied by mistake.
+        Check(JoinAddress.PlayitPortNote("example.tun.ply.gg", 27460) is string pn && pn.Contains("name.ply.gg:12345") && pn.Length < 160, "playit name on 27460: said, short");
+        Check(JoinAddress.PlayitPortNote("x.at.ply.gg", 27502) == null && JoinAddress.PlayitPortNote("100.80.1.2", 27460) == null
+              && JoinAddress.PlayitPortNote("pc.tail1234.ts.net", 27460) == null, "playit's own port, tailscale and IPs are fine");
+        Check(JoinAddress.PlayitPortNote("X.PLY.GG.", 27460) != null && JoinAddress.PlayitPortNote("a.joinmc.link", 27460) != null, "playit domains, any case");
+        Check(JoinAddress.SharePortNote("x.ply.gg", 27460) != null && JoinAddress.SharePortNote("x.ply.gg:27460", 27460) != null
+              && JoinAddress.SharePortNote("x.ply.gg:28000", 28000) != null && JoinAddress.SharePortNote("x.ply.gg:28000", 27460) == null, "host's ShareAddress without playit's port");
+        Check(JoinAddress.SharePortNote("", 27460) == null && JoinAddress.SharePortNote("x.ply.gg:12345", 27460) == null, "no or a good ShareAddress: no note");
+        Check(JoinAddress.SharePortNote("x.ply.gg", 27460).Length < 160, "host note short");
+        Check(JoinAddress.ForFriends("x.ply.gg", null, null, 27460).Single().Contains("missing Playit's port"), "the F10 list flags it too");
         Check(JoinAddress.RouterReach("100.72.1.9") == JoinAddress.Reach.Shared && JoinAddress.RouterReach("192.168.1.22") == JoinAddress.Reach.Inner
               && JoinAddress.RouterReach("10.0.0.5") == JoinAddress.Reach.Inner && JoinAddress.RouterReach("172.20.1.1") == JoinAddress.Reach.Inner
               && JoinAddress.RouterReach("172.32.1.1") == JoinAddress.Reach.Public && JoinAddress.RouterReach("86.12.34.56") == JoinAddress.Reach.Public
@@ -3889,6 +3899,8 @@ static class NetTests
         Check(ConnectHelp.NoAnswer("no answer", true, false) == "Co-op: no answer", "with a password: the link's own words");
         Check(ConnectHelp.NoAnswer("no answer", false, true).Contains("can't host without a room password"), "host without a password");
         Check(ConnectHelp.NoAnswer("no answer", false, false).Contains("Ask the host"), "guest without a password");
+        Check(ConnectHelp.NoAnswer("no answer", true, false, "F10", "Co-op: playit port") == "Co-op: playit port", "a known address mistake wins");
+        Check(ConnectHelp.NoAnswer("no answer", false, false, "F10", "Co-op: playit port").Contains("Ask the host"), "the password comes first");
         foreach (var why in new[] { SaveGuard.NoFolder, SaveGuard.NoSaves, SaveGuard.ManyProfiles })
             Check(SaveGuard.NoFolderNote(why).Contains("host's story stays off") && SaveGuard.NoFolderNote(why).Length < 160, "saves not found: said, short: " + why);
         Check(SaveGuard.NoFolderNote(SaveGuard.NoFolder).Contains("still play together"), "co-op goes on without the saves folder");

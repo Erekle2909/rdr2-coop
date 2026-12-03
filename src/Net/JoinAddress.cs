@@ -58,9 +58,34 @@ namespace RDR2Coop.Net
             string t = text.Trim();
             if (IPAddress.TryParse(host, out _)) return true;
             if (host.IndexOf('.') < 0) return false;
-            return t.Contains(":") || host.EndsWith(".ply.gg", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase)
-                   || host.EndsWith(".playit.gg", StringComparison.OrdinalIgnoreCase);
+            return t.Contains(":") || IsPlayit(host) || host.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>A name under one of Playit's tunnel domains.</summary>
+        public static bool IsPlayit(string host)
+        {
+            string h = (host ?? "").Trim().TrimEnd('.');
+            return h.EndsWith(".ply.gg", StringComparison.OrdinalIgnoreCase) || h.EndsWith(".playit.gg", StringComparison.OrdinalIgnoreCase)
+                   || h.EndsWith(".joinmc.link", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Playit gives every tunnel its own public port (name.ply.gg:12345) and forwards it to the game's
+        /// port on the host's PC. A Playit name with the game's port (or no port, which means the game's) is almost
+        /// always that local port copied by mistake: nothing answers there. True for that mistake.</summary>
+        public static bool PlayitLocalPort(string host, int port, int localPort = ServerLink.DefaultPort)
+            => IsPlayit(host) && (port == localPort || port == ServerLink.DefaultPort);
+
+        /// <summary>What a guest calling a Playit name on the game's port sees, or null when the address is fine.</summary>
+        public static string PlayitPortNote(string host, int port)
+            => PlayitLocalPort(host, port)
+                ? $"Co-op: Playit addresses end in their own port (like name.ply.gg:12345), not {port}. Copy the whole address from the host's Playit app."
+                : null;
+
+        /// <summary>What a host whose ShareAddress= is a Playit name without its own port sees, or null.</summary>
+        public static string SharePortNote(string share, int localPort)
+            => TrySplit(share, localPort, out string h, out int p) && PlayitLocalPort(h, p, localPort)
+                ? "Co-op: your Playit address has no Playit port. In the Playit app copy the tunnel's whole address (like name.ply.gg:12345) into ShareAddress."
+                : null;
 
         /// <summary>host:port, as players paste it into Server=.</summary>
         public static string Format(string host, int port) => (host.Contains(":") ? "[" + host + "]" : host) + ":" + port;
@@ -120,7 +145,7 @@ namespace RDR2Coop.Net
         public static List<string> ForFriends(string shareAddress, string tailscaleIp, string openedPublicIp, int port)
         {
             var list = new List<string>();
-            if (TrySplit(shareAddress, port, out string h, out int p)) list.Add("Playit/tunnel: " + Format(h, p));
+            if (TrySplit(shareAddress, port, out string h, out int p)) list.Add((PlayitLocalPort(h, p, port) ? "Playit (missing Playit's port!): " : "Playit/tunnel: ") + Format(h, p));
             if (!string.IsNullOrEmpty(tailscaleIp)) list.Add("Tailscale: " + Format(tailscaleIp, port));
             if (!string.IsNullOrEmpty(openedPublicIp)) list.Add("internet: " + Format(openedPublicIp, port));
             return list;

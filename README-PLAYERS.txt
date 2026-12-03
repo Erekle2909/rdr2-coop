@@ -92,6 +92,8 @@ PLAYING OVER THE INTERNET (when the router won't open the port)
   4. Friends (no Playit needed): F10 twice, F, type the FULL name.ply.gg:12345
      (with its :port), then the password. Or Server=name.ply.gg:12345 in their
      RDR2Coop.ini.
+     Stuck on "Co-op: calling name.ply.gg:27460"? That is the host's local
+     port, not Playit's: ask the host for the whole address with Playit's port.
 
   Tailscale (everyone installs it; best ping, direct connection when possible)
   1. Everyone (host and all friends): install Tailscale from

@@ -34,12 +34,13 @@ namespace RDR2Coop.Net
 
         /// <summary>The subtitle when nobody answers us for a while (ServerLink.NoAnswer). Without a password the
         /// address isn't the problem: say that instead.</summary>
-        public static string NoAnswer(string why, bool havePassword, bool hosting, string key = "F10")
+        public static string NoAnswer(string why, bool havePassword, bool hosting, string key = "F10", string addressNote = null)
         {
             if (!havePassword)
                 return hosting
                     ? $"Co-op: your game can't host without a room password: press {key}, pick your own game and type one."
                     : $"Co-op: no room password set. Ask the host for it, then press {key}, pick their game and type it.";
+            if (addressNote != null) return addressNote;   // a known address mistake (Playit's port) says more than "no answer"
             return "Co-op: " + why;
         }
     }
