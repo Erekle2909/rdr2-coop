@@ -1,0 +1,25 @@
+name: Mission party checks
+on:
+  push:
+    branches: [feature/mission-party-cutscenes]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build the story-mode mod
+        run: |
+          mkdir -p build
+          dotnet build src/RDR2Coop.csproj -c Release -f net9.0
+      - name: Run the network and mission tests
+        run: dotnet run --project tests/NetTests.csproj -c Release
