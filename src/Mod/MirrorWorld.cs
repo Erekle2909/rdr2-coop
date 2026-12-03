@@ -940,20 +940,38 @@ namespace RDR2Coop.Mod
             PED.SET_PED_CONFIG_FLAG(ped, 130, !on);   // PCF_DisableTalkTo
         }
 
-        // Our own shop clerk: one of a shop script's people (ShopClerks.Scripts).
-        static unsafe bool IsShopClerk(int h)
+        // Our own shop clerk: one of a shop script's people (ShopClerks.Scripts), or the town's persistent character a
+        // running shop script sells through. shop_general and most others never create their clerk: they take the
+        // town's persistent character (PERSCHAR::_GET_PERSCHAR_PED_INDEX in the 1491.50 scripts). Every town has many
+        // of those (bartenders, the sheriff, townsfolk), so a persistent character counts only while a shop script runs
+        // and only right by us (the 3 Dec test kept 19 different models town-wide without these limits).
+        static unsafe bool IsShopClerk(int h, bool shopRunning, Vector3 mePos)
         {
-            if (_shopScripts == null)
-            {
-                _shopScripts = new HashSet<uint>();
-                foreach (var n in ShopClerks.Scripts) _shopScripts.Add(MISC.GET_HASH_KEY(n));
-            }
             ulong* arg = stackalloc ulong[4];
-            if (_shopScripts.Contains(ENTITY._GET_ENTITY_SCRIPT(h, arg))) return true;
-            // Most clerks aren't the shop script's own: shop_general and the rest never create a ped, they look up the
-            // town's persistent character (VAL_GENERAL_STORE, ...) by its model (_GET_PED_INDEX_FROM_PERSCHAR_HASH in the
-            // 1491.50 scripts). Such a ped is the clerk when the game hands back this very ped for its model.
-            return PED._GET_PED_INDEX_FROM_PERSCHAR_HASH(ENTITY.GET_ENTITY_MODEL(h), 0) == h;
+            if (ShopScripts.Contains(ENTITY._GET_ENTITY_SCRIPT(h, arg))) return true;
+            if (!shopRunning || Peds.Position(h).DistanceTo(mePos) > ShopClerks.PersistentReach) return false;
+            int pc = PERSCHAR._GET_PERSCHAR_INDEX_FROM_PED_INDEX(h);
+            return pc != 0 && PERSCHAR._IS_PERSISTENT_CHARACTER_VALID(pc) && PERSCHAR._GET_PERSCHAR_PED_INDEX(pc) == h;
+        }
+
+        static HashSet<uint> ShopScripts
+        {
+            get
+            {
+                if (_shopScripts == null)
+                {
+                    _shopScripts = new HashSet<uint>();
+                    foreach (var n in ShopClerks.Scripts) _shopScripts.Add(MISC.GET_HASH_KEY(n));
+                }
+                return _shopScripts;
+            }
+        }
+
+        static bool AnyShopRunning()
+        {
+            foreach (uint s in ShopScripts)
+                if (SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(s) > 0) return true;
+            return false;
         }
 
         // Kept at the counter, seen and solid: never hidden (that left the guest a shop with nobody to buy from).
@@ -1070,6 +1088,7 @@ namespace RDR2Coop.Mod
             var mePos = me.Position;
             if (!inCutscene) LetGoFarHidden(mePos);
             int orphans = 0, hid = 0, removedHostile = 0;
+            bool shopRunning = !inCutscene && AnyShopRunning();
             foreach (int h in EntityScan.Peds(new[] { mePos }, ClearRadius))
             {
                 if (keep.Contains(h) || !Peds.Exists(h) || PED.IS_PED_A_PLAYER(h) || Cutscenes.IsSceneEntity(h)) continue;
@@ -1098,7 +1117,7 @@ namespace RDR2Coop.Mod
                     if (ENTITY.IS_ENTITY_A_MISSION_ENTITY(h))
                     {
                         if (Sync.OwnMissionsAsGuest || Peds.Ours.Contains(h)) continue;   // never the mod's own peds (wagon drivers, carried bodies, partners' horses)
-                        if (IsShopClerk(h)) { KeepClerk(h); continue; }
+                        if (IsShopClerk(h, shopRunning, mePos)) { KeepClerk(h); continue; }
                         // Removed, not hidden: one of ours that fights us or dislikes/hates us (hidden people still shoot and
                         // grab: a hideout's Del Lobos pinned a guest, robbers and ambushers (dislike, 4) the author, invisible,
                         // 31 Oct). The rest stay hidden: removing a horse race's 12 riders made its script put them straight back
@@ -1116,7 +1135,7 @@ namespace RDR2Coop.Mod
                         else if (Hide(h)) hid++;
                         continue;
                     }
-                    if (IsShopClerk(h)) { KeepClerk(h); continue; }   // a town's persistent clerk: never deleted
+                    if (IsShopClerk(h, shopRunning, mePos)) { KeepClerk(h); continue; }   // a town's persistent clerk: never deleted
                     // The owner's snapshot has this very person here (same model, right spot, no copy yet):
                     // kept for Update to bind as the mirror (v14: the old delete + spawn was the visible pop).
                     if (WantedForAdoption(h, states)) continue;

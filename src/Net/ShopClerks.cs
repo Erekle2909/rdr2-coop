@@ -31,6 +31,10 @@ namespace RDR2Coop.Net
         /// behind the counter; a few steps for walking round it).</summary>
         public const float SameModelReach = 4f;
 
+        /// <summary>A town's persistent character counts as our clerk only this close to us, while a shop script runs:
+        /// the clerk behind the counter of the shop we stand in, not the town's bartenders, sheriff and townsfolk.</summary>
+        public const float PersistentReach = 12f;
+
         /// <summary>Another model this close is still the clerk (a shop whose clerk differs between the two games'
         /// story points): nobody else stands on the clerk's very spot.</summary>
         public const float AnyModelReach = 1.2f;
