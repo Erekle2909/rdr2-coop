@@ -770,7 +770,7 @@ namespace RDR2Coop.Mod
             if (_gapCount > 0 || _snaps > 0)
                 CoopScript.Log($"vehicles ({VehicleMode}): {_vehicles.Count} copies, gap avg {_gapSum / Math.Max(1, _gapCount):0.0} m, max {_gapMax:0.0} m, snaps {_snaps}");
             if (_spawns.Deferred > 0)
-                CoopScript.Log($"copies: {_mirrors.Count} shown; {_spawns.Deferred} new ones put off to a later frame in 10 s (up to {_spawns.MostInOneFrame} in one frame; {SpawnBudget.PerFrame} a frame, {_loadingSince.Count} models loading)");
+                CoopScript.Log($"copies: {_mirrors.Count} shown; {_spawns.Deferred} new ones put off to a later frame in 10 s (up to {_spawns.MostInOneFrame} waiting in one frame; {SpawnBudget.PerFrame} a frame, {_loadingSince.Count} models loading)");
             _spawns.Report();
             _gapSum = 0; _gapCount = 0; _gapMax = 0; _snaps = 0;
             // People copies, when the count changes: testers' logs show whether the owner's people were made here at all.

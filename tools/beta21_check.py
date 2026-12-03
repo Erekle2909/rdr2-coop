@@ -101,6 +101,10 @@ def main():
             check("solo-reload", bool(core.wait_for(r"Started script RDR2Coop\.Mod\.CoopScript", 90)))
             time.sleep(5)
             cmd("goto " + a.mission)
+            if a.mission == "list":
+                got = wait(r"go to mission: this save", 30)
+                print(got or "no mission list", flush=True)
+                return 0
             got = wait(r"go to mission: (travelling|.* is not offered)", 30)
             check("mission-travel", bool(got and "travelling" in got), got or "no go-to line")
             mission_running = wait(r"story mission running: ", 120)
@@ -157,7 +161,7 @@ def main():
             got = wait(r"disconnected: .*nothing from", 25)
             check("link-drop-14s", bool(got), got[-220:] if got else "no drop line with detail in 25 s")
             proxy.loss = 0.0
-            again = wait(r"joined 127\.0\.0\.1:%d" % PROXY_PORT, 60)
+            again = mod.wait_for(r"joined 127\.0\.0\.1:%d" % PROXY_PORT, 60, lines[mark:])
             check("link-rejoin", bool(again), again or "no rejoin in 60 s")
 
         wait(r"\Zx", 1)
