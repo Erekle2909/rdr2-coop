@@ -39,6 +39,8 @@ namespace RDR2Coop.Mod
             public uint AppliedLook;
             public uint AppliedWeapon;     // the weapon their puppet holds
             public long WeaponTryMs, WeaponWaitSince = -1;
+            public uint WeaponTrying;      // the weapon the retries below are for
+            public bool WeaponSlow;        // it wouldn't show for 5 s: try only every WeaponSlowRetryMs (#7)
             public uint LoggedWeapon;      // diagnostics (0.9.0): said once per weapon and once for aiming
             public bool LoggedAim;
             public Appearance MountLook;   // their own horse's look (saddle, coat...)
@@ -48,6 +50,7 @@ namespace RDR2Coop.Mod
             public bool CutsceneHid;
         }
 
+        const int WeaponSlowRetryMs = 10000;   // a weapon the stand-in won't take (#7): retried this often after 5 s of misses
         const int StaleWorldMs = 3000;    // bubbles: a linked game's world older than this is dropped
         const float PuppetRange = 400f;   // further than this: no puppet (the area isn't loaded)
         const ushort MountLookId = 0;     // EntityLook id meaning "the sender's own horse" (NPC ids start at 1)
@@ -1006,6 +1009,7 @@ namespace RDR2Coop.Mod
                     r.Puppet = Puppet.Spawn(st.PedModel, ENTITY.GET_ENTITY_MODEL(me.Handle), ToGame(st.Position), st.Heading, _link.NameOf(kv.Key));
                     r.AppliedLook = 0;
                     r.AppliedWeapon = 0;
+                    r.WeaponTrying = 0;   // a new stand-in gets the fast tries again
                     if (r.Puppet == null) continue;   // model still streaming; try next tick
                 }
                 // Their clothes, once we have them (only for the same model).
@@ -1020,16 +1024,24 @@ namespace RDR2Coop.Mod
                 // The weapon in their hand (the author: "add the showing of the weapons").
                 if (r.Last.Weapon != 0 && r.Last.Weapon != r.LoggedWeapon) { r.LoggedWeapon = r.Last.Weapon; Log($"{_link.NameOf(kv.Key)} holds weapon {r.Last.Weapon:X8}"); }
                 if ((r.Last.Pose & PoseFlags.Aiming) != 0 && !r.LoggedAim) { r.LoggedAim = true; Log($"{_link.NameOf(kv.Key)} aims (weapon {r.Last.Weapon:X8}; their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8})"); }
-                bool weaponChanged = r.Last.Weapon != r.AppliedWeapon && now - r.WeaponTryMs > 300;
-                bool disarmed = !weaponChanged && r.Last.Weapon != 0 && now - r.WeaponTryMs > 1000
+                // A weapon the stand-in won't take (a partner's Carbine Repeater, #7) was given and equipped again every
+                // 300 ms forever; each forced equip broke its walk, so it stood still and only jumped to catch up.
+                // After 5 s of misses it's tried every WeaponSlowRetryMs instead, and the stand-in walks unarmed meanwhile.
+                if (r.Last.Weapon != r.WeaponTrying) { r.WeaponTrying = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; }
+                bool weaponChanged = r.Last.Weapon != r.AppliedWeapon && now - r.WeaponTryMs > (r.WeaponSlow ? WeaponSlowRetryMs : 300);
+                bool disarmed = !weaponChanged && r.Last.Weapon != 0 && r.Last.Weapon == r.AppliedWeapon && now - r.WeaponTryMs > 1000
                     && (WEAPON.IS_WEAPON_A_GUN(r.Last.Weapon) || WEAPON.IS_WEAPON_BOW(r.Last.Weapon))
                     && !WEAPON.IS_WEAPON_A_GUN(Peds.CurrentWeapon(r.Puppet.Handle)) && !WEAPON.IS_WEAPON_BOW(Peds.CurrentWeapon(r.Puppet.Handle));
                 if (weaponChanged || disarmed)
                 {
                     r.WeaponTryMs = now;
-                    if (r.Puppet.ShowWeapon(r.Last.Weapon)) { r.AppliedWeapon = r.Last.Weapon; r.WeaponWaitSince = -1; }
+                    if (r.Puppet.ShowWeapon(r.Last.Weapon)) { r.AppliedWeapon = r.Last.Weapon; r.WeaponWaitSince = -1; r.WeaponSlow = false; }
                     else if (r.WeaponWaitSince < 0) r.WeaponWaitSince = now;
-                    else if (now - r.WeaponWaitSince > 5000) { Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}); still trying"); r.WeaponWaitSince = long.MaxValue / 2; }
+                    else if (!r.WeaponSlow && now - r.WeaponWaitSince > 5000)
+                    {
+                        Log($"weapon {r.Last.Weapon:X8} for {_link.NameOf(kv.Key)} not shown in 5 s (asset loaded {WEAPON._HAS_WEAPON_ASSET_LOADED(r.Last.Weapon)}, their stand-in holds {Peds.CurrentWeapon(r.Puppet.Handle):X8}); trying every {WeaponSlowRetryMs / 1000} s, the stand-in walks unarmed meanwhile");
+                        r.WeaponSlow = true;
+                    }
                 }
                 // Set friendly fire / combat flags BEFORE Follow() so AimShots starts with the right relationship group on tick 1.
                 bool ff = FriendlyFireRules.Mutual(Sync.FriendlyFire, r.Last.Pose);
