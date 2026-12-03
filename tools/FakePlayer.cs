@@ -247,6 +247,7 @@ static class FakePlayer
         bool dlgSent = false; long lastDlg = 0;
         bool objective = owner && mode == "objective";
         bool gauntlet = owner && mode == "gauntlet";
+        bool crowd = owner && mode == "crowd";   // owner crowd: 13 people walk round you and a coach, nobody hostile (spawn pacing)
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
         bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective);   // markers: the party without the cycle
         byte gauntletGuest = 0; Vec3? gauntletGuestPos = null; long gauntletStart = -1;
@@ -1176,7 +1177,7 @@ static class FakePlayer
                     var a = anchor.Value;
                     npcAngle += 1.4 / 10.0 * 0.05;
                     var list = new List<EntityState>();
-                    int walkerCount = gauntlet ? 13 : 4;
+                    int walkerCount = gauntlet || crowd ? 13 : 4;
                     for (ushort i = 1; i <= walkerCount; i++)
                     {
                         double t = npcAngle + i * (2 * Math.PI / walkerCount);
@@ -1200,7 +1201,7 @@ static class FakePlayer
                         if (!b.Dead) b.Action = EntityAction.Fighting;
                         list.Add(b);
                     }
-                    else if (!gauntlet)
+                    else if (!gauntlet && !crowd)
                     {
                         bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
                         if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }

@@ -147,6 +147,7 @@ namespace RDR2Coop.Mod
                 _lastRagdoll = now;
                 PED.SET_PED_TO_RAGDOLL(me.Handle, 4000, 4000, 0, false, false, null);
             }
+            if (TestBridge.HandBackUntil != 0 && unchecked(System.Environment.TickCount - TestBridge.HandBackUntil) < 0) PLAYER.SET_PLAYER_CONTROL(Game.Player.Handle, true, 0, false);   // test bridge: a mission script's every-frame hand-back
             // Something handed our controls back (the mission party after a cutscene): still down. Some mission scripts
             // (mudtown1, rcm_down1) hand them back every frame: taking them away each frame fought the script and wrote
             // a log line a frame (13 000 lines on 10 installs, 3 Dec logs). After the first time the script keeps its

@@ -25,6 +25,11 @@ namespace RDR2Coop.Mod
         /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short
         /// fall), as the local game does in a fight. Set by CoopScript; returns a line for the log.</summary>
         public static Func<int, string> BumpCopies;
+        /// <summary>down: puts our player down as a hit would (set by CoopScript).</summary>
+        public static Action<string> GoDown;
+        /// <summary>handback &lt;s&gt;: until this Environment.TickCount, our controls are handed back every frame, as some
+        /// mission scripts do (DownState must keep a downed player down without fighting it each frame).</summary>
+        public static int HandBackUntil;
 
         public sealed class Snapshot
         {
@@ -116,6 +121,18 @@ namespace RDR2Coop.Mod
                     break;
                 case "vehicle":   // vehicle <model>: one parked 7 m ahead of us (a wagon for the partner bot's "driver" mode)
                     if (parts.Length >= 2) SpawnVehicle(parts[1]);
+                    break;
+                case "down":   // down: our player goes down (a partner can revive; up when no fight is near for 10 s)
+                    CoopScript.Log("test bridge: down");
+                    GoDown?.Invoke("test bridge");
+                    break;
+                case "handback":   // handback [seconds]: our controls handed back every frame for this long, like a mission script
+                    {
+                        int secs = 6;
+                        if (parts.Length >= 2) int.TryParse(parts[1], out secs);
+                        HandBackUntil = Environment.TickCount + secs * 1000;
+                        CoopScript.Log($"test bridge: handback {secs} s");
+                    }
                     break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
