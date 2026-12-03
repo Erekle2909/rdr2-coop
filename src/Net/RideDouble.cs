@@ -20,5 +20,32 @@ namespace RDR2Coop.Net
         // A player who can carry someone behind them: in the saddle, not down or dead.
         public static bool CanCarry(PlayerState rider) =>
             rider.Mounted && (rider.Flags & (StateFlags.Downed | StateFlags.Dead)) == 0;
+
+        // Behind a partner, their horse here is ridden after their game's by orders alone, and an order can stall
+        // (a fence, a rock, a wall in the way): the horse stood still on the passenger's screen while the real one
+        // rode on, and getting off left them wherever it had stopped (a tester, 3 Dec). Past CatchUpGap for
+        // CatchUpAfterMs, or past SnapGap at once, it is put where theirs is, at most once a second.
+        public const float CatchUpGap = 8f, SnapGap = 30f;
+        public const long CatchUpAfterMs = 1500, CatchUpEveryMs = 1000;
+
+        // farSince: when the gap last went past CatchUpGap (-1 = it isn't), kept up to date here.
+        public static bool CatchUp(float gap, ref long farSince, long lastCatchUp, long now)
+        {
+            if (gap <= CatchUpGap) { farSince = -1; return false; }
+            if (farSince < 0) farSince = now;
+            if (now - lastCatchUp < CatchUpEveryMs) return false;
+            if (gap < SnapGap && now - farSince < CatchUpAfterMs) return false;
+            farSince = -1;
+            return true;
+        }
+
+        // The passenger seat to put us in on a partner's wagon: the first free one (seats 0..), or -1. occupied(seat)
+        // says whether someone sits there. Never the driver's seat (-1): the game's own key there pulled the driver out.
+        public static int FreePassengerSeat(int seats, System.Func<int, bool> occupied)
+        {
+            for (int seat = 0; seat < seats; seat++)
+                if (!occupied(seat)) return seat;
+            return -1;
+        }
     }
 }

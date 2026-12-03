@@ -147,7 +147,9 @@
 //   (WeaponsMode below): its stand-in's hand should change once per weapon, never cycle.
 // park: tests their horse waiting where they leave it (ParkTest below); park-stay
 //   gets off once for good (its horse should go after 10 minutes).
-// double: ride double. On foot, you find it waiting on its horse 3 m from you:
+// owner wagon: its stand-in drives a stagecoach parked 8 m west of you (an NPC in seat 0); press F by it: you should
+//   be put in a free passenger seat (not pull it off the reins), and 5 s later it drives a 25 m circle with you aboard.
+// double: ride double ("double jump": 12 s into the ride its horse is suddenly 40 m on). On foot, you find it waiting on its horse 3 m from you:
 //   press F next to the horse (or your RideDouble key) to sit behind it; it
 //   walks a 10 m circle with you for 30 s, gets off (you should be put down
 //   too) and is back on its horse 10 s later. On your own horse, it sits behind
@@ -238,6 +240,10 @@ static class FakePlayer
         Vec3? onMarker = null; bool joinedSaid = false;
         long lastMarkers = -3000, lastAsk = -15000;
         bool down = owner && args.Length > 4 && args[4] == "down";
+        // owner wagon: its stand-in drives the coach (an NPC sits in seat 0); parked 8 m from you until you're aboard, then
+        // round its circle. F by the coach should seat you in a free passenger seat, never pull it off the reins.
+        bool wagonRide = owner && mode == "wagon";
+        Vec3? wagonAt = null; long wagonBoarded = -1; double wagonAngle = 0;
         // owner nemesis: acts as a host whose enRage sends a far-away ambush plan
         // to the other player (who must be a guest: press Insert after this joins).
         bool nemesis = owner && args.Length > 4 && args[4] == "nemesis";
@@ -450,7 +456,7 @@ static class FakePlayer
 
         float speed = mode == "ride" ? 7f : mode == "run" ? 4f : mode == "tables" ? 0f : 1.4f;   // at a table it stands still
         uint horseModel = ToolUtil.Joaat("a_c_horse_morgan_bay");
-        var dbl = mode == "double" ? new DoubleRide { Speed = args.Contains("fast") ? 7f : 2f, Throw = args.Contains("throw") } : null;   // "double fast": canters you round (7 m/s); "throw": thrown off 15 s into the ride   // "double fast": canters you round (7 m/s)
+        var dbl = mode == "double" ? new DoubleRide { Speed = args.Contains("fast") ? 7f : 2f, Throw = args.Contains("throw"), Jump = args.Contains("jump") } : null;   // "double fast": canters you round (7 m/s); "throw": thrown off 15 s into the ride   // "double fast": canters you round (7 m/s)
         int fishing = -1;   // activity: 1 rod in hand, 0 put away (as last announced)
         // ride: copy the real player's own horse (breed, saddle, coat) once they send its look,
         // and send that look back as ours, so they see their own horse under us.
@@ -537,6 +543,7 @@ static class FakePlayer
                     var a = anchor ?? centre;
                     s.Position = new Vec3(a.X + 8, a.Y, a.Z);
                     s.Heading = 270;
+                    if (wagonRide && wagonAt.HasValue) { s.Position = wagonAt.Value; s.VehicleId = 100; s.VehicleOwner = link.MyId; s.Seat = -1; }
                     if (gauntlet && gauntletGuest != 0 && gauntletGuestPos.HasValue && link.IAmHost)
                     {
                         s.Flags |= StateFlags.InMission;
@@ -1140,7 +1147,17 @@ static class FakePlayer
                     }
                     // A stagecoach (or blipped mission wagon in gauntlet) circling at 4 m/s, 2 NPCs aboard.
                     double c = npcAngle * 4.0 / 1.4 * 10.0 / 25.0;
-                    var cvel = new Vec3(-4f * (float)Math.Sin(c), 4f * (float)Math.Cos(c), 0);
+                    float cspeed = 4f;
+                    if (wagonRide)
+                    {
+                        bool aboard = otherState.Value.VehicleId == 100;
+                        if (aboard && wagonBoarded < 0) { wagonBoarded = now; Console.WriteLine($"{DateTime.Now:HH:mm:ss} wagon: you're aboard (seat {otherState.Value.Seat}): driving round in 5 s"); }
+                        if (!aboard && wagonBoarded >= 0) { wagonBoarded = -1; Console.WriteLine($"{DateTime.Now:HH:mm:ss} wagon: you got off: parked again"); }
+                        if (wagonBoarded >= 0 && now - wagonBoarded > 5000) wagonAngle += 4.0 / 25.0 * 0.05;
+                        else cspeed = 0f;
+                        c = wagonAngle - Math.PI;   // parked on the circle's west side (8 m west of you, below)
+                    }
+                    var cvel = new Vec3(-cspeed * (float)Math.Sin(c), cspeed * (float)Math.Cos(c), 0);
                     float cyaw = (float)(Math.Atan2(cvel.Y, cvel.X) * 180 / Math.PI - 90);
                     var coach = new VehicleState
                     {
@@ -1151,9 +1168,15 @@ static class FakePlayer
                         Position = new Vec3(a.X + 25f * (float)Math.Cos(c), a.Y + 25f * (float)Math.Sin(c), a.Z),
                         Rotation = new Vec3(0, 0, cyaw), Velocity = cvel,
                     };
+                    if (wagonRide)   // the circle's centre 17 m east, so the parked coach stands 8 m west of you
+                    {
+                        coach.Position = new Vec3(a.X + 17f + 25f * (float)Math.Cos(c), a.Y + 25f * (float)Math.Sin(c), a.Z);
+                        wagonAt = coach.Position;
+                    }
                     ushort drvId = (ushort)(gauntlet ? 14 : 6), psgId = (ushort)(gauntlet ? 15 : 7);
                     foreach (var (id, seat) in new[] { (drvId, (sbyte)-1), (psgId, (sbyte)0) })
                     {
+                        if (wagonRide && seat == -1) continue;   // our own stand-in drives
                         var p = Npc(id, otherState.Value.PedModel, coach.Position, cyaw, cvel, damage, EntityFlags.None, 0, 0, 0);
                         p.VehicleId = 100;
                         p.Seat = seat;
@@ -1523,6 +1546,8 @@ sealed class DoubleRide
 {
     public float Speed = 2f;
     public bool Throw;
+    public bool Jump;         // "double jump": 12 s into the ride its horse is suddenly 40 m on (as if yours had stalled behind a fence)
+    bool _jumped;
     enum Phase { Wait, Carry, Off, Behind, Down }
     Phase _phase;
     long _since = -1;
@@ -1558,6 +1583,12 @@ sealed class DoubleRide
         if (_phase == Phase.Carry)
         {
             _angle += Speed / 10.0 * 0.033;   // Speed m/s round 10 m, at ~30 states a second
+            if (Jump && !_jumped && t > 12000)
+            {
+                _jumped = true;
+                _centre = new Vec3(_centre.X + 40f, _centre.Y, _centre.Z);
+                Console.WriteLine(DateTime.Now.ToString("HH:mm:ss ") + "jumped 40 m on: my horse in your game should catch up at once, with you still behind me");
+            }
             _at = new Vec3(_centre.X + 10f * (float)Math.Cos(_angle), _centre.Y + 10f * (float)Math.Sin(_angle), _centre.Z);
             s.Velocity = new Vec3(-Speed * (float)Math.Sin(_angle), Speed * (float)Math.Cos(_angle), 0);
             s.Heading = (float)((Math.Atan2(s.Velocity.Y, s.Velocity.X) * 180 / Math.PI - 90 + 360) % 360);

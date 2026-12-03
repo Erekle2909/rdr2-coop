@@ -716,7 +716,7 @@ namespace RDR2Coop.Mod
         }
 
         // The ground under a point (searching from a little above it), else the point.
-        static unsafe Vector3 OnGround(Vector3 p)
+        internal static unsafe Vector3 OnGround(Vector3 p)
         {
             float z = 0f;
             return MISC.GET_GROUND_Z_FOR_3D_COORD(p.X, p.Y, p.Z + 5f, &z, false) ? new Vector3(p.X, p.Y, z) : p;
