@@ -363,6 +363,8 @@ static class FakePlayer
         {
             if (other == 0) Console.WriteLine($"player {from} is at {s.Position}");
             other = from;
+            if (otherState.HasValue && otherState.Value.Shots != s.Shots)
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} player {from} fired: shot counter {otherState.Value.Shots} -> {s.Shots} (weapon {s.Weapon:X8})");   // their shots reach us
             otherState = s;
             if (gauntlet && from == gauntletGuest) gauntletGuestPos = s.Position;
             if (down && (s.Flags & StateFlags.Downed) != 0 && otherDownSince < 0)

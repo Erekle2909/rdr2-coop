@@ -32,12 +32,14 @@ namespace RDR2Coop.Mod
         }
 
         public void Clear() => _pending = 0;
+        public bool Idle => _pending == 0;
 
         // Fires at most one queued bullet this tick: from the gun in the shooter's hand at
         // `target` (spread in metres at the target). The weapon must already be in its hand.
-        public void Tick(int ped, uint weapon, Vector3 target, float spread, long now)
+        // True when a bullet left this tick.
+        public bool Tick(int ped, uint weapon, Vector3 target, float spread, long now)
         {
-            if (_pending <= 0 || now < _nextMs || !Peds.Exists(ped)) return;
+            if (_pending <= 0 || now < _nextMs || !Peds.Exists(ped)) return false;
             _pending--;
             _nextMs = now + IntervalMs;
             int gun = WEAPON.GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, 0);
@@ -54,6 +56,7 @@ namespace RDR2Coop.Mod
                                       (float)(_rng.NextDouble() * 2 - 1) * spread,
                                       (float)(_rng.NextDouble() * 2 - 1) * spread * 0.5f);
             MISC.SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from, target, 0, true, weapon, ped, true, false, BulletSpeed, false);
+            return true;
         }
 
         // Where a shot goes when the shooter wasn't aiming (hip fire): ahead of them.

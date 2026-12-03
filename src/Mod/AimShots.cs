@@ -15,14 +15,24 @@ namespace RDR2Coop.Mod
     {
         static byte _shots;
         static bool _wasShooting;
+        static int _counted;     // diagnostics: shots counted since the last log line
+        static long _loggedMs;
 
         // Every frame: IS_PED_SHOOTING is true only around the frame a shot leaves.
-        public static void CountShots(int me)
+        public static void CountShots(int me, long now)
         {
             if (!Visuals.Aiming) return;
             bool shooting = PED.IS_PED_SHOOTING(me);
-            if (shooting && !_wasShooting) _shots++;
+            if (shooting && !_wasShooting) { _shots++; _counted++; }
             _wasShooting = shooting;
+            // Partners saw us aim but never heard a shot (report of 3 Dec, no log): say that our shots are counted,
+            // at most once a minute, so a log tells a shot never sent apart from one sent and not shown.
+            if (_counted > 0 && now - _loggedMs > 60000)
+            {
+                CoopScript.Log($"our shots: {_counted} sent since the last line (weapon {Peds.CurrentWeapon(me):X8})");
+                _counted = 0;
+                _loggedMs = now;
+            }
         }
 
         // Once Weapon is filled in.
@@ -198,13 +208,31 @@ namespace RDR2Coop.Mod
             int fired = Shots.NewShots(_lastShots, s.Shots);
             _lastShots = s.Shots;
             _fire.Add(fired);
+            _heard += fired;
             uint held = Peds.CurrentWeapon(ped);
-            if (held == 0 || !(WEAPON.IS_WEAPON_A_GUN(held) || WEAPON.IS_WEAPON_BOW(held))) { _fire.Clear(); return false; }
-            var target = (s.Pose & PoseFlags.Aiming) != 0 && (s.AimAt.X != 0f || s.AimAt.Y != 0f)
-                ? CoopScript.ToGame(s.AimAt)
-                : Gunfire.HipFireTarget(s.Position, s.Heading);
-            _fire.Tick(ped, held, target, 0.15f, now);
+            if (held == 0 || !(WEAPON.IS_WEAPON_A_GUN(held) || WEAPON.IS_WEAPON_BOW(held)))
+            {
+                _dropped += fired;
+                _fire.Clear();
+            }
+            else
+            {
+                var target = (s.Pose & PoseFlags.Aiming) != 0 && (s.AimAt.X != 0f || s.AimAt.Y != 0f)
+                    ? CoopScript.ToGame(s.AimAt)
+                    : Gunfire.HipFireTarget(s.Position, s.Heading);
+                if (_fire.Tick(ped, held, target, 0.15f, now)) _shown++;
+            }
+            // Diagnostics (report of 3 Dec: aiming seen, shots neither seen nor heard): at most once a minute,
+            // how many of their shots arrived, how many became bullets here and how many found no gun in the hand.
+            if (_heard > 0 && now - _shotsLoggedMs > 60000 && _fire.Idle)
+            {
+                CoopScript.Log($"partner shots: {_heard} arrived, {_shown} shown, {_dropped} dropped (their weapon {s.Weapon:X8}, the stand-in holds {held:X8})");
+                _heard = _shown = _dropped = 0;
+                _shotsLoggedMs = now;
+            }
             return fired > 0;
         }
+        int _heard, _shown, _dropped;
+        long _shotsLoggedMs;
     }
 }
