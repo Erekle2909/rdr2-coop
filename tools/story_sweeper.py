@@ -48,8 +48,13 @@ def backup_saves(out):
     return done
 
 
+# Replays that leave the game where Cancel Mission can't reach (round 7): winter1 stays on a black screen with no fail
+# screen; finale3 runs into the credits. Asked for by name they still run.
+SKIP_BY_DEFAULT = {"winter1", "finale3"}
+
+
 def pick(story, a):
-    ok = [m for m in story if m.get("done") and m.get("replayable")]
+    ok = [m for m in story if m.get("done") and m.get("replayable") and m["name"] not in SKIP_BY_DEFAULT]
     if a.missions:
         want = [w.strip().lower() for w in a.missions.split(",") if w.strip()]
         return [m for m in story if m["name"].lower() in want]
@@ -189,12 +194,12 @@ def sweep_one(m, a, out, bot_cls):
                 rec["result"] = "stuck"
                 rec["notes"].append(f"no progress for {a.stuck_secs:.0f} s (last action: {action})")
                 dump("stuck")
-                skip(rec, d)
+                skip(rec, d, bot)
                 break
             if time.time() - start > a.mission_secs:
                 rec["result"] = "time limit"
                 dump("time-limit")
-                skip(rec, d)
+                skip(rec, d, bot)
                 break
     finally:
         rec["secs"] = round(time.time() - start)
@@ -227,9 +232,12 @@ def alive():
     raise BridgeLost("the dev bridge stopped answering (mod script aborted? see RDR2Coop.Core.log)")
 
 
-def skip(rec, d):
+def skip(rec, d, bot=None):
     """Fail the mission on purpose and press Cancel Mission on the fail screen (through the bridge: the screen
     ignores synthetic keys), which ends the replay and brings the story back."""
+    if bot is not None:   # with a guest in the session the co-op "down" state takes the death instead of the mission
+        bot.quit()
+        time.sleep(3)
     t = time.time()
     while time.time() - t < 120:   # a death during a cutscene is ignored: wait for gameplay
         r = b.call("POST", "/mission/fail")
