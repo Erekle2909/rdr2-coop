@@ -179,6 +179,7 @@ static class FakePlayer
         for (int i = 0; i < rawArgs.Length; i++)
         {
             if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { customName = rawArgs[++i]; continue; }
+            if (rawArgs[i] == "--clerk-model" && i + 1 < rawArgs.Length && uint.TryParse(rawArgs[i + 1], System.Globalization.NumberStyles.HexNumber, null, out uint cm)) { ShopMode.ClerkModel = cm; i++; continue; }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
@@ -1102,7 +1103,19 @@ static class FakePlayer
                     }));
                 }
 
-                if (owner && !quiet && !hostworld && anchor != null && otherState != null && now - lastWorld >= 50)
+                // Shop check (mode "shop", owner): the host's copy of the guest's shop clerk (same model, by the guest at
+                // the counter: the guest keeps its own clerk and makes no copy) and a calm townsman to focus and greet.
+                if (owner && mode == "shop" && otherState != null && now - lastWorld >= 100)
+                {
+                    lastWorld = now;
+                    if (ShopMode.At == null) { ShopMode.At = otherState.Value.Position; Console.WriteLine($"shop: clerk {ShopMode.ClerkModel:X8} and a townsman placed by the guest at {ShopMode.At}"); }
+                    var at = ShopMode.At.Value;
+                    var shopList = new List<EntityState>();
+                    if (ShopMode.ClerkModel != 0) shopList.Add(Npc(1, ShopMode.ClerkModel, new Vec3(at.X + 0.8f, at.Y, at.Z), 90, new Vec3(0, 0, 0), damage, EntityFlags.None, 0, 0, 0));
+                    shopList.Add(Npc(2, ToolUtil.Joaat("a_m_m_valtownfolk_01"), new Vec3(at.X - 2.5f, at.Y + 1.5f, at.Z), 270, new Vec3(0, 0, 0), damage, EntityFlags.None, 0, 0, 0));
+                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = shopList, Vehicles = new List<VehicleState>() });
+                }
+                else if (owner && !quiet && !hostworld && anchor != null && otherState != null && now - lastWorld >= 50)
                 {
                     lastWorld = now;
                     var a = anchor.Value;
@@ -1589,3 +1602,8 @@ static class WeaponsMode
     };
 }
 
+static class ShopMode
+{
+    public static uint ClerkModel;
+    public static Vec3? At;
+}
