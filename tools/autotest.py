@@ -556,7 +556,10 @@ def tier_guest_writhe(expect_ini_prefix=None, watch_s=60.0):
 
         record(results, "guest-join", joined, 0.0, "joined the bot host")
         record(results, "people-placed", placed, 0.0, "3 at 0% + 1 healthy by the guest")
-        record(results, "writhing-copies-stay-alive", len(died) <= 2, 0.0,
+        counts = [int(m.group(1)) for l in mod_lines for m in [re.search(r"people: (\d+) copies of the owner's", l)] if m]
+        record(results, "copies-made", bool(counts) and max(counts) >= 4, 0.0,
+               f"most people copies at once: {max(counts) if counts else 0} (need 4)")
+        record(results, "writhing-copies-stay-alive", bool(counts) and max(counts) >= 4 and len(died) <= 2, 0.0,
                f"{len(died)} own deaths in {watch_s:.0f} s by copy {by_copy}, {len(fresh)} fresh respawns")
         record(results, "live-log-clean", not errs, 0.0, errs[0][:120] if errs else f"0 errors in {len(mod_lines)} lines")
     finally:

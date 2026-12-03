@@ -1114,8 +1114,9 @@ static class FakePlayer
                 // Copy health floor check (mode "writhe", owner): people of the host's that live at 0% (shot and writhing)
                 // next to the guest: one down and limp, one standing, one limp 5 m up (the copy is put back up there and
                 // drops again), and a healthy one to compare. Copies held at 1 health died on the guest's side over and over.
-                if (owner && mode == "writhe" && otherState != null && now - lastWorld >= 100)
+                if (owner && mode == "writhe" && otherState != null)
                 {
+                    if (now - lastWorld < 100) goto writheSent;   // only this world: the usual walkers use the same ids
                     lastWorld = now;
                     if (WritheAt == null) { WritheAt = otherState.Value.Position; Console.WriteLine($"writhe: 3 people at 0% (down, standing, falling) and 1 healthy by the guest at {WritheAt}"); }
                     var at = WritheAt.Value;
@@ -1129,6 +1130,7 @@ static class FakePlayer
                     w2.HealthPct = 0;
                     w3.HealthPct = 0; w3.Action = EntityAction.Ragdoll;
                     link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = new List<EntityState> { w1, w2, w3, w4 }, Vehicles = new List<VehicleState>() });
+                    writheSent:;
                 }
                 // Shop check (mode "shop", owner): the host's copy of the guest's shop clerk (same model, by the guest at
                 // the counter: the guest keeps its own clerk and makes no copy) and a calm townsman to focus and greet.

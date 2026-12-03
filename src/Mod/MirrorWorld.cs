@@ -745,7 +745,15 @@ namespace RDR2Coop.Mod
             if (_gapCount > 0 || _snaps > 0)
                 CoopScript.Log($"vehicles ({VehicleMode}): {_vehicles.Count} copies, gap avg {_gapSum / Math.Max(1, _gapCount):0.0} m, max {_gapMax:0.0} m, snaps {_snaps}");
             _gapSum = 0; _gapCount = 0; _gapMax = 0; _snaps = 0;
+            // People copies, when the count changes: testers' logs show whether the owner's people were made here at all.
+            int people = _mirrors.Count, down = _mirrors.Values.Count(x => ENTITY.IS_ENTITY_DEAD(x.Ped));
+            if (people != _statsPeople || down != _statsDown)
+            {
+                _statsPeople = people; _statsDown = down;
+                CoopScript.Log($"people: {people} copies of the owner's ({down} down here)");
+            }
         }
+        int _statsPeople = -1, _statsDown = -1;
 
         // Driving style for the copies' drivers (GTA-family "normal").
         public static int DriveMode = 786603;
