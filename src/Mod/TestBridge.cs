@@ -96,6 +96,13 @@ namespace RDR2Coop.Mod
                     RideDouble.TestPress = true;
                     CoopScript.Log("test bridge: ride");
                     break;
+                case "out":   // out: out of any vehicle or off any horse at once, on foot where we are
+                    {
+                        int me = PLAYER.PLAYER_PED_ID();
+                        TASK.CLEAR_PED_TASKS_IMMEDIATELY(me, false, true);
+                        CoopScript.Log($"test bridge: out (in a vehicle {PED.IS_PED_IN_ANY_VEHICLE(me, false)}, on a mount {PED.IS_PED_ON_MOUNT(me)})");
+                    }
+                    break;
                 case "vehicle":   // vehicle <model>: one parked 7 m ahead of us (a wagon for the partner bot's "driver" mode)
                     if (parts.Length >= 2) SpawnVehicle(parts[1]);
                     break;
