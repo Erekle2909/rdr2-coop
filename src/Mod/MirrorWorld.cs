@@ -949,7 +949,11 @@ namespace RDR2Coop.Mod
                 foreach (var n in ShopClerks.Scripts) _shopScripts.Add(MISC.GET_HASH_KEY(n));
             }
             ulong* arg = stackalloc ulong[4];
-            return _shopScripts.Contains(ENTITY._GET_ENTITY_SCRIPT(h, arg));
+            if (_shopScripts.Contains(ENTITY._GET_ENTITY_SCRIPT(h, arg))) return true;
+            // Most clerks aren't the shop script's own: shop_general and the rest never create a ped, they look up the
+            // town's persistent character (VAL_GENERAL_STORE, ...) by its model (_GET_PED_INDEX_FROM_PERSCHAR_HASH in the
+            // 1491.50 scripts). Such a ped is the clerk when the game hands back this very ped for its model.
+            return PED._GET_PED_INDEX_FROM_PERSCHAR_HASH(ENTITY.GET_ENTITY_MODEL(h), 0) == h;
         }
 
         // Kept at the counter, seen and solid: never hidden (that left the guest a shop with nobody to buy from).
@@ -1112,6 +1116,7 @@ namespace RDR2Coop.Mod
                         else if (Hide(h)) hid++;
                         continue;
                     }
+                    if (IsShopClerk(h)) { KeepClerk(h); continue; }   // a town's persistent clerk: never deleted
                     // The owner's snapshot has this very person here (same model, right spot, no copy yet):
                     // kept for Update to bind as the mirror (v14: the old delete + spawn was the visible pop).
                     if (WantedForAdoption(h, states)) continue;
