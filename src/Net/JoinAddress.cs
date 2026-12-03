@@ -87,7 +87,7 @@ namespace RDR2Coop.Net
         {
             string h = (host ?? "").Length > 40 ? host.Substring(0, 40) : host;
             return IsPlayit(host)
-                ? $"Co-op: can't find {h}. Check the spelling, or ask the host for their Playit address again (it changes if they made a new tunnel)."
+                ? $"Co-op: can't find {h}. Check the spelling, or ask the host for their Playit address again (a new tunnel gets a new one)."
                 : $"Co-op: can't find {h}. Check the spelling of the address the host gave you.";
         }
 
