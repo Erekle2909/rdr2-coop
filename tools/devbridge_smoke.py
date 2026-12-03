@@ -106,6 +106,11 @@ def finish(results, out, a):
     b.call("POST", "/act/combat", {"action": "stop"})
     b.call("POST", "/world/clear")
     b.call("POST", "/world/env", {"godmode": "0", "clearWanted": "1"})   # shooting lawmen is a crime: no bounty left behind
+    if results and results[0][1]:   # the bridge answered: the cleanup must have taken
+        after = b.call("GET", "/state").get("player") or {}
+        ok = after.get("wantedScore") == 0 and after.get("bounty") == 0 and not after.get("godmode") and not after.get("dead")
+        results.append(("cleanup: no wanted level, no bounty, god mode off, alive", ok, json.dumps(after)))
+        print(("PASS " if ok else "FAIL ") + results[-1][0], flush=True)
     if not a.keep_on:
         b.bridge_off()
     failed = [r for r in results if not r[1]]
