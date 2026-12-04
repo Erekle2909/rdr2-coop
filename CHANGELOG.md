@@ -3,6 +3,14 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.23 (beta, 4 Dec 2026) - protocol 14
+
+- F10 shows how friends join again: Session > "Invite friends" lists your addresses and Enter copies the best one
+  to paste in a chat; pressing F10 once shows it as its own note. Since beta.20 the address was cut off the end of
+  the status note. Guests get "Join a friend by address" on the Session tab, and the Games tab explains there is no
+  public server list and that F joins by address.
+- Testers can switch on a local developer bridge, a watchdog and controllable test players. All are off for players.
+
 ## 0.9.0-beta.22 (beta, 4 Dec 2026) - protocol 14
 
 - Bigger gunfights for guests: up to 192 of the host's people (was 48), out to 424 m (was 120 m). People in a

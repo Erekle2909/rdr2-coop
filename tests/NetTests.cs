@@ -2388,7 +2388,7 @@ static partial class NetTests
 
     static void JoinAddressTests()
     {
-        Check(JoinAddress.TrySplit("woody-sensing.tun.ply.gg:27502", 27460, out var h, out var p) && h == "woody-sensing.tun.ply.gg" && p == 27502, "playit name:port");
+        Check(JoinAddress.TrySplit("example-name.tun.ply.gg:27502", 27460, out var h, out var p) && h == "example-name.tun.ply.gg" && p == 27502, "playit name:port");
         Check(JoinAddress.TrySplit(" 100.101.102.103 ", 27460, out h, out p) && h == "100.101.102.103" && p == 27460, "tailscale IP, default port");
         Check(JoinAddress.TrySplit("86.12.34.56:27461", 27460, out h, out p) && h == "86.12.34.56" && p == 27461, "IP:port");
         Check(JoinAddress.TrySplit("udp://name.ply.gg:5000/", 27460, out h, out p) && h == "name.ply.gg" && p == 5000, "udp:// and a slash pasted along");
@@ -2396,15 +2396,29 @@ static partial class NetTests
         Check(JoinAddress.TrySplit("fd7a:115c::1", 27460, out h, out p) && h == "fd7a:115c::1" && p == 27460, "bare v6");
         Check(!JoinAddress.TrySplit("Erekle's game", 27460, out _, out _), "a room name isn't an address");
         Check(!JoinAddress.TrySplit("name.ply.gg:99999", 27460, out _, out _) && !JoinAddress.TrySplit(":27460", 27460, out _, out _) && !JoinAddress.TrySplit("", 27460, out _, out _), "bad port, no host, empty");
-        Check(JoinAddress.LooksLikeAddress("woody-sensing.tun.ply.gg:27502") && JoinAddress.LooksLikeAddress("100.64.1.2") && JoinAddress.LooksLikeAddress("x.ply.gg")
+        Check(JoinAddress.LooksLikeAddress("example-name.tun.ply.gg:27502") && JoinAddress.LooksLikeAddress("100.64.1.2") && JoinAddress.LooksLikeAddress("x.ply.gg")
               && JoinAddress.LooksLikeAddress("pc.tail1234.ts.net"), "addresses the search joins directly");
         Check(!JoinAddress.LooksLikeAddress("Erekle") && !JoinAddress.LooksLikeAddress("erekle game") && !JoinAddress.LooksLikeAddress("v1.2"), "room names stay a search");
         Check(JoinAddress.IsTailscale(IPAddress.Parse("100.64.0.1")) && JoinAddress.IsTailscale(IPAddress.Parse("100.127.255.254"))
               && !JoinAddress.IsTailscale(IPAddress.Parse("100.128.0.1")) && !JoinAddress.IsTailscale(IPAddress.Parse("192.168.1.2")), "Tailscale's range");
-        var f = JoinAddress.ForFriends("woody-sensing.tun.ply.gg:27502", "100.80.1.2", null, 27460);
-        Check(f.Count == 2 && f[0] == "Playit/tunnel: woody-sensing.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
+        var f = JoinAddress.ForFriends("example-name.tun.ply.gg:27502", "100.80.1.2", null, 27460);
+        Check(f.Count == 2 && f[0] == "Playit/tunnel: example-name.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
         Check(JoinAddress.ForFriends("", null, "86.1.2.3", 27460).Single() == "internet: 86.1.2.3:27460", "only the opened port");
         Check(JoinAddress.ForFriends("not an address!", null, null, 27460).Count == 0, "a junk ShareAddress is left out");
+        // F10 menu "Invite friends" and the status note (beta.20's notes box cut notes at 90 letters, hiding the addresses).
+        var inv = new System.Collections.Generic.List<string> { "Playit/tunnel: abcdefgh-ijklmnop.gl.at.ply.gg:12345", "Tailscale: 100.80.1.2:27460", "direct (no Playit needed): 86.1.2.3:51000", "internet: [2001:db8::1]:27460" };
+        Check(JoinAddress.AddressOf(inv[0]) == "abcdefgh-ijklmnop.gl.at.ply.gg:12345" && JoinAddress.AddressOf(inv[2]) == "86.1.2.3:51000"
+              && JoinAddress.AddressOf(inv[3]) == "[2001:db8::1]:27460" && JoinAddress.AddressOf("1.2.3.4:5") == "1.2.3.4:5", "address of a friends-list entry");
+        Check(JoinAddress.InviteNote(null) == null && JoinAddress.InviteNote(new System.Collections.Generic.List<string>()) == null, "no invite note without addresses");
+        string invNote = JoinAddress.InviteNote(inv);
+        Check(FeedLines.Clean(invNote) == invNote && invNote.Contains("abcdefgh-ijklmnop.gl.at.ply.gg:12345") && invNote.Contains("+3 more"), "invite note fits the notes box whole: " + invNote);
+        Check(JoinAddress.InviteNote(new System.Collections.Generic.List<string> { inv[2] }) == "Friends join: 86.1.2.3:51000 (F10 twice: Invite friends)", "one address");
+        Check(JoinAddress.InviteLabel(inv) == "Invite friends: abcdefgh-ijklmnop.gl.at.ply.gg:12345" && JoinAddress.InviteLabel(null).StartsWith("Invite friends")
+              && JoinAddress.InviteLabel(new System.Collections.Generic.List<string> { "x: " + new string('a', 60) + ".ply.gg:1" }) == "Invite friends", "invite row label");
+        string invHelp = JoinAddress.InviteHelp(inv);
+        Check(inv.All(e => invHelp.Contains(e)) && invHelp.Contains("F10 twice") && invHelp.Contains("password"), "invite help lists every address and how to join");
+        Check(JoinAddress.InviteHelp(null).Contains("Playit") && JoinAddress.InviteHelp(null).Contains("Games tab"), "invite help with no address says what to do");
+        Check(inv.All(e => JoinAddress.TrySplit(JoinAddress.AddressOf(e), 27460, out _, out _)), "every invite address is one the F search joins");
         // Playit gives each tunnel its own public port: a Playit name on the game's port is the local port copied by mistake.
         Check(JoinAddress.PlayitPortNote("example.tun.ply.gg", 27460) is string pn && pn.Contains("name.ply.gg:12345") && pn.Length < 160, "playit name on 27460: said, short");
         Check(JoinAddress.PlayitPortNote("x.at.ply.gg", 27502) == null && JoinAddress.PlayitPortNote("100.80.1.2", 27460) == null

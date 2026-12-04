@@ -4,6 +4,7 @@
 // browser. Router and list talk happen on a background thread; the game picks
 // up what to tell the player with TakeNote() from its tick.
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -50,10 +51,17 @@ namespace RDR2Coop.Mod
         /// Tailscale is looked up each time: it can come up after the game started.</summary>
         public string FriendsJoin()
         {
+            var list = FriendsJoinList();
+            return list.Count == 0 ? null : "friends join " + string.Join(" or ", list);
+        }
+
+        /// <summary>The same addresses one by one ("Playit/tunnel: name.ply.gg:12345", ...), best first; empty when none.</summary>
+        public List<string> FriendsJoinList()
+        {
             var u = _upnp;
             var list = JoinAddress.ForFriends(_share, JoinAddress.LocalTailscale(), u != null && !Shared(u.PublicIp) ? u.PublicIp : null, _port);
             if (DirectAddress() is string d && !list.Exists(a => a.EndsWith(d))) list.Add("direct (no Playit needed): " + d);
-            return list.Count == 0 ? null : "friends join " + string.Join(" or ", list);
+            return list;
         }
 
         /// <summary>Our game port's internet address from STUN: friends join it by hole punching. Null until known.</summary>
@@ -89,8 +97,10 @@ namespace RDR2Coop.Mod
                     for (int i = 0; i < 6 && _host.Public == null; i++) { _host.AskPublic(); if (_stop.WaitOne(500)) return; }   // stopped: no more asking on a closed socket
                 if (_host.Public == null && _unreachable != null) Note(_unreachable);
                 else if (_host.Public != null) CoopScript.Log("hole punching: our port is " + _host.Public + " on the internet");
-                string friends = FriendsJoin();
-                if (friends != null && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note("Co-op server running: " + friends);
+                var friends = FriendsJoinList();
+                if (friends.Count > 0) CoopScript.Log("Co-op server running: friends join " + string.Join(" or ", friends));
+                // The notes box shows 90 letters: one address and where the rest are (the whole list cut off, beta.20 to .22).
+                if (friends.Count > 0 && (_upnp == null || Shared(_upnp.PublicIp) || _share.Length > 0)) Note(JoinAddress.InviteNote(friends));
                 if (JoinAddress.SharePortNote(_share, _port) is string shareNote) Note(shareNote);   // the wrong port matters more than the list
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 long nextRenew = clock.ElapsedMilliseconds + RenewMs, nextAnnounce = 0;
