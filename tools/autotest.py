@@ -252,6 +252,7 @@ def tier_offline():
         ("winter2-pursuit-check", [sys.executable, "tools/test_winter2_pursuit_check.py"]),
         ("checkpoint-setup", [sys.executable, "tools/test_replay_checkpoint.py"]),
         ("guest-rabbit-carry", [sys.executable, "tools/test_guest_stow_check.py"]),
+        ("rendered-bow-check", [sys.executable, "tools/test_rendered_bow.py"]),
         ("build-fakeplayer", ["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
     ]
     for name, cmd in steps:

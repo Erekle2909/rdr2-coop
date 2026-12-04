@@ -105,6 +105,7 @@ namespace RDR2Coop.Mod
         {
             bool action = q.Path.StartsWith("/act/") || q.Path.StartsWith("/world/") || q.Path.StartsWith("/mission/");
             if (!action) return null;
+            if (q.Path == "/act/bow-observation") return q.Method == "GET" ? BowObservation() : Bad("use GET");
             if (q.Path == "/mission/mud3-handoff") return q.Method == "GET" ? Mud3Handoff() : Bad("use GET");
             if (q.Method != "POST" && q.Path != "/mission/list" && q.Path != "/mission/story") return Bad("actions are POST");
             var me = Game.Player.Character;

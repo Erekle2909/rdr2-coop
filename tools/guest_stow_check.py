@@ -15,9 +15,9 @@ import time
 import rdr2_mcp as bridge
 from bots_live import Bot
 from hunting_replay import call, drive_to_rabbits
+from rendered_bow_check import BOW, run_rendered_bow
 
 RABBIT_MODEL = 0xDFB55C81
-BOW = 0x88A8505C
 
 
 def wait(read, condition, seconds, description):
@@ -255,6 +255,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wait", type=int, default=1800, help="seconds to wait for the rabbit stage")
     parser.add_argument("--replay", action="store_true", help="start and drive a completed hunting1 Story replay, then restore free roam")
+    parser.add_argument("--check-rendered-bow", action="store_true",
+                        help="draw Arthur's already equipped bow for five seconds, then shoot one regular arrow at clear ground")
     rides = parser.add_mutually_exclusive_group()
     rides.add_argument("--skip-valentine-ride", dest="skip_checkpoints", action="store_const", const=(1,),
                        help="use the offered checkpoint skip to reach Valentine, then ride with Hosea to camp (English UI and dxcam)")
@@ -264,6 +266,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.skip_checkpoints and not args.replay:
         parser.error("ride skip options require --replay")
+    if args.check_rendered_bow and not args.replay:
+        parser.error("--check-rendered-bow requires a reserved --replay")
     return args
 
 
@@ -294,6 +298,8 @@ def main():
             call("POST", "/mission/replay", {"name": "hunting1"})
             finished = story["finished"]
             drive_to_rabbits(out, args.wait, skip_with=bot, skip_checkpoints=args.skip_checkpoints)
+            if args.check_rendered_bow:
+                evidence["renderedHostBow"] = run_rendered_bow(bot, out)
         run(bot, 30 if args.replay else args.wait, evidence)
         evidence["passed"] = True
     except (OSError, RuntimeError) as exc:

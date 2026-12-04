@@ -221,6 +221,7 @@ static class ControlMode
         ServerLink link = null;
         byte other = 0;
         PlayerState? otherState = null;
+        long otherStateAt = 0;
         List<EntityState> world = null;
         var rabbit = new RabbitCarry();
         var heard = new Dictionary<string, string>();
@@ -259,7 +260,7 @@ static class ControlMode
                     hostMountPos = s.MountPosition;
                     hostMountAt = t;
                 }
-                if (other == 0 || other == from) { other = from; otherState = s; }
+                if (other == 0 || other == from) { other = from; otherState = s; otherStateAt = t; }
             };
             l.WorldReceived += (from, w, t) =>
             {
@@ -429,7 +430,7 @@ static class ControlMode
                                     "hostMountModel", (long)hostMountModel, "hostMountPos", hostMountPos, "hostMountAgeMs", now - hostMountAt);
                                 break;
                             }
-                        case "status": lastStatus = 0; break;
+                        case "status": lastStatus = now - 5001; break;
                         case "disconnect": link?.Dispose(); link = null; other = 0; otherState = null; world = null; Emit("disconnected", "reason", "asked"); break;
                         case "reconnect": link?.Dispose(); other = 0; otherState = null; world = null; connect(); break;
                         default: Emit("error", "error", "unknown command: " + cmd); break;
@@ -478,7 +479,10 @@ static class ControlMode
                 if (now - lastStatus > 5000)
                 {
                     lastStatus = now;
+                    var received = otherState.Value;
                     Emit("status", "id", (int)link.MyId, "behaviour", behaviour, "pos", pos, "player", (int)other, "playerPos", o,
+                         "playerSeq", received.Seq, "playerTimeMs", received.TimeMs, "playerStateAgeMs", now - otherStateAt,
+                         "playerWeapon", received.Weapon, "playerShots", received.Shots, "playerAiming", (received.Pose & PoseFlags.Aiming) != 0,
                          "dist", Vec3.Distance(o, pos), "downed", downed, "npcs", world?.Count ?? 0, "weapon", "0x" + weapon.ToString("X8"));
                 }
             }
