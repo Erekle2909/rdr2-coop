@@ -3,6 +3,15 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.26 (beta, 4 Dec 2026) - protocol 14
+
+- Story cutscenes no longer stop the mod: in a busy mission scene (Hosea's hunting mission, the talk before the
+  bear) the game refused the many short-lived search areas the mod made every second, and ScriptHook stopped the
+  mod (or the game closed). The mod now keeps one search area and moves it, and if the game still refuses, it
+  carries on without it. Found and checked in a played-through hunting mission with a guest.
+- Testing tools: tools/playtest.py records a played mission (scenes, the guest's stand-in, problems, F8 marks)
+  while a bot guest follows; the dev bridge reports whether each stand-in can be seen. Off unless the bridge is on.
+
 ## 0.9.0-beta.25 (beta, 4 Dec 2026) - protocol 14
 
 - Mission scene changes: shared pause and shared slow motion stay out of story cutscenes, screen fades and loading

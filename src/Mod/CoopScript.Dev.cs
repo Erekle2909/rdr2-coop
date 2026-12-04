@@ -330,6 +330,14 @@ namespace RDR2Coop.Mod
                         bool has = r.Puppet != null && r.Puppet.Exists;
                         j.Key("puppet").Num(has ? r.Puppet.Handle : 0);
                         if (has && r.HasLast) j.Key("puppetDrift").Num(Vec3.Distance(ToNet(r.Puppet.Position), r.Last.Position), "0.##");
+                        if (has)   // what the eye gets: a stand-in can exist and still be unseen (the beta.22 vanished guest)
+                        {
+                            int ph = r.Puppet.Handle;
+                            var mePed = Game.Player.Character;
+                            j.Key("puppetVisible").Bool(ENTITY.IS_ENTITY_VISIBLE(ph)).Key("puppetAlpha").Num(ENTITY.GET_ENTITY_ALPHA(ph))
+                             .Key("puppetDead").Bool(ENTITY.IS_ENTITY_DEAD(ph));
+                            if (mePed != null && mePed.Exists()) j.Key("puppetDist").Num(Vec3.Distance(ToNet(r.Puppet.Position), ToNet(mePed.Position)), "0.#");
+                        }
                         j.Key("cutsceneHidden").Bool(r.CutsceneHid);
                     }
                     j.End();

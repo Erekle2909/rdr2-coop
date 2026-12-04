@@ -116,3 +116,13 @@ with a bot guest following, walks to objective markers and shoots back, and reco
 what the guest heard and watchdog alerts; 45 s without progress gives a screenshot and state dump, then the mission is
 failed and cancelled, and the next one starts once the story is back. It copies the save folder first, and
 stops if the story doesn't come back (then close the game without saving). Report: `.ingame/<time>-sweep/sweep_report.md`.
+
+`python tools/playtest.py [--round N | --missions a,b | --free | --plan]` is the same with a person at the keyboard:
+they play each mission as host while a bot guest follows, and the tool only watches. Per mission it keeps a timeline
+(cutscenes, fades, dialogue, checkpoints, deaths, fail screens, freezes), a sample a second of the player and the
+guest's stand-in (seen or not, drift), nearby people every 10 s, the mod log, what the guest heard, and screenshots at
+scene changes and problems. A stand-in missing or unseen outside a scene, or a guest gone quiet, is written down as a
+problem. F8 marks a moment (state dump + screenshot), starts the next mission between missions, and held for 2 s ends
+the session. Report: `.ingame/<time>-playtest/playtest_report.md`; progress across sessions in
+`.ingame/playtest-progress.json`. `/net` now says whether each stand-in is visible, and `POST /world/say` puts a
+line in the mod's feed.
