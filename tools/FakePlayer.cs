@@ -181,6 +181,7 @@ static class FakePlayer
 {
     static int Main(string[] rawArgs)
     {
+        if (rawArgs.Length > 0 && rawArgs[0] == "--rendered-rabbit-host") return RenderedRabbitHost.Run(rawArgs);
         var lifetime = Stopwatch.StartNew();
         if (rawArgs.Contains("--live")) return RunLive(rawArgs);   // tools/ControlMode.cs (bots_live.py, story_sweeper.py)
         if (!rawArgs.Contains("--control-stdin")) return Run(rawArgs, null, lifetime);
@@ -374,6 +375,7 @@ static class FakePlayer
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            control?.MissionNotice(link, from, n);
             if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
             if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
             if (n.Kind == NoticeKind.ReadyCheck) control?.TravelNotice(link, from, n.Text);
@@ -482,6 +484,7 @@ static class FakePlayer
         };
         link.PartyReceived += (from, m) =>
         {
+            if (!owner && from == link.HostId) control?.Mission(link).Party(link.MyId, m);
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} party from player {from}: {m.Kind}");
             if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId) && control?.ModernSupport != true)
             {

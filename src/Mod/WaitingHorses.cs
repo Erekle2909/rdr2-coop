@@ -15,6 +15,8 @@ namespace RDR2Coop.Mod
         const float ReuseRange = 30f;            // they get on further from it than this: another horse
         const int KeepMs = 10 * 60 * 1000;
         static readonly Dictionary<int, int> Waiting = new Dictionary<int, int>();   // horse -> when it was left (TickCount)
+        static int _cargoTarget;
+        internal static int CargoTarget => _cargoTarget;
 
         // Partners' horses standing unridden: never NPCs to share, whoever's area they're in.
         public static IEnumerable<int> All => Waiting.Keys;
@@ -36,8 +38,21 @@ namespace RDR2Coop.Mod
         public static bool Take(int horse)
         {
             if (!Waiting.Remove(horse)) return false;
+            if (_cargoTarget == horse) _cargoTarget = 0;
             if (Peds.Exists(horse)) Lock(horse, false);
             return true;
+        }
+
+        // Allow native stow prompts at this waiting horse while the guest carries its owner's rabbit.
+        // The two mount restrictions stay active throughout the interaction.
+        public static void SetCargoTarget(int horse)
+        {
+            if (!Waiting.ContainsKey(horse) || !Peds.Exists(horse)) horse = 0;
+            if (horse == _cargoTarget) return;
+            if (Waiting.ContainsKey(_cargoTarget) && Peds.Exists(_cargoTarget))
+                PED.SET_PED_CONFIG_FLAG(_cargoTarget, 412, true);
+            _cargoTarget = horse;
+            if (horse != 0) PED.SET_PED_CONFIG_FLAG(horse, 412, false);
         }
 
         public static bool TimeUp(int horse) => Waiting.TryGetValue(horse, out int at) && Environment.TickCount - at > KeepMs;

@@ -83,17 +83,28 @@ namespace RDR2Coop.Net
 
     public sealed class HostObjectiveText
     {
-        string _mission, _previousText;
+        string _mission, _lastTextMission, _lastText, _blockedText;
         public string Active { get; private set; } = "";
         long _sequence, _lastSent;
-        bool _sharing;
+        bool _sharing, _emptyBetweenMissions;
 
         public string Update(string mission, string cachedText, bool rosterChanged, long now, bool sharing = true)
         {
             bool changedMission = mission != _mission;
-            if (changedMission && !string.IsNullOrEmpty(Active)) _previousText = Active;
-            if (mission != null && cachedText != _previousText) _previousText = null;
-            string text = mission == null || cachedText == _previousText ? "" : cachedText ?? "";
+            if (changedMission) _blockedText = _lastText;
+            if (mission == null)
+            {
+                // Only an actual empty native read establishes that the previous goal left the cache.
+                _emptyBetweenMissions = sharing && cachedText == "";
+            }
+            else
+            {
+                if (sharing && ((_emptyBetweenMissions && mission == _lastTextMission) ||
+                    (cachedText != null && cachedText != _blockedText))) _blockedText = null;
+                _emptyBetweenMissions = false;
+            }
+            string text = mission == null || cachedText == _blockedText ? "" : cachedText ?? "";
+            if (text.Length != 0) { _lastTextMission = mission; _lastText = text; }
             bool changed = changedMission || text != Active;
             _mission = mission; Active = text;
             bool wasSharing = _sharing;
@@ -104,7 +115,7 @@ namespace RDR2Coop.Net
             return ObjectiveText.Encode(++_sequence, mission, text);
         }
 
-        public void Clear() { _mission = _previousText = null; Active = ""; _lastSent = 0; _sharing = false; }
+        public void Clear() { _mission = _lastTextMission = _lastText = _blockedText = null; Active = ""; _lastSent = 0; _sharing = _emptyBetweenMissions = false; }
     }
 
     public sealed class GuestObjectiveText

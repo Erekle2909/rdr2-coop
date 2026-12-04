@@ -67,7 +67,7 @@ namespace RDR2Coop.Mod
 
         // A Score notice from someone in the roster: "stats" kept as theirs, "kill" lines for Kills (the area owner's only;
         // the hunting contest needs them with the scoreboard off).
-        public void OnNotice(byte from, string text, ServerLink link, byte owner, long now)
+        public void OnNotice(byte from, string text, ServerLink link, byte owner, MirrorWorld view, long now)
         {
             if (!(Extras.Scoreboard || Games.Hunting) || !link.Roster.Any(e => e.Id == from)) return;
             (long since, int n) r = _rate.TryGetValue(from, out var x) && now - x.since < 1000 ? x : (now, 0);
@@ -75,7 +75,7 @@ namespace RDR2Coop.Mod
             if (r.n >= PerSecond) return;   // a flood: the rest of this second is dropped
             var stats = Score.ParseStats(text);
             if (stats != null) _theirs[from] = stats;
-            else Kills.OnCredit(from, text, link, owner);
+            else Kills.OnCredit(from, text, link, owner, view, now);
         }
 
         public void OnRoster(HashSet<byte> ids)

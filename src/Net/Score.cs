@@ -9,20 +9,60 @@ using System.Linq;
 
 namespace RDR2Coop.Net
 {
+    // A missing scan result alone does not mean a corpse disappeared. The game may stream it back into range.
+    public sealed class ScoredCorpses
+    {
+        readonly Dictionary<int, (uint model, long aliveSince)> _judged = new Dictionary<int, (uint, long)>();
+        public bool AlreadyScored(int handle) => _judged.ContainsKey(handle);
+
+        public bool Take(int handle, uint model, byte killer, bool awaitingGuest)
+        {
+            if (killer == 0 || awaitingGuest || (_judged.TryGetValue(handle, out var seen) && seen.model == model)) return false;
+            _judged[handle] = (model, -1);
+            return true;
+        }
+
+        public void Prune(Func<int, uint, bool> sameEntity, Func<int, bool> dead, long now)
+        {
+            foreach (var pair in _judged.ToArray())
+            {
+                var seen = pair.Value;
+                if (!sameEntity(pair.Key, seen.model)) _judged.Remove(pair.Key);
+                else if (dead(pair.Key))
+                {
+                    if (seen.aliveSince >= 0) _judged[pair.Key] = (seen.model, -1);
+                }
+                else if (CopyHealth.CorpseStaysDown(ref seen.aliveSince, now)) _judged[pair.Key] = seen;
+                else _judged.Remove(pair.Key);
+            }
+        }
+        public void Clear() => _judged.Clear();
+    }
+
     public static class Score
     {
         public const int MaxKills = 20;   // kills credited by one notice (a stick of dynamite's worth)
 
         public static string KillLine(bool human, uint model) => "kill " + (human ? "human" : "animal") + " " + model;
+        // Older clients understand the first line and ignore the associated shot identity.
+        public static string AnimalKill(uint model, uint seq, ushort id) => KillLine(false, model) + "\nshot " + KillReceipt.Write(seq, id);
 
         /// <summary>The kills in a notice; a line that isn't one is dropped, 20 at most.</summary>
-        public static List<(bool human, uint model)> ParseKills(string text)
+        public static List<(bool human, uint model)> ParseKills(string text, bool native = true, Func<uint, ushort, uint, bool> matchShot = null)
         {
             var kills = new List<(bool, uint)>();
-            foreach (var line in (text ?? "").Split(new[] { '\n' }))
+            var lines = (text ?? "").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
             {
-                var p = line.Split(new[] { ' ' });
+                var p = lines[i].Split(' ');
                 if (p.Length != 3 || p[0] != "kill" || (p[1] != "human" && p[1] != "animal") || !uint.TryParse(p[2], out uint model)) continue;
+                if (i + 1 < lines.Length && (lines[i + 1] == "shot" || lines[i + 1].StartsWith("shot ", StringComparison.Ordinal)))
+                {
+                    string tag = lines[++i];
+                    if (tag.Length < 5 || p[1] != "animal" || !KillReceipt.Read(tag.Substring(5), out uint seq, out ushort id)
+                        || matchShot == null || !matchShot(seq, id, model)) continue;
+                }
+                else if (!native) continue;
                 kills.Add((p[1] == "human", model));
                 if (kills.Count == MaxKills) break;
             }

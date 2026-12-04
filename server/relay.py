@@ -91,9 +91,10 @@ def read_string(data, pos):
 
 
 class Player:
-    def __init__(self, pid, addr, name, role, prefer_host, now):
+    def __init__(self, pid, addr, name, role, prefer_host, now, build):
         self.id, self.addr, self.name, self.role = pid, addr, name, role
         self.prefer_host = prefer_host
+        self.build = build
         self.last_heard = now
 
 
@@ -107,7 +108,7 @@ class Relay:
         self.clock = clock
         self.log = log
         self.players = {}        # addr -> Player
-        self.pending = {}        # addr -> (nonce, role, name, expires)
+        self.pending = {}        # addr -> (nonce, prefer_host, name, expires, build)
         self.hello_times = {}    # ip -> recent hello timestamps
         self.held_since = {}     # addr -> first held-off login (REBIND_WAIT_S)
         self.last_sweep = 0.0
@@ -122,9 +123,13 @@ class Relay:
         return next(i for i in range(1, 255) if i not in used)
 
     def roster_packet(self):
-        body = bytes((len(self.players),))
-        for p in sorted(self.players.values(), key=lambda p: p.id):
+        players = sorted(self.players.values(), key=lambda p: p.id)
+        body = bytes((len(players),))
+        for p in players:
             body += bytes((p.id, p.role)) + short_string(p.name.encode())
+        # Optional suffix read by current clients after the legacy roster rows.
+        for p in players:
+            body += short_string(p.build.encode())
         return header(ROSTER, 0, BROADCAST) + body
 
     def to_all(self, data, except_addr=None):
@@ -232,7 +237,7 @@ class Relay:
             self.log(f"{host.name} (id {host.id}) hands the host role back to {name}")
         role = HOST if take_host else GUEST
         pid = old_id if old_id and all(o.id != old_id for o in self.players.values()) else self.free_id()   # a replaced seat keeps its id
-        p = Player(pid, addr, name, role, prefer_host, now)
+        p = Player(pid, addr, name, role, prefer_host, now, build)
         self.players[addr] = p
         self.log(f"{name} joined as {'host' if role == HOST else 'guest'} (id {p.id}) from {addr[0]}, mod {build or 'older than 0.9.0-beta.7'}")
         return [(self.welcome(p), addr)] + self.to_all(self.roster_packet())

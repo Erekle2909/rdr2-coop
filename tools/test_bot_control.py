@@ -61,6 +61,7 @@ class Bot:
         event = self.next()
         assert event["event"] == "joined", event
         self.id = event["player"]
+        self.host = event["host"]
 
     def ask(self, cmd, **args):
         self.serial += 1

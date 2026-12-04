@@ -75,6 +75,7 @@ namespace RDR2Coop.Net
         public bool RecentImpact;
         public bool Ragdoll;
         public bool Key;            // a story mission's own cast, a cutscene part, or an NPC in a fight: sent first, out to KeyRadius
+        public bool MissionCarcass; // the script's exact dead hunting rabbit, which a guest may be physically carrying away
     }
 
     public static class EntitySelector
@@ -100,8 +101,9 @@ namespace RDR2Coop.Net
             }
 
             var ranked = byHandle.Values
-                .Where(c => Dist(c) <= (c.Key && !c.Dead ? KeyRadius : c.RecentImpact ? Radius : c.Dead ? DeadRadius : Radius))
-                .OrderBy(c => !c.Key)
+                .Where(c => c.MissionCarcass || Dist(c) <= (c.Key && !c.Dead ? KeyRadius : c.RecentImpact ? Radius : c.Dead ? DeadRadius : Radius))
+                .OrderBy(c => !c.MissionCarcass)
+                .ThenBy(c => !c.Key)
                 .ThenBy(c => !c.RecentImpact)
                 .ThenBy(c => Dist(c) - (c.Hostile ? 15f : 0f))
                 .ToList();

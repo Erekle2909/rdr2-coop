@@ -23,6 +23,7 @@ namespace RDR2Coop.Mod
 
         const float FarDistance = Authority.LeaveRadius;   // past this we're out of the host's world anyway
         const float GuarmaY = -4500f;
+        const int SettleMs = 1000;
         const int MaxRewardCents = 2500000;   // one payment: covers late-game story heist payouts up to $25,000
         const int InviteResendMs = 5000, RewardResendMs = 250, RewardDedupMs = 1500;
         static bool _inGuarmaZone;
@@ -38,15 +39,18 @@ namespace RDR2Coop.Mod
         long _fadeUntilMs, _settleUntilMs;
         int _settlingMover;
         Vector3 _settleTarget;
+        Vector3? _sceneLandingFrom;
         bool _hostOff;         // the host switched the party off: don't start it again until they switch it on
         readonly FollowPrompt _prompt = new FollowPrompt();
         bool _hidden;          // our screen is faded and we are frozen for the host's cutscene
+        bool _transitionHadCutscene;  // a scene may end in several ticks of ordinary fade
         int _lastCash = -1;
         readonly Random _rng = new Random();
 
         public bool IsMember => _mode == Mode.Member;
         public bool Asking => _prompt.Asking;
         public bool Blacked => _hidden;   // our black "in a cutscene" screen is up
+        public long LastCutsceneCoverMs { get; private set; } = -10000;
         public bool Near { get; private set; }   // a member within reach of the host (not asked to come over first)
         public bool CanFollow(byte host) => IsMember && _host == host && !Activities.Busy && !TableGames.Busy && !HostWorld.Swapping;
         public bool FollowsTransition(PlayerState host, Vec3 here, long now) =>
@@ -236,14 +240,42 @@ namespace RDR2Coop.Mod
                 _settleTarget = MoveTo(host, link.MyId);
                 _settlingMover = RideDouble.Mover(Game.Player.Character);
                 if (Peds.Exists(_settlingMover)) ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, true);
-                _settleUntilMs = now + 1000;
+                _settleUntilMs = now + SettleMs;
                 return;
             }
             // A host who's down or dead isn't in a cutscene, whatever their screen shows: we stay free to revive them.
             bool hostHidden = FollowPrompt.HostTransition(host.Flags);
             var me = Game.Player.Character;
-            bool far = me.Position.DistanceTo(CoopScript.ToGame(host.Position)) > FarDistance;
+            var hostAt = CoopScript.ToGame(host.Position);
+            float distance = me.Position.DistanceTo(hostAt);
+            bool far = distance > FarDistance;
             Near = !far;
+
+            if (_sceneLandingFrom.HasValue)
+            {
+                if (!hostHidden && (host.Flags & (StateFlags.Downed | StateFlags.Dead)) == 0
+                    && PLAYER.IS_PLAYER_CONTROL_ON(Game.Player.Handle) && !me.IsDead && FollowPrompt.NeedsReleaseLanding(distance, true))
+                {
+                    var action = FollowPrompt.SceneLanding(now, _settleUntilMs, me.Position.DistanceTo(_sceneLandingFrom.Value),
+                        ENTITY.HAS_COLLISION_LOADED_AROUND_POSITION(hostAt));
+                    if (action == SceneLandingAction.RequestCollision)
+                    {
+                        STREAMING.REQUEST_COLLISION_AT_COORD(hostAt);
+                        return;
+                    }
+                    if (action == SceneLandingAction.ProbeFloor)
+                    {
+                        int mover = RideDouble.Mover(me);
+                        if (LandingSpot.Land(mover, hostAt, host.Heading, link.MyId, "party after cutscene", wide: true))
+                        {
+                            _sceneLandingFrom = null;
+                            return;
+                        }
+                        CoopScript.Log("party: destination loaded with no clear floor; staying in place");
+                    }
+                }
+                EndSceneLanding();
+            }
 
             // Far from the host and about to be faded out or moved: ask first. Close by, we're in their world already.
             bool wanted = far && !_hidden && !followTransition, go = _prompt.Tick(wanted, now) || (_goNow && wanted);
@@ -260,15 +292,28 @@ namespace RDR2Coop.Mod
 
             if (hostHidden)
             {
+                bool cutsceneCover = (host.Flags & StateFlags.InCutscene) != 0;
+                _transitionHadCutscene |= cutsceneCover;
                 Hide();
                 if (Cutscenes.Playing) return;   // the host's cutscene plays here too (Cutscenes.cs): no black screen
-                DrawWaiting(link.NameOf(_host), (host.Flags & StateFlags.InCutscene) != 0);
+                DrawWaiting(link.NameOf(_host), cutsceneCover);
+                if (cutsceneCover) LastCutsceneCoverMs = now;
                 return;
             }
             if (_hidden)
             {
                 // The cutscene or transition is over: join the host, then show.
-                if (me.Position.DistanceTo(CoopScript.ToGame(host.Position)) > 20f) MoveTo(host, link.MyId);
+                if (FollowPrompt.NeedsReleaseLanding(distance, _transitionHadCutscene))
+                {
+                    if (_transitionHadCutscene)
+                    {
+                        _sceneLandingFrom = me.Position;
+                        _settleUntilMs = now + SettleMs;
+                        EnsureWorldZone(hostAt);
+                        STREAMING.REQUEST_COLLISION_AT_COORD(hostAt);
+                    }
+                    else MoveTo(host, link.MyId);
+                }
                 Show();
                 return;
             }
@@ -295,6 +340,7 @@ namespace RDR2Coop.Mod
         {
             if (!_hidden) return;
             _hidden = false;
+            _transitionHadCutscene = false;
             var me = Game.Player.Character;
             ENTITY.FREEZE_ENTITY_POSITION(me.Handle, false);
             ENTITY.SET_ENTITY_INVINCIBLE(me.Handle, false);
@@ -314,8 +360,17 @@ namespace RDR2Coop.Mod
             Ui.Text(next, 0.5f - next.Length * 0.00875f * 0.4f, 0.5f, 0.4f, Color.FromArgb(220, 200, 190, 170));
         }
 
+        void EndSceneLanding()
+        {
+            if (!_sceneLandingFrom.HasValue) return;
+            var me = Game.Player.Character;
+            EnsureWorldZone(me != null && me.Exists() ? me.Position : _sceneLandingFrom.Value);
+            _sceneLandingFrom = null;
+        }
+
         void CancelMove()
         {
+            EndSceneLanding();
             if (!_pendingMove && _settlingMover == 0) return;
             if (_settlingMover != 0 && Peds.Exists(_settlingMover))
                 ENTITY.FREEZE_ENTITY_POSITION(_settlingMover, false);

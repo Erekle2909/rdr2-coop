@@ -27,6 +27,8 @@ namespace RDR2Coop.Net
         }
 
         public bool HasData => _any;
+        public bool Fresh(long nowMs, int maxAgeMs) =>
+            _any && nowMs - _buffer[_buffer.Count - 1].ArrivedMs <= maxAgeMs;
 
         public void Clear()
         {

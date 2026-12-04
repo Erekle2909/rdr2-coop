@@ -103,6 +103,7 @@ namespace RDR2Coop.Mod
         readonly ConversationTest _conversationTest = new ConversationTest();
         readonly SoftsaveProbe _softsave = new SoftsaveProbe();
         readonly Cutscenes _cutscenes = new Cutscenes();
+        readonly Mud3WagonClearance _mud3Rig = new Mud3WagonClearance();
         readonly MissionDialogue _dialogue = new MissionDialogue();
         readonly MissionObjectives _objectives = new MissionObjectives();
         readonly MissionRoles _missionRoles = new MissionRoles();
@@ -370,7 +371,7 @@ namespace RDR2Coop.Mod
             }
             catch (Exception e) { Log("other mods: couldn't look (" + e.GetType().Name + ")"); }
 
-            _owned = new OwnedWorld(worldHz);
+            _owned = new OwnedWorld(worldHz, _horseStow);
             _hostWorld = new HostWorld(id => _remotes.TryGetValue(id, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null);
             _hostWorld.PreparePlayerSnapshot = _companions.PreparePlayerSnapshot;
             _hostWorld.AtStart(_clock.ElapsedMilliseconds);
@@ -512,6 +513,9 @@ namespace RDR2Coop.Mod
                 r.Last = s;
                 r.HasLast = true;
                 r.HeardMs = at;
+                if (_link.IAmHost && _owned != null)
+                    _horseStow.ObserveHostPickup(from, s, at, _clock.ElapsedMilliseconds, _link.HostId, _owned,
+                        _party.IsHosting && _party.Members.Contains(from) && _missionProbe.Running == "hunting1");
             };
             _link.WorldReceived += (from, w, at) =>
             {
@@ -532,19 +536,20 @@ namespace RDR2Coop.Mod
                 {
                     int mp = PLAYER.PLAYER_PED_ID();
                     int mm = PED.IS_PED_ON_MOUNT(mp) && RideDouble.With == 0 ? PED.GET_MOUNT(mp) : 0;
-                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null, mp, mm, _clock.ElapsedMilliseconds);
+                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null,
+                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running, _party.IsHosting && _party.Members.Contains(from),
+                        _party.Id, _missionProbe.CheckpointSerial, hr != null && hr.Interp.Fresh(_clock.ElapsedMilliseconds, MissionCarryClaims.FreshMs));
                     return;
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
                 {
-                    var view = _bubbleMode ? (_bubbleMirrors.TryGetValue(from, out var mirror) ? mirror : null) : from == _owner ? _mirror : null;
-                    view?.ConfirmKill(from, n.Text, _clock.ElapsedMilliseconds);
+                    ReceivedWorld(from)?.ConfirmKill(from, n.Text, _clock.ElapsedMilliseconds);
                     return;
                 }
                 if (n.Kind == NoticeKind.Law) { _law.OnNotice(from, n.Text, _link, _owner, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Door) { _doors.OnNotice(from, n.Text, _link, _owner, _remotes.TryGetValue(from, out var dr) && dr.HasLast ? dr.Last : (PlayerState?)null, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.MissionStep) { _assist.OnObjectives(from, MissionMarkers.Parse(n.Text, MissionAssist.DefaultRadius), _link); return; }   // the host's mission markers
-                if (n.Kind == NoticeKind.Score) { _scoreboard.OnNotice(from, n.Text, _link, _owner, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Score) { _scoreboard.OnNotice(from, n.Text, _link, _owner, ReceivedWorld(from), _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.EntityKeys) { _doubles.OnNotice(from, n.Text); return; }
                 if (n.Kind == NoticeKind.WorldShare) { _hostWorld.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -629,7 +634,11 @@ namespace RDR2Coop.Mod
             };
             _link.PartyReceived += (from, m) =>
             {
-                if (m.Kind == PartyKind.AtObjective) { if (!Activities.Busy) _assist.OnAtObjective(from, _link, _clock.ElapsedMilliseconds); return; }   // no moves mid-activity
+                if (m.Kind == PartyKind.AtObjective)
+                {
+                    _assist.OnAtObjective(from, m.PartyId, _link, _party.Id, ActiveMissionGuest(from), _clock.ElapsedMilliseconds);
+                    return;
+                }
                 if (m.Kind == PartyKind.Revive)
                 {
                     if (m.Members != null && m.Members.Contains(_link.MyId) && _down.IsDown)
@@ -657,8 +666,7 @@ namespace RDR2Coop.Mod
             _chat.Clear();
             if (_down.IsDown) _down.GetUp(null, "disconnected");
             _down.Guard(false);
-            _hostWasDeadOrFaded = false;
-            _lastHostPos = null;
+            _hostRetries.Observe(0, 0, 0);
             _ffChecks.Clear();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _remotes.Clear();
@@ -891,6 +899,11 @@ namespace RDR2Coop.Mod
                 foreach (var bm in _bubbleMirrors.Values) bm.AfterGap();
             }
             _missionProbe.Tick(now);
+            // A cut or pan can move a held stand-in outside the shot before its next puppet update.
+            // Hide immediately on the new camera frame. Hold can reveal it later after all checks.
+            if (_link.IAmHost && MissionProbe.InMissionScene)
+                foreach (var r in _remotes)
+                    if (!MissionCompanion.Playing.Contains(r.Key)) r.Value.Puppet?.SceneStandIn.HideOutsideShot(MissionProbe.Scene);
             if (_watchdogEnabled && now >= _nextWatchdogMs) SampleWatchdog(now);
             if (_goToMission.Length > 0) GoToMission();
             _testBridge.Tick(now, BridgeSnapshot, m => { _goToMission = m; GoToMission(); }, TravelTo, DeveloperQuery);
@@ -1093,6 +1106,8 @@ namespace RDR2Coop.Mod
                     }
                 }
                 Activities.Outgoing(ref s);
+                if (!_link.IAmHost && hostInMission && _party.CanFollow(_link.HostId) && !MissionProbe.InMissionScene && !Cutscenes.Playing)
+                    _horseStow.CaptureMissionCarry(ref s, me.Handle, _link, StowedCopyId, HostMissionCarrier);
                 _link.SendState(s);
                 _localState = s;
             }
@@ -1136,10 +1151,27 @@ namespace RDR2Coop.Mod
 
             // Puppets for everyone close enough to be in a loaded area.
             var puppets = new Dictionary<byte, Puppet>();
+            bool stageIntro = _link.IAmHost && _party.IsHosting && MissionProbe.InMissionScene
+                && string.Equals(MissionProbe.SceneLabel, "MUD3_INT", StringComparison.OrdinalIgnoreCase);
+            bool hostingParty = _link.IAmHost && _party.IsHosting;
+            _owned.UpdateHuntingRabbits(hostingParty && _party.Members.Count > 0 && _missionProbe.Running == "hunting1", now);
+            _horseStow.UpdateHostClaims(_owned, hostingParty ? _party.Id : 0, _missionProbe.CheckpointSerial, _party.Members);
+            _mud3Rig.Update(hostingParty && (_missionProbe.Intro == "mudtown3" || stageIntro),
+                hostingParty && _missionProbe.Running == "mudtown3", me.Position, now);
+            var stageSpots = stageIntro ? _remotes.Values.Select(r => r.Puppet?.SceneStandIn.Anchor)
+                .Where(at => at.HasValue).Select(at => at.Value).ToList() : null;
             foreach (var kv in _remotes)
             {
                 var r = kv.Value;
                 bool scripted = r.Puppet != null && r.Puppet.Exists && Cutscenes.Scripted.Contains(r.Puppet.Handle);
+                bool stagePartner = stageIntro && _party.Members.Contains(kv.Key) && !MissionCompanion.Playing.Contains(kv.Key);
+                if ((stageIntro || r.Puppet?.SceneStandIn.Active == true) && MissionProbe.InMissionScene && r.Puppet != null && r.Puppet.Exists)
+                    scripted |= ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(r.Puppet.Handle, MissionProbe.Scene);
+                if (r.Puppet != null && r.Puppet.Exists)
+                {
+                    if (!scripted) _mud3Rig.Protect(r.Puppet.Handle);
+                    if ((!stagePartner || scripted) && !r.Puppet.LeaveHostScene(scripted, _mud3Rig, kv.Key, now)) continue;
+                }
                 if (r.Puppet != null && r.Puppet.RopeTarget != 0 && (scripted || Cutscenes.Active || MissionProbe.InMissionScene))
                     r.Puppet.EndLasso(r.Puppet.RopeTarget, false);
                 if (scripted)
@@ -1170,7 +1202,7 @@ namespace RDR2Coop.Mod
                     r.CutsceneHid = false;
                     if (r.Puppet != null && r.Puppet.Exists) SetPuppetHidden(r.Puppet, false);
                 }
-                if (!r.HasLast || Vec3.Distance(r.Last.Position, myPos) > PuppetRange)
+                if (!r.HasLast || (r.Puppet?.SceneStandIn.Active != true && Vec3.Distance(r.Last.Position, myPos) > PuppetRange))
                 {
                     r.Puppet?.Delete();
                     r.Puppet = null;
@@ -1179,7 +1211,39 @@ namespace RDR2Coop.Mod
                 }
                 Blips.Remove(ref r.FarBlip);   // close enough: the puppet carries their marker
                 var st = r.Interp.Sample(now);
-                if (r.Puppet == null || r.Puppet.PedModel != st.PedModel)
+                if (_mud3Rig.Active && !stagePartner && st.VehicleId == 0 && (st.Flags & StateFlags.Mounted) == 0)
+                {
+                    // The guest's true marker position still reaches MissionAssist. On the host only,
+                    // place their on-foot stand-in outside the wagon before the rig spawns or takes over.
+                    var requested = ToGame(st.Position);
+                    var safe = _mud3Rig.SafePosition(requested, kv.Key, r.Puppet?.Handle ?? 0);
+                    if (!safe.HasValue)
+                    {
+                        if (r.Puppet != null && r.Puppet.Exists && !_mud3Rig.Clear(r.Puppet.Position)
+                            && !PED.IS_PED_ON_MOUNT(r.Puppet.Handle) && !PED.IS_PED_IN_ANY_VEHICLE(r.Puppet.Handle, false))
+                        {
+                            ENTITY.SET_ENTITY_COLLISION(r.Puppet.Handle, false, true);
+                            r.Puppet.Delete();
+                            r.Puppet = null;
+                        }
+                        continue;
+                    }
+                    if (safe.Value.DistanceTo(requested) > .05f)
+                    {
+                        st.Position = ToNet(safe.Value);
+                        st.Velocity = new Vec3();
+                    }
+                    if (r.Puppet != null && r.Puppet.Exists && !_mud3Rig.Clear(r.Puppet.Position)
+                        && !PED.IS_PED_ON_MOUNT(r.Puppet.Handle) && !PED.IS_PED_IN_ANY_VEHICLE(r.Puppet.Handle, false))
+                        ENTITY.SET_ENTITY_COORDS(r.Puppet.Handle, safe.Value, false, false, false, false);
+                }
+                if (stagePartner && (r.Puppet == null || !r.Puppet.Exists) && !_mud3Rig.Clear(ToGame(st.Position)))
+                {
+                    var safe = _mud3Rig.SafePosition(ToGame(st.Position), kv.Key, 0);
+                    if (!safe.HasValue) continue;
+                    st.Position = ToNet(safe.Value);
+                }
+                if (r.Puppet == null || !r.Puppet.Exists || (!r.Puppet.SceneStandIn.Active && r.Puppet.PedModel != st.PedModel))
                 {
                     Trace($"puppet {kv.Key}: spawn");
                     r.Puppet?.Delete();
@@ -1188,6 +1252,12 @@ namespace RDR2Coop.Mod
                     r.AppliedWeapon = 0;
                     r.WeaponTrying = 0;   // a new stand-in gets the fast tries again
                     if (r.Puppet == null) continue;   // model still streaming; try next tick
+                    _mud3Rig.Protect(r.Puppet.Handle);
+                }
+                if (stagePartner)
+                {
+                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, _party.Members.Count, now, stageSpots, _mud3Rig);
+                    continue;
                 }
                 // Their clothes, once we have them (only for the same model).
                 if (r.HasLook && r.Look.Model == r.Puppet.PedModel && r.Look.Signature() != r.AppliedLook && now - r.LookAppliedMs > 5000)   // rebuilding the clothes resets the pose: not more than once in 5 s
@@ -1358,7 +1428,7 @@ namespace RDR2Coop.Mod
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             _campfires.Tick(_link, me, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            _horseStow.Tick(_link, puppets, now);
+            _horseStow.Tick(_link, puppets, now, StowedCopyId, HostMissionCarrier, hostInMission && _party.CanFollow(_link.HostId));
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");
@@ -1388,24 +1458,18 @@ namespace RDR2Coop.Mod
             _posseTravel.Tick(_link, TravelBlocked, now);
             Trace("tick: mission assist");
             if (_link.IAmHost) _env.HostTick(_link, now);
-            if (_link.IAmHost) _assist.HostTick(_link, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            else _assist.GuestTick(_link, _party.IsMember, hostState, now);
+            if (_link.IAmHost) _assist.HostTick(_link, _party.Id, ActiveMissionGuest, now);
+            else _assist.GuestTick(_link, _party.IsMember ? _party.Id : 0, hostAvailable ? hostState : null, now);
             bool hostCombat = _link.IAmHost && (PED.IS_PED_IN_COMBAT(me.Handle, 0) || _owned.CombatNear(me.Position, 60f, now));
             _companions.HostTick(_link, _party, _missionProbe.Running ?? _missionProbe.Intro, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
                                  RemotePuppet, hostCombat, now);   // no-op unless we're the host mid-mission in combat
 
             Trace("tick: down");
             // Down / revive.
-            if (!_link.IAmHost && hostState.HasValue)
-            {
-                var hs = hostState.Value;
-                bool hostDeadOrFaded = (hs.Flags & (StateFlags.Dead | StateFlags.ScreenFaded)) != 0;
-                bool hostTeleported = _lastHostPos.HasValue && Vec3.Distance(_lastHostPos.Value, hs.Position) > 30f;
-                if (_down.IsDown && _party.IsMember && ((!hostDeadOrFaded && _hostWasDeadOrFaded) || hostTeleported))
-                    _down.GetUp(hostTeleported ? ToGame(hs.Position) + new Vector3(2f, 2f, 0f) : (Vector3?)null, "mission checkpoint restarted");
-                _hostWasDeadOrFaded = hostDeadOrFaded;
-                _lastHostPos = hs.Position;
-            }
+            uint retryParty = _party.IsMember && !_link.IAmHost ? _party.Id : 0;
+            if (_hostRetries.Observe(_link.HostId, retryParty, hostState?.CheckpointSerial ?? 0)
+                && _down.IsDown && canFollow)
+                _down.GetUp(null, "mission checkpoint restarted"); // MissionParty handles following the host's new position.
             Vector3? ownerPos = owner != myId && _remotes.TryGetValue(owner, out var or) && or.HasLast ? ToGame(or.Last.Position) : (Vector3?)null;
             bool ownerHidden = owner != myId && _remotes.TryGetValue(owner, out var oh) && oh.HasLast && (oh.Last.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0;
             // Party down (26 Oct): everyone in the session can go down; the game's own death only once all are down.
@@ -1446,7 +1510,7 @@ namespace RDR2Coop.Mod
             }
             if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked)
                 NameTags.Draw(puppets, _link.NameOf, me.Position);
-            Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, now);
+            Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, _owned, now);
             _scoreboard.Tick(_link, now, _contests.Showing);   // the contest panel has the slot while it shows
             _contests.Tick(_link, myPos, now);
             _pings.Tick(_link, me, now); _gifts.Tick(_link, now);
@@ -1489,6 +1553,8 @@ namespace RDR2Coop.Mod
         void TickPosseCombat(IDictionary<byte, Puppet> partners, byte myId, long now) =>
             _posse.Tick(partners, myId, _link.IAmHost, _down.IsDown, id => _remotes.TryGetValue(id, out var pc)
                 && pc.HasLast && now - pc.HeardMs <= Authority.AwayMs ? pc.Last : (PlayerState?)null, _link.NameOf, now);
+
+        MirrorWorld ReceivedWorld(byte id) => _bubbleMode ? (_bubbleMirrors.TryGetValue(id, out var m) ? m : null) : id == _owner ? _mirror : null;
 
         // The local vehicle (real when our game runs the area, else a copy) a
         // remote player says they sit in, if we share the same area owner.
@@ -1580,8 +1646,20 @@ namespace RDR2Coop.Mod
         // Half a second later we check it landed; if it missed (cover, a bone that moved), the damage goes in directly.
         struct FfCheck { public int Health, Damage, Bone, Inflictor; public long AtMs; public bool Applied; }
         readonly List<FfCheck> _ffChecks = new List<FfCheck>();
-        bool _hostWasDeadOrFaded;
-        Vec3? _lastHostPos;
+        readonly GuestCheckpointRetries _hostRetries = new GuestCheckpointRetries();
+
+        ushort StowedCopyId(byte partner, int handle, bool includeOrdinary)
+        {
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var mirror) ? mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
+            return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
+        }
+
+        byte? HostMissionCarrier(ushort id)
+        {
+            byte host = _link.HostId;
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(host, out var mirror) ? mirror.MissionCarrierOf(id) : null;
+            return _owner == host ? _mirror.MissionCarrierOf(id) : null;
+        }
 
         void CheckFriendlyFireLanded(Ped me, long now)
         {
@@ -1616,10 +1694,14 @@ namespace RDR2Coop.Mod
                 if (_remotes.TryGetValue(from, out var r) && r.HasLast && (_bubbleMode ? _linked.Contains(from) : _owner == _link.MyId && r.Last.Following == _link.MyId))
                 {
                     int victim = _owned.PedOf(hit.EntityId);
+                    var pursuit = _link.IAmHost && _missionProbe.Running == "winter2"
+                        ? Winter2ReturnRide.Hit(victim, !MissionProbe.InMissionScene && ActiveMissionGuest(from).HasValue)
+                        : PursuitHit.Unrelated;
+                    if (pursuit == PursuitHit.Protected) return;
                     // Burning here: our fire burns it (a partner's fire bottle is made here too), so their copy's burns would count twice.
                     if (Sync.Explosions && Peds.Exists(victim) && FIRE.IS_ENTITY_ON_FIRE(victim)) return;
                     _law.BeforeGuestHit(from, victim, nowMs);   // the crime is theirs, not ours
-                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs);
+                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs, pursuit);
                     _law.AfterGuestHit(from, victim, nowMs);
                 }
                 return;
@@ -1693,6 +1775,7 @@ namespace RDR2Coop.Mod
             if (me.IsDead) s.Flags |= StateFlags.Dead;
             if (MissionProbe.InMissionScene) s.Flags |= StateFlags.InCutscene;
             if (MissionProbe.StoryMission) s.Flags |= StateFlags.InMission;
+            if (_link.IAmHost && MissionProbe.GlobalsOk) s.CheckpointSerial = _missionProbe.CheckpointSerial;
             if (!TableGames.Busy && !me.IsDead && !_down.IsDown && !CAM.IS_DEATH_FAIL_CAMERA_RUNNING() && (CAM.IS_SCREEN_FADED_OUT() || CAM.IS_SCREEN_FADING_OUT()))
                 s.Flags |= StateFlags.ScreenFaded;   // a table game's fades aren't a mission's, nor is a death screen: partners don't black out for it
             if (_down.IsDown) s.Flags |= StateFlags.Downed;
@@ -1707,6 +1790,7 @@ namespace RDR2Coop.Mod
                 s.Velocity = ToNet(horse.Velocity);
             }
             _ride.Fill(ref s);   // behind a partner on their horse: sent on foot, RidingWith set
+            if (s.Mounted && _link.Roster.Count > 1) _horseStow.PublishedMount = horse.Handle;
             s.Weapon = WeaponInHand(me.Handle);
             s.Health = _partyList.Health(me.Handle, now);
             s.Pose |= Stance.Read(me.Handle, now);
@@ -2039,6 +2123,14 @@ namespace RDR2Coop.Mod
                 || _clock.ElapsedMilliseconds - remote.HeardMs > Authority.AwayMs) return null;
             byte peerOwner = remote.Last.Following == 0 ? id : remote.Last.Following;
             return (_bubbleMode ? _linked.Contains(id) : peerOwner == _owner) ? remote.Last : (PlayerState?)null;
+        }
+
+        Vec3? ActiveMissionGuest(byte id)
+        {
+            if (!_party.IsHosting || !_party.Members.Contains(id) || !_remotes.TryGetValue(id, out var peer)
+                || !peer.Interp.Fresh(_clock.ElapsedMilliseconds, 2000)
+                || (peer.Last.Flags & (StateFlags.Dead | StateFlags.Downed | StateFlags.InCutscene)) != 0) return null;
+            return peer.Last.Position;
         }
 
         PlayerState? JobPeer(byte id)

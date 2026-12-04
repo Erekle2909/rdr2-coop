@@ -4,6 +4,8 @@
 // move off for StayMs, Y goes now, silence goes when the timer runs out. Pure: no game calls.
 namespace RDR2Coop.Net
 {
+    public enum SceneLandingAction { Cancel, RequestCollision, ProbeFloor }
+
     public sealed class FollowPrompt
     {
         public const int AskMs = 30_000, StayMs = 5 * 60_000;
@@ -12,6 +14,14 @@ namespace RDR2Coop.Net
 
         public static bool HostTransition(StateFlags flags) =>
             (flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0 && (flags & (StateFlags.Downed | StateFlags.Dead)) == 0;
+
+        public static bool NeedsReleaseLanding(float distance, bool cutscene) => distance > (cutscene ? 15f : 20f);
+
+        public static SceneLandingAction SceneLanding(long now, long deadline, float moved, bool collisionLoaded)
+        {
+            if (now >= deadline || moved > 2f) return SceneLandingAction.Cancel;
+            return collisionLoaded ? SceneLandingAction.ProbeFloor : SceneLandingAction.RequestCollision;
+        }
 
         public bool FollowTransition(StateFlags flags, bool nearNow, bool nearBefore, bool committed, long now) =>
             HostTransition(flags) && (nearNow || committed || (nearBefore && !Staying(now)));

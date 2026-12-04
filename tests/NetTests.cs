@@ -11,10 +11,19 @@ static partial class NetTests
 {
     static int _failed, _passed;
 
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--rabbit-relay-host")
+        {
+            if (args.Length != 4 || !int.TryParse(args[1], out int port) || port < 1 || port > 65535
+                || !int.TryParse(args[3], out int guests)) return 2;
+            return RabbitRelayFixture.Run(port, System.IO.File.ReadAllText(args[2]).Trim(), guests);
+        }
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("Tommy's two native street-fight health thresholds", TommyPunches);
+        Run("Winter 2 party shots on the revealed return-ride wolf pack", Winter2PursuitTests);
+        Run("Host cutscene stand-ins stay at grounded edges across camera cuts", CutsceneEdgeTests);
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
         Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));
@@ -42,6 +51,16 @@ static partial class NetTests
         Run("carrying: where a partner's load goes, odd values show nothing", CarryWhere);
         Run("carrying: a horse's biggest load", CarryBiggest);
         Run("horse stow notices: round trip, range, bad input refused", HorseStowNotices);
+        Run("guest stow on a mirrored hunting horse requires the exact rabbit and mount", GuestHuntingHorseStow);
+        Run("a displayed horse load releases its native stow lock for the guest's rabbit", DisplayedHorseCargoPrompt);
+        Run("the mission rabbit can be stowed with carry visuals disabled on either client", HuntingRabbitWithVisualsOff);
+        Run("guests can find the host-marked hunting rabbit after it dies", HuntingRabbitPickupMarker);
+        Run("versioned mission cargo identity survives ordinary state and world packets", MissionCargoPackets);
+        Run("taking back the same mission rabbit permits a fresh physical stow", HuntingRabbitStowRetry);
+        Run("unavailable hunting slots cannot turn a shared story rabbit into ambient cargo", HuntingRabbitStowLayout);
+        Run("guest pickup races and stow handoff", MissionCarryClaimRace);
+        Run("mission and native ownership bound a guest pickup", MissionCarryClaimLifetime);
+        Run("hunting mission carcasses stay streamed during transport", HuntingRabbitTransport);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);
         Run("install check: missing or misplaced settings, empty password", InstallCheckTests);
@@ -78,6 +97,7 @@ static partial class NetTests
         Run("hit round trip", HitRoundTrip);
         Run("objectives + guest actions round trip", ObjectivesActionsRoundTrip);
         Run("mission markers: shown ones from the story table, nearest 8 in table order, sent as a notice", MissionMarkersFromTable);
+        Run("guest-first mission markers: consent, retries and competing arrivals in a duo, trio and quad", () => MissionRendezvousTests.Run(Check));
         Run("bad numbers and oversized counts make a packet invalid", RejectsHostileValues);
         Run("notices round trip, long text cut, oversize rejected", NoticeRoundTrip);
         Run("waypoints: text round trip, clear, bad numbers ignored; the host's followed only without your own", WaypointNotices);
@@ -115,6 +135,7 @@ static partial class NetTests
         Run("authority: why a guest runs its own area is named for the log", AuthorityWhyOwn);
         Run("beta logs: install ids the log store accepts, and new ones that are", LogsInstallIds);
         Run("party down: the game's death only once every partner is down", PartyDownAll);
+        Run("checkpoint retry recovers party members only after the host's story resumes", CheckpointRetries);
         Run("copies: a model the game refused is tried again after the wait, logged once a minute", RetryBookWaits);
         Run("hits: a gun's damage and the kill marker pass the owner's check, nothing else", HitDamageChecked);
         Run("mission recordings: first read, changes, busy slots muted, a growing stack, the size cap", MissionTapeRecords);
@@ -122,6 +143,7 @@ static partial class NetTests
         Run("cutscene notice: round trip, the host as @, odd lines and names dropped, end, 1x rate and fast send", CutsceneNotice);
         Run("cutscene notices stay in host order across retries and mixed versions", CutsceneOrder);
         Run("cutscene startup overlaps asset streaming and cast arrival", () => CutsceneStartupTests.Run(Check));
+        Run("cutscene end survives loss of both initial notices", () => CutsceneEndTests.Run(Check));
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
@@ -159,6 +181,7 @@ static partial class NetTests
         Run("room by name (Server= holding a room's name): exact name any case, else the only one containing it", RoomByName);
         Run("stats: counters add, share and parse, bad parts dropped", StatsRoundTrip);
         Run("score: kill and stats notices round trip, odd lines dropped, only the area's owner credits", ScoreRules);
+        Run("animal scores: confirmed guest shots win once across both corpse and receipt orderings", () => AnimalScoreTests.Run(Check));
         Run("contests: messages parsed, ids checked, odd text refused", ContestMessages);
         Run("contests: the host's run: in, countdown, GO, standings, end, results window, nobody joined", ContestHostRun);
         Run("contests: a player's run: in until GO, finish on a horse, done until seen, win counted, cancel, host leaving", ContestPlayerRun);
@@ -235,6 +258,7 @@ static partial class NetTests
                 Run(s + ": a game whose tick stalls 12 s keeps its seat, id and host role; its backlog stays small", () => ServerPause(server.Port));
             }
 
+        Run("rendered rabbit pickup range, free-roam guard and original award sequence", RenderedRabbitGuards);
         Console.WriteLine($"{_passed} passed, {_failed} failed");
         return _failed == 0 ? 0 : 1;
     }
@@ -2354,6 +2378,22 @@ static partial class NetTests
         Check(!HorseStowMsg.WithinRange(new Vec3(0, 0, 0), new Vec3(30, 0, 0)), "too far from horse");
         Check(!HorseStowMsg.Read("", out _), "empty refused");
         Check(!HorseStowMsg.Read("stow 0 12345678 1", out _), "zero seq refused");
+        Check(HorseStowMsg.Read(HorseStowMsg.Write(7, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, 412), out var carcass)
+              && carcass.OwnerId == 412, "stowing a mirrored mission carcass preserves its identity");
+        Check(HorseStowMsg.Read("stow 7 DFB55C81 2", out var legacy) && legacy.OwnerId == 0, "old stow without an entity ID");
+        Check(!HorseStowMsg.Read("stow 7 DFB55C81 1 412", out _) && !HorseStowMsg.Read("stow 7 DFB55C81 4 412", out _),
+              "only a carcass or hogtied ped can name a world ped");
+        var slots = new ulong[111]; // hunting1 script locals 78 through 188
+        slots[1] = 3; slots[2] = 2001; slots[26] = 2002; slots[50] = 2003; slots[110] = 9001;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == 9001 && HuntingRabbitStow.MissionHorse(slots, 2002) == 9001
+              && HuntingRabbitStow.MissionHorse(slots, 2003) == 9001, "each of the mission's three rabbits belongs on its scripted horse");
+        Check(HuntingRabbitStow.MissionHorse(slots, 7001) == null && HuntingRabbitStow.MissionHorse(slots, 0) == null,
+              "ambient rabbit of the same model and absent handle do not select the mission horse");
+        slots[110] = 0;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == 0, "a mission rabbit with no horse cannot be redirected to a different mount");
+        slots[1] = 0;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == null && HuntingRabbitStow.MissionHorse(new ulong[8], 2003) == null,
+              "incompatible script layout does not name a mission horse");
         Check(!HorseStowMsg.Read("stow 1 00000000 1", out _), "zero hash refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 0", out _), "zero kind refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 5", out _), "unknown kind refused");
@@ -3686,6 +3726,7 @@ static partial class NetTests
         var t = Objectives.Parse(new[] { "a|143?", "b|49,194+6x3?", "bad", "c|x,5+0x2,7+2x99", "d|10,10?" });
         Func<ObjectiveSlot[], string> show = s => string.Join(",", s.Select(x => x.Index + (x.OffEntitiesOnly ? "?" : "")));
         Check(show(t["a"]) == "143?" && show(t["b"]) == "49,194?,200?,206?" && t["c"].Length == 0 && show(t["d"]) == "10?", "table parse: " + show(t["b"]));
+        Check(show(Objectives.Slots("winter2")) == "6294", "winter2 shares the active catch-up marker attached to its target");
         Check(Objectives.Slots("mudtown3").Any(x => x.Index == 143 && !x.OffEntitiesOnly)
               && Objectives.Slots("mudtown3").Any(x => x.Index == 144 && x.OffEntitiesOnly)
               && Objectives.Slots("mudtown1").Any(x => x.Index == 394 && !x.OffEntitiesOnly)
@@ -3719,6 +3760,13 @@ static partial class NetTests
         Check(picked.Count == Objectives.Max && picked[0].X == 15f && picked[1].X == 17f && picked[2].X == 200f && picked[3].X == 300f,
               "pick: near-host 15 m, dedupe 2 m, origin/NaN/out-of-bounds left out, capped at 4: " + string.Join(";", picked.Select(p => p.X)));
 
+        var javier = new Vec3(4, 3, 2);
+        var nearCamp = new[] { new Vec3(3, 1, 0), javier, javier };
+        var regroup = Objectives.Decode(Objectives.Encode(Objectives.Pick(nearCamp, host, javier)));
+        Check(regroup.Count == 1 && regroup[0].Equals(javier)
+              && Objectives.Pick(nearCamp, host).Count == 0 && Objectives.Pick(Array.Empty<Vec3>(), host, javier).Count == 0,
+              "the active winter2 regroup target stays on a distant guest's map beside Arthur and clears with its native marker");
+
         var goals = new System.Collections.Generic.List<Vec3> { new Vec3(-325.2f, 802f, 118f), new Vec3(10, 20, 30) };
         var back = Objectives.Decode(Objectives.Encode(goals));
         Check(back != null && back.Count == 2 && Math.Abs(back[0].X + 325.2f) < 0.06f && back[1].Z == 30, "notice round trip: " + Objectives.Encode(goals));
@@ -3737,7 +3785,7 @@ static partial class NetTests
 
     static void StoryTablesIntegrity()
     {
-        Check(ObjectiveData.Lines.Length == 93, "ObjectiveData has all 93 story + rcm_* missions: " + ObjectiveData.Lines.Length);
+        Check(ObjectiveData.Lines.Length == 94, "ObjectiveData has all 94 story + rcm_* missions: " + ObjectiveData.Lines.Length);
         var objSeen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in ObjectiveData.Lines)
         {
@@ -4020,6 +4068,14 @@ static partial class NetTests
         Check(m[4].Role == MissionRole.None && m[4].Names[0] == "WAGON03X", "a prop with a cutscene name and no side");
         var mud = MissionMap.Slots("mudtown3");
         Check(mud != null && mud.Exists(s => s.Start == 194 && s.Role == MissionRole.Ally && Array.IndexOf(s.Names, "CS_Uncle") >= 0), "the table: Uncle in slot 194 of mudtown3 (as recorded in the game)");
+        var winter = MissionMap.Slots("winter4");
+        foreach (var guard in new[] { (19, "WNT4_TGuard2"), (24, "WNT4_TGuard5") })
+        {
+            var slot = winter.Find(s => s.Start == guard.Item1 && Array.IndexOf(s.Names, guard.Item2) >= 0);
+            Check(slot != null && MissionMap.Side(slot.Role) == MissionRole.Enemy
+                && !PosseDifficultyRules.ScriptAllowsCombat(true, true, slot.Role, slot.Names.Length > 0)
+                && !PosseDifficultyRules.IsEnemyWave(slot), "winter4 freight-car guard " + guard.Item1 + " keeps authored combat on the host");
+        }
     }
 
     static void MissionTapeRecords()
@@ -4067,6 +4123,39 @@ static partial class NetTests
         Check(!b.Failed(7, 7000, 5000), "a second refusal within a minute isn't logged again");
         Check(b.Failed(7, 62000, 5000), "a minute later it is");
         Check(b.CanTry(8, 7000), "other models aren't held up");
+    }
+
+    static void CheckpointRetries()
+    {
+        var host = new HostCheckpointRetries();
+        var guests = Enumerable.Range(0, 3).Select(_ => new GuestCheckpointRetries()).ToArray();
+        foreach (var guest in guests) Check(!guest.Observe(1, 17, host.Serial), "establish the host baseline on join");
+        host.Observe(42, 0, false, false, 0);
+        host.Observe(42, 0, false, true, 100);
+        Check(host.Serial == 1, "cutscene fade, movement and ordinary stage entry cannot manufacture a retry");
+        host.Observe(42, 1, true, false, 200);
+        host.Observe(42, 1, true, false, 300);
+        host.Observe(-1, 0, false, false, 400);
+        Check(host.Serial == 1, "the fail screen and reload do not release guests early");
+        host.Observe(42, 1, false, true, 500);
+        var wire = Protocol.State(new PlayerState { CheckpointSerial = host.Serial });
+        uint resumed = Protocol.Read(wire, wire.Length).State.CheckpointSerial;
+        Check(resumed == 2 && Protocol.Read(wire, wire.Length - 4).State.CheckpointSerial == 0,
+            "checkpoint serial round trips and a previous-version snapshot has none");
+        foreach (var guest in guests)
+        {
+            Check(guest.Observe(1, 17, resumed), "each established guest sees the resumed checkpoint");
+            Check(!guest.Observe(1, 17, resumed) && !guest.Observe(1, 17, 1), "duplicate and reordered states cannot repeat it");
+        }
+        host.Observe(42, 2, true, false, 600);
+        host.Observe(42, 2, false, true, 700);
+        Check(host.Serial == 3, "retrying the same stage twice produces a fresh serial");
+        host.Observe(42, 0, true, true, 800);
+        Check(host.Serial == 3 && !host.Pending, "skip and restart reset the native retry count");
+        host.Observe(42, 1, true, false, 900);
+        host.Observe(99, 0, false, true, 1000);
+        Check(host.Serial == 3 && !host.Pending, "a different mission cannot release a pending retry");
+        Check(!guests[0].Observe(2, 18, 99) && !guests[0].Observe(2, 19, 100), "a new host or party starts at its own baseline");
     }
 
     static void PartyDownAll()
@@ -4849,6 +4938,16 @@ static partial class NetTests
         Check(q.Accept() && !q.Asking && !q.Staying(100), "Y: the question is answered, no hold");
         Check(!q.Accept(), "Y with no question: nothing");
         var scene = StateFlags.InCutscene;
+        Check(!FollowPrompt.NeedsReleaseLanding(15f, true) && FollowPrompt.NeedsReleaseLanding(15.01f, true),
+              "a cutscene keeps a guest at 15 m and regroups one just outside");
+        Check(!FollowPrompt.NeedsReleaseLanding(20f, false) && FollowPrompt.NeedsReleaseLanding(20.01f, false),
+              "a plain loading fade retains its 20 m release distance");
+        Check(FollowPrompt.SceneLanding(100, 1100, 0, false) == SceneLandingAction.RequestCollision
+              && FollowPrompt.SceneLanding(1099, 1100, 0, true) == SceneLandingAction.ProbeFloor,
+              "wait for destination collision before trying safe floors once");
+        Check(FollowPrompt.SceneLanding(1100, 1100, 0, true) == SceneLandingAction.Cancel
+              && FollowPrompt.SceneLanding(101, 1100, 2.1f, true) == SceneLandingAction.Cancel,
+              "streaming past the deadline or the player moving away cancels late placement");
         Check(q.FollowTransition(scene, false, true, false, 101), "duo partner follows when the host moves as a scene begins");
         Check(q.FollowTransition(StateFlags.ScreenFaded, false, false, true, 102), "a committed follower keeps watching through a distant transition");
         Check(!q.FollowTransition(scene, false, false, false, 103) && q.FollowTransition(scene, true, false, false, 103),

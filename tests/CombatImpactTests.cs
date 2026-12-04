@@ -7,6 +7,13 @@ static class CombatImpactTests
 {
     public static void Run(Action<bool, string> check)
     {
+        const int guest = 19;
+        check(!CopyHealth.KilledBy(guest, 20, true, true), "a second ped killed the rabbit after the guest damaged it");
+        check(!CopyHealth.KilledBy(guest, 0, false, false), "holding the bow drawn leaves no local damage to credit");
+        check(CopyHealth.KilledBy(guest, guest, true, false), "native attribution credits the guest who killed the rabbit");
+        check(CopyHealth.KilledBy(guest, 0, false, true) && CopyHealth.KilledBy(guest, 900, false, true),
+              "an unnamed source or projectile still needs damage attributed to the guest");
+        check(!CopyHealth.KilledBy(guest, 900, false, false), "a projectile without guest damage cannot claim the rabbit");
         check(KillReceipt.Read(KillReceipt.Write(42, 16), out uint seq, out ushort id) && seq == 42 && id == 16, "receipt preserves NPC id and hit sequence");
         check(!KillReceipt.Read("42 0", out _, out _) && !KillReceipt.Read("2 3 damage", out _, out _), "malformed receipt cannot confirm a shot");
         var pending = new ImpactShots();

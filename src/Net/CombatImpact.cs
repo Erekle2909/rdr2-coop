@@ -21,20 +21,24 @@ namespace RDR2Coop.Net
     // One tracker per mirror instance: a removed/replaced NPC does not inherit the previous one's shots.
     public sealed class ImpactShots
     {
-        readonly Dictionary<uint, long> _shots = new Dictionary<uint, long>();
+        readonly Dictionary<uint, (long at, bool visual, bool score)> _shots = new Dictionary<uint, (long, bool, bool)>();
         public void Sent(uint seq, long now)
         {
             if (seq == 0) return;
-            if (_shots.Count >= 32) _shots.Remove(_shots.OrderBy(k => k.Value).First().Key);
-            _shots[seq] = now;
+            if (_shots.Count >= 32) _shots.Remove(_shots.OrderBy(k => k.Value.at).First().Key);
+            _shots[seq] = (now, false, false);
         }
-        public bool Confirm(uint seq, long now, out int delay)
+        public bool Confirm(uint seq, long now, out int delay) => Take(seq, now, false, out delay);
+        public bool Score(uint seq, long now) => Take(seq, now, true, out _);
+
+        bool Take(uint seq, long now, bool score, out int delay)
         {
             delay = 0;
-            if (!_shots.TryGetValue(seq, out var at)) return false;
-            _shots.Remove(seq);
-            if (now < at || now - at > 3000) return false;
-            delay = (int)(now - at);
+            if (!_shots.TryGetValue(seq, out var s) || (score ? s.score : s.visual)) return false;
+            if (now < s.at || now - s.at > 3000) { _shots.Remove(seq); return false; }
+            delay = (int)(now - s.at);
+            if (score) s.score = true; else s.visual = true;
+            if (s.score && s.visual) _shots.Remove(seq); else _shots[seq] = s;
             return true;
         }
         public void Clear() => _shots.Clear();
@@ -47,6 +51,8 @@ namespace RDR2Coop.Net
     public sealed class LethalImpact
     {
         public const int WindowMs = 1200;
+        public static bool Immediate(int before, int after, int killer, int inflictor) =>
+            before > 0 && after <= 0 && (killer == 0 || killer == inflictor);
         readonly long _applied;
         readonly int _before, _source;
         readonly bool _directZero, _uniqueSource;

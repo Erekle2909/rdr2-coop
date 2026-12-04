@@ -38,6 +38,7 @@ namespace RDR2Coop.Mod
 
         // Host
         long _lastSentMs, _outRun, _outSequence;
+        readonly CutsceneEndRepeats _endRepeats = new CutsceneEndRepeats();
         int _sentScene, _preparedScene;
         string _sentLabel, _preparedLabel, _list;
         ulong[] _mem;
@@ -50,6 +51,9 @@ namespace RDR2Coop.Mod
         // Guest
         readonly CutsceneInbox _inbox = new CutsceneInbox();
         CutsceneMsg _last => _inbox.Last;
+        internal CutsceneMsg HostNotice => _last;
+        internal long OutgoingRun => _outRun;
+        internal int Mud3Starts { get; private set; }
         byte _authority;
         long _lastAtMs;
         static int _scene;
@@ -125,13 +129,19 @@ namespace RDR2Coop.Mod
                     string end = new CutsceneMsg { Label = _sentLabel, End = true, Run = _outRun, Sequence = ++_outSequence }.Write();
                     link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, end);
                     link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, end);
+                    _endRepeats.Remember(end, now);
                     _sentLabel = null;
+                }
+                else
+                {
+                    string repeat = _endRepeats.Due(now);
+                    if (repeat != null) link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, repeat);
                 }
                 return;
             }
             bool first = label != _sentLabel || scene != _sentScene;
             if (!first && now - _lastSentMs < CutsceneMsg.SendEveryMs) return;
-            if (first) { _outRun++; _outSequence = 0; }
+            if (first) { _endRepeats.Clear(); _outRun++; _outSequence = 0; }
             _lastSentMs = now;
             if (label != _preparedLabel || scene != _preparedScene)
             {
@@ -277,6 +287,7 @@ namespace RDR2Coop.Mod
         {
             _authority = 0;
             _inbox.Clear();
+            _endRepeats.Clear();
             _lastAtMs = 0;
             _sentLabel = _preparedLabel = null;
             _sentScene = _preparedScene = 0;
@@ -305,6 +316,7 @@ namespace RDR2Coop.Mod
             if (m.End && _loadingScene != 0) Stop("the host ended the cutscene during loading");
             if (!m.End && (previous == null || previous.End || previous.Run != m.Run || previous.Label != m.Label))
             {
+                if (string.Equals(m.Label, "MUD3_INT", StringComparison.OrdinalIgnoreCase)) Mud3Starts++;
                 if (_loadingScene != 0 || _scene != 0 || _hidMe) Stop("the host started another cutscene");
                 ResetGuestRun();
             }

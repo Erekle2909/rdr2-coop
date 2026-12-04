@@ -93,6 +93,33 @@ namespace RDR2Coop.Net
         public static float Rate(float hostTime, float ourTime) => 1f;
     }
 
+    public sealed class CutsceneEndRepeats
+    {
+        string _end;
+        int _spacing;
+        long _next, _expires;
+
+        public void Remember(string end, long now)
+        {
+            _end = end;
+            _spacing = CutsceneMsg.SendEveryMs;
+            _next = now + _spacing;
+            _expires = now + CutsceneMsg.StaleMs;
+        }
+
+        public string Due(long now)
+        {
+            if (_end == null || now < _next) return null;
+            if (now >= _expires) { Clear(); return null; }
+            // Spread the retries over the guest timeout without competing with the next scene's snapshots.
+            _spacing *= 2;
+            _next = now + _spacing;
+            return _end;
+        }
+
+        public void Clear() { _end = null; }
+    }
+
     public sealed class CutsceneInbox
     {
         public CutsceneMsg Last { get; private set; }

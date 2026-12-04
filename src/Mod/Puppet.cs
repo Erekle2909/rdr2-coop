@@ -39,6 +39,16 @@ namespace RDR2Coop.Mod
         public readonly Carrying Carried = new Carrying();   // what they carry (Carrying.cs)
 
         public bool Exists => Peds.Exists(_ped);
+        public readonly HostSceneStandIn SceneStandIn = new HostSceneStandIn();
+
+        public bool LeaveHostScene(bool inCast, Mud3WagonClearance rig, byte seat, long now)
+        {
+            if (!SceneStandIn.Active) return true;
+            if (!SceneStandIn.Release(inCast, rig, seat, now)) return false;
+            _lastTaskMs = 0;
+            _standing = false;
+            return true;
+        }
         public Vector3 Position => Peds.Position(_ped);
 
         public static Puppet Spawn(uint model, uint fallbackModel, Vector3 at, float heading, string name)

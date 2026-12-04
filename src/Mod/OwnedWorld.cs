@@ -13,6 +13,15 @@ namespace RDR2Coop.Mod
     sealed class OwnedWorld
     {
         readonly EntityIds _ids = new EntityIds();
+        readonly HuntingRabbitPins _huntPins = new HuntingRabbitPins();
+        readonly ulong[] _rabbitSlots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
+        readonly HorseStow _cargo;
+        internal int RabbitThread { get; private set; }
+        internal int RabbitHorse => RabbitThread != 0 ? (int)_rabbitSlots[_rabbitSlots.Length - 1] : 0;
+        internal bool TrackedMissionRabbit(int handle) => _huntPins.Contains(handle);
+        internal bool CurrentMissionRabbit(int handle) => RabbitThread != 0 && TrackedMissionRabbit(handle);
+        long _nextHuntRead;
+        public readonly MudtownBrawl Brawl = new MudtownBrawl();
         readonly int _intervalMs;
         uint _seq;
         long _lastSendMs;
@@ -49,7 +58,7 @@ namespace RDR2Coop.Mod
         readonly Dictionary<int, long> _partyCaptives = new Dictionary<int, long>();
         long _lastRestraintReject = -5000;
 
-        public OwnedWorld(int hz) { _intervalMs = 1000 / Math.Max(1, hz); }
+        public OwnedWorld(int hz, HorseStow cargo = null) { _intervalMs = 1000 / Math.Max(1, hz); _cargo = cargo; }
 
         /// <summary>Bubbles: what our mirrors of other games made (copies, their wagons, stand-in drivers, trains),
         /// set each tick. Never ours to send (it would echo back to its owner), never deleted as a stray copy.</summary>
@@ -58,6 +67,25 @@ namespace RDR2Coop.Mod
         public static readonly HashSet<int> CompanionSkip = new HashSet<int>();
 
         public void ForceNext() => _forceNext = true;
+
+        public void UpdateHuntingRabbits(bool active, long now)
+        {
+            if (!active)
+            {
+                if (_nextHuntRead != 0) _huntPins.Refresh(0, null);
+                RabbitThread = 0;
+                _nextHuntRead = 0;
+                return;
+            }
+            if (now < _nextHuntRead) return;
+            _nextHuntRead = now + 250;
+            int thread = MissionProbe.GlobalsOk && ScriptMemory.Check(ScriptMemory.GameDir())
+                ? ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _rabbitSlots) : 0;
+            _huntPins.Refresh(thread, _rabbitSlots);
+            int horse = (int)_rabbitSlots[_rabbitSlots.Length - 1];
+            RabbitThread = thread > 0 && _rabbitSlots[0] == 3 && _rabbitSlots[1] == HuntingRabbitStow.RabbitCount
+                && Peds.Exists(horse) && !ENTITY.IS_ENTITY_DEAD(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse)) ? thread : 0;
+        }
 
         public int LastCandidates { get; private set; }
         public int LastSentPeds { get; private set; }
@@ -98,9 +126,14 @@ namespace RDR2Coop.Mod
 
             var scanAt = followerPositions.Select(CoopScript.ToGame).Concat(new[] { me.Position }).ToList();
             var candidates = new List<Candidate>();
-            foreach (int h in EntityScan.Peds(scanAt, EntitySelector.Radius))
+            var scanned = EntityScan.Peds(scanAt, EntitySelector.Radius);
+            foreach (int rabbit in _huntPins.Handles)
+                if (rabbit != 0 && !scanned.Contains(rabbit) && Peds.Exists(rabbit) && ENTITY.IS_ENTITY_A_PED(rabbit)
+                    && ENTITY.GET_ENTITY_MODEL(rabbit) == HuntingRabbitStow.RabbitModel && ENTITY.IS_ENTITY_DEAD(rabbit))
+                    scanned.Add(rabbit);
+            foreach (int h in scanned)
             {
-                if (skip.Contains(h) || !Peds.Exists(h) || PED.IS_PED_A_PLAYER(h)) continue;
+                if (!Peds.Exists(h) || PED.IS_PED_A_PLAYER(h) || (skip.Contains(h) && !CurrentMissionRabbit(h))) continue;
                 if (Skip.Contains(h) || CompanionSkip.Contains(h) || PosseBountyCarry.IsRetained(h)) continue;   // a remote copy or guest-driven companion
                 if (MirrorWorld.IsCopyGroup(h)) { Peds.Delete(h); continue; }   // a leftover copy (live ones are in Skip, above) is not one of our NPCs: never sent, removed
                 // Harnessed draft horses come with the copy of their wagon.
@@ -117,6 +150,7 @@ namespace RDR2Coop.Mod
                     Position = CoopScript.ToNet(Peds.Position(h)),
                     MountHandle = PED.IS_PED_ON_MOUNT(h) ? PED.GET_MOUNT(h) : 0,
                     Dead = dead, Ragdoll = ragdoll, RecentImpact = _impactBurst.Priority(h, now),
+                    MissionCarcass = dead && _huntPins.Contains(h) && ENTITY.GET_ENTITY_MODEL(h) == HuntingRabbitStow.RabbitModel,
                     Hostile = MissionFoe(h, meH, IsHostile(h, meH, followers.Values)),
                     Key = MissionRoles.Known(h) || Cutscenes.HostParts.Contains(h) || PosseJobs.IsActor(h) || PED.IS_PED_IN_COMBAT(h, 0),   // a fight's NPCs go first
                 });
@@ -256,6 +290,7 @@ namespace RDR2Coop.Mod
         // Session over: no loans, no cooldowns (the mirrors' Clear handed any real peds back).
         public void Clear()
         {
+            UpdateHuntingRabbits(false, 0);
             foreach (var guest in _ropeTargets.Keys.ToArray()) EndGuestRope(guest);
             _restraintOrder.Clear(); _cutTargets.Clear(); _partyCaptives.Clear();
             _migration.Clear();
@@ -350,9 +385,11 @@ namespace RDR2Coop.Mod
             if (c.Hostile) e.Flags |= EntityFlags.Hostile;
             if (ENTITY.GET_IS_ANIMAL(h)) e.Flags |= EntityFlags.Animal;
             if (PED.IS_PED_FLEEING(h)) e.Flags |= EntityFlags.Fleeing;
-            if (h == _myHorse || h == _lastMount) e.Flags |= EntityFlags.PlayerHorse;
-            else if (MAP._DOES_ENTITY_HAVE_BLIP(h)) e.Flags |= EntityFlags.Blipped;
-            if (!c.Dead && (MissionProbe.StoryMission || MissionRoles.Known(h)) && MissionAlly(h, meH, c.Hostile, out _)) e.Flags |= EntityFlags.Protected;
+            var horseFlags = EntityState.OwnerHorseFlags(h, _lastMount, _myHorse);
+            e.Flags |= horseFlags;
+            if (horseFlags == EntityFlags.None && MAP._DOES_ENTITY_HAVE_BLIP(h)) e.Flags |= EntityFlags.Blipped;
+            if (!c.Dead && (MissionProbe.StoryMission || MissionRoles.Known(h)) && MissionAlly(h, meH, c.Hostile, out _)
+                && !Brawl.CanPunch(h, e.Model)) e.Flags |= EntityFlags.Protected;
             e.Outfit = PED._GET_PED_META_OUTFIT_HASH(h);
 
             if (!c.Dead) e.Aim = CombatTarget(h, meH, myId, followers);
@@ -364,7 +401,12 @@ namespace RDR2Coop.Mod
             }
 
             int tetherHolder = !c.Dead && Sync.Lasso ? PhysicsTether.HolderOf(h) : 0;
-            if (c.Dead) { }
+            if (c.Dead)
+            {
+                e.Action = c.MissionCarcass ? EntityAction.MissionCarcass : EntityAction.None;
+                if (c.MissionCarcass && _cargo != null)
+                    e.SetMissionCarrier(_cargo.PublishedClaimant(e.Id, h, myId, now));
+            }
             else if (Sync.Lasso && (tetherHolder != 0 || PED.IS_PED_LASSOED(h)) && !PED.IS_PED_HOGTIED(h))
             {
                 // On someone's rope: who holds it (a player id, 255 = an NPC), so the copies
@@ -583,7 +625,7 @@ namespace RDR2Coop.Mod
             return w == 0 || w == _unarmed || WEAPON.IS_WEAPON_MELEE_WEAPON(w) || WEAPON._IS_WEAPON_KNIFE(w);
         }
 
-        public void ApplyHit(Hit hit, Puppet shooter, IEnumerable<Puppet> allPuppets, byte from, long now)
+        public void ApplyHit(Hit hit, Puppet shooter, IEnumerable<Puppet> allPuppets, byte from, long now, PursuitHit pursuit)
         {
             // Out on loan (migration): the holder's game decides; the hit goes there under its own id.
             if (_migratedTo.TryGetValue(hit.EntityId, out var loan))
@@ -594,33 +636,42 @@ namespace RDR2Coop.Mod
             int ped = _ids.HandleFor(hit.EntityId);
             if (!_tracked.Contains(ped) || !Peds.Exists(ped) || !ENTITY.IS_ENTITY_A_PED(ped) || ENTITY.IS_ENTITY_DEAD(ped)) return;
             if (ped == _myHorse || ped == _lastMount || ped == (Game.Player.ActiveHorse?.Handle ?? 0)) return;
-            int damage = hit.Bone == Hit.HeadBone ? Math.Max((int)hit.Damage, 1000) : hit.Damage;
+            int thread = 0, stage = 0;
+            bool tommyPunch = hit.Weapon == FriendlyFireRules.Unarmed && Brawl.Read(ped, out thread, out _, out stage);
+            int before = ENTITY.GET_ENTITY_HEALTH(ped);
+            int damage = tommyPunch ? TommyFight.PunchDamage(stage, before, hit.Damage)
+                : hit.Bone == Hit.HeadBone ? Math.Max((int)hit.Damage, 1000) : hit.Damage;
+            if (tommyPunch && (damage == 0 || shooter == null || !shooter.Exists
+                || shooter.Position.DistanceTo(Peds.Position(ped)) > 4f)) return;
             int me = Game.Player.Character.Handle;
             int inflictor = shooter?.Handle ?? 0;
-            if (MissionProbe.StoryMission || MissionRoles.Known(ped))   // stranger missions and encounters the map knows too
+            if (MissionProbe.StoryMission || MissionRoles.Known(ped) || pursuit == PursuitHit.PartyCredit)
             {
                 var checkPuppets = allPuppets ?? (shooter != null ? (IEnumerable<Puppet>)new[] { shooter } : Array.Empty<Puppet>());
                 bool hostile = IsHostile(ped, me, checkPuppets);
-                bool ally = MissionAlly(ped, me, hostile, out int rel);
+                bool ally = MissionAlly(ped, me, hostile, out int rel) && !tommyPunch;
                 LogMissionHit(ped, rel, hostile, ally);
                 if (ally) return;
                 // Missions check "killed by the player" on named enemies; once a
                 // fight is on, credit the host. Never before: an unalerted guard
-                // hurt "by the player" fails stealth missions.
-                if (hostile) inflictor = me;
+                // hurt "by the player" fails stealth missions. Winter 2's marked pursuit specifically targets John.
+                if (hostile || pursuit == PursuitHit.PartyCredit) inflictor = me;
             }
             HitWeapons[ped] = hit.Weapon;   // enRage's damage event has no weapon for script damage
-            int before = ENTITY.GET_ENTITY_HEALTH(ped);
             if (before <= 0 && _lethalHits.ContainsKey(ped)) return;  // a previous accepted hit already drained it
             _lethalHits.Remove(ped);
-            PED.APPLY_DAMAGE_TO_PED(ped, damage, 0, hit.Bone, inflictor);
+            // An unarmed head hit in Tommy's staged fight spends only its share of the current health exchange.
+            PED.APPLY_DAMAGE_TO_PED(ped, damage, 0, tommyPunch ? 0 : hit.Bone, inflictor);
             _impactBurst.Mark(ped, now);
             int after = ENTITY.GET_ENTITY_HEALTH(ped);
+            if (tommyPunch) Brawl.Observe(thread, ped, stage, before, after, from, hit.Seq);
             bool dead = ENTITY.IS_ENTITY_DEAD(ped);
             if (dead)
             {
                 int killer = PED.GET_PED_SOURCE_OF_DEATH(ped);
-                if (killer == 0 || killer == inflictor) SendKillReceipt(from, hit.EntityId, hit.Seq);
+                bool confirmed = PED.IS_PED_HUMAN(ped) ? killer == 0 || killer == inflictor
+                    : LethalImpact.Immediate(before, after, killer, inflictor);
+                if (confirmed) SendKillReceipt(ped, from, hit.EntityId, hit.Seq);
                 return;
             }
             var impact = LethalImpact.Applied(now, before, after, damage, inflictor, inflictor != me && inflictor != 0);
@@ -648,16 +699,21 @@ namespace RDR2Coop.Mod
                 var verdict = hit.impact.Observe(now, health, dead, source, eligible);
                 if (verdict == ImpactVerdict.Wait) continue;
                 _lethalHits.Remove(ped);
-                if (verdict == ImpactVerdict.Confirm) SendKillReceipt(hit.guest, id, hit.seq);
+                if (verdict == ImpactVerdict.Confirm) SendKillReceipt(ped, hit.guest, id, hit.seq);
                 CoopScript.Log($"hit feedback: delayed owner verdict {verdict} for ped {id} shot {hit.seq}, health {health}, dead {dead}, source {source}");
             }
         }
 
-        void SendKillReceipt(byte guest, ushort id, uint seq)
+        public bool AwaitingLethalVerdict(int ped, uint model) => _lethalHits.TryGetValue(ped, out var hit)
+            && hit.model == model && _ids.HandleFor(hit.id) == ped;
+
+        void SendKillReceipt(int ped, byte guest, ushort id, uint seq)
         {
             string receipt = KillReceipt.Write(seq, id);
             _link?.SendNotice(guest, NoticeKind.ConfirmedKill, receipt);
             _link?.SendNotice(guest, NoticeKind.ConfirmedKill, receipt);
+            if (_link != null && seq != 0 && id != 0 && !PED.IS_PED_HUMAN(ped))
+                Kills.ConfirmedAnimal(ped, ENTITY.GET_ENTITY_MODEL(ped), guest, seq, id);
         }
 
         // Hurting a story mission's ally (or an ally's horse) fails the mission for everyone, so a guest's hits on

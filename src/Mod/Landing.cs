@@ -16,13 +16,14 @@ namespace RDR2Coop.Mod
 
         /// <summary>The first clear spot round the host (feet height), or null when none (collision not loaded yet,
         /// or a cramped place: the caller falls back).</summary>
-        public static Vector3? Near(Vector3 host, float heading, byte slot, int ignore)
+        public static Vector3? Near(Vector3 host, float heading, byte slot, int ignore, System.Func<Vector3, bool> accept = null,
+            bool wide = false, bool requireClearPath = true, Vec3? preferred = null)
         {
             float hostFloor = Down(host.X, host.Y, host.Z + 0.5f, host.Z - 3f, 1, ignore) ?? host.Z - 1f;
             var anchor = new Vec3(host.X, host.Y, host.Z);
-            foreach (var o in Landing.Offsets(slot))
+            foreach (var p in Landing.Candidates(anchor, heading, slot, wide, preferred))
             {
-                var p = Landing.At(anchor, heading, o);
+                if (accept != null && !accept(new Vector3(p.X, p.Y, hostFloor))) continue;
                 float top = hostFloor + Landing.ProbeTop, bottom = hostFloor - Landing.MaxDrop - 0.5f;
                 float? floor = Down(p.X, p.Y, top, bottom, Solid, ignore);
                 if (!Landing.Standable(hostFloor, floor)) continue;
@@ -32,16 +33,17 @@ namespace RDR2Coop.Mod
                     if (Down(p.X + dx, p.Y + dy, top, floor.Value - 0.3f, Solid, ignore) is float f && f > floor.Value + Landing.MaxRise) { clear = false; break; }
                 if (!clear) continue;
                 float mid = hostFloor + 1f;
-                if (Hits(host.X, host.Y, mid, p.X, p.Y, mid, Walls, ignore)) continue;   // a wall, a wagon or a tree between
-                return new Vector3(p.X, p.Y, floor.Value);
+                if (requireClearPath && Hits(host.X, host.Y, mid, p.X, p.Y, mid, Walls, ignore)) continue;
+                var point = new Vector3(p.X, p.Y, floor.Value);
+                if (accept == null || accept(point)) return point;
             }
             return null;
         }
 
         /// <summary>Moves `mover` to a clear spot round the host: true if one was found (else the mover stays put).</summary>
-        public static bool Land(int mover, Vector3 host, float heading, byte slot, string why)
+        public static bool Land(int mover, Vector3 host, float heading, byte slot, string why, bool wide = false)
         {
-            var at = Near(host, heading, slot, mover);
+            var at = Near(host, heading, slot, mover, wide: wide);
             if (!at.HasValue) return false;
             ENTITY.SET_ENTITY_COORDS(mover, at.Value + new Vector3(0f, 0f, 0.5f), false, false, false, false);
             CoopScript.Log($"{why}: landed at {at.Value} ({at.Value.DistanceTo(host):0.0} m from the host)");

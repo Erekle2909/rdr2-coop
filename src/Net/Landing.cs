@@ -24,7 +24,7 @@ namespace RDR2Coop.Net
         /// <summary>Offsets from the host (x right, y ahead of them) in the order tried: behind first (out of the
         /// host's way, as before), then beside, ahead, and a wider ring. Each guest slot starts on its own side so
         /// two guests don't take the same spot.</summary>
-        public static IEnumerable<(float right, float ahead)> Offsets(byte slot)
+        public static IEnumerable<(float right, float ahead)> Offsets(byte slot, bool wide = false)
         {
             float side = slot == 0 ? 0f : ((slot % 3) - 1) * 2f;
             yield return (side, -2.5f);
@@ -38,6 +38,13 @@ namespace RDR2Coop.Net
             yield return (3.5f, -2f);
             yield return (-3.5f, 2f);
             yield return (3.5f, 2f);
+            if (wide)
+                foreach (float radius in new[] { 5.5f, 8f, 11f })
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double angle = (i + slot) * Math.PI / 4;
+                        yield return ((float)(Math.Cos(angle) * radius), (float)(Math.Sin(angle) * radius));
+                    }
         }
 
         /// <summary>World position of an offset for a host at `at` facing `heading` degrees (the game's: 0 = north,
@@ -48,6 +55,14 @@ namespace RDR2Coop.Net
             float fx = (float)-Math.Sin(r), fy = (float)Math.Cos(r);   // facing
             float rx = fy, ry = -fx;                                    // to their right
             return new Vec3(at.X + fx * o.ahead + rx * o.right, at.Y + fy * o.ahead + ry * o.right, at.Z);
+        }
+
+        public static IEnumerable<Vec3> Candidates(Vec3 host, float heading, byte slot, bool wide, Vec3? preferred)
+        {
+            if (preferred.HasValue && Vec3.Distance(host, preferred.Value) <= 11.5f)
+                yield return preferred.Value;
+            foreach (var offset in Offsets(slot, wide))
+                yield return At(host, heading, offset);
         }
 
         /// <summary>Whether a floor found at `floor` (the first thing hit going down from ProbeTop) is somewhere to

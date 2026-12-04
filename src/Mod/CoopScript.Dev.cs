@@ -172,6 +172,10 @@ namespace RDR2Coop.Mod
              .Key("role").Str(!Connected ? "offline" : _link.IAmHost ? "host" : "guest")
              .Key("myId").Num(_link?.MyId ?? 0).Key("hostId").Num(_link?.HostId ?? 0)
              .Key("players").Num(Connected ? _link.Roster.Count : 0)
+             .Key("partyId").Num(_party.Id).Key("partyHost").Bool(_party.IsHosting).Key("partyMember").Bool(_party.IsMember)
+             .Key("partyMembers").Arr();
+            foreach (byte member in _party.Members) j.Num(member);
+            j.End()
              .Key("areaOwner").Num(_owner).Key("bubbles").Bool(_bubbleMode)
              .End();
 
@@ -181,8 +185,10 @@ namespace RDR2Coop.Mod
                 int ped = me.Handle;
                 int mount = PED.IS_PED_ON_MOUNT(ped) ? PED.GET_MOUNT(ped) : 0;
                 j.Key("player").Obj()
-                 .Key("handle").Num(ped)
+                 .Key("handle").Num(ped).Key("carriedHandle").Num(PED._GET_FIRST_ENTITY_PED_IS_CARRYING(ped))
+                 .Key("pickupReady").Bool(RabbitPickupReady(ped))
                  .Key("pos").Vec(ToNet(me.Position)).Key("heading").Num(ENTITY.GET_ENTITY_HEADING(ped), "0.#")
+                 .Key("visible").Bool(ENTITY.IS_ENTITY_VISIBLE(ped)).Key("control").Bool(PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()))
                  .Key("health").Num(ENTITY.GET_ENTITY_HEALTH(ped)).Key("maxHealth").Num(ENTITY.GET_ENTITY_MAX_HEALTH(ped, false))
                  .Key("cores").Obj()
                     .Key("health").Num(ATTRIBUTE._GET_ATTRIBUTE_CORE_VALUE(ped, 0))
@@ -203,17 +209,47 @@ namespace RDR2Coop.Mod
              .Key("running").Str(_missionProbe.Running)
              .Key("story").Bool(MissionProbe.StoryMission)
              .Key("checkpoint").Num(MissionProbe.GlobalsOk ? MissionProbe.GInt(1572864 + 9) : -1)
+             .Key("checkpointSerial").Num(_link?.IAmHost == true ? _missionProbe.CheckpointSerial : 0)
+             .Key("objectiveText").Str(_objectives.ActiveText)
              .Key("objectives").Arr();
             foreach (var g in goals) j.Vec(g);
-            j.End()
-             .Key("dialogue").Str(_dialogue.ActiveRoot).Key("dialogueLine").Num(_dialogue.ActiveRoot != null ? _dialogue.ActiveLine : -1)
+            j.End();
+            if (_link?.IAmHost == true && _missionProbe.Running == "mudtown3" && MissionProbe.GlobalsOk && ScriptMemory.Ready)
+            {
+                // Build 1491.50 mudtown3 creates the opening wagon in sLocal_579.f_0.
+                var slot = new ulong[1];
+                if (ScriptMemory.Read(MISC.GET_HASH_KEY("mudtown3"), 579, slot) > 0 && Peds.Exists((int)slot[0])
+                    && ENTITY.GET_ENTITY_MODEL((int)slot[0]) == MISC.GET_HASH_KEY("WAGON03X"))
+                    j.Key("wagonPos").Vec(ToNet(Peds.Position((int)slot[0])));
+            }
+            j.Key("dialogue").Str(_dialogue.ActiveRoot).Key("dialogueLine").Num(_dialogue.ActiveRoot != null ? _dialogue.ActiveLine : -1)
              .End();
 
             j.Key("screen").Obj()
              .Key("fadedOut").Bool(CAM.IS_SCREEN_FADED_OUT()).Key("fadingOut").Bool(CAM.IS_SCREEN_FADING_OUT())
              .Key("fadingIn").Bool(CAM.IS_SCREEN_FADING_IN()).Key("loading").Bool(DLC.GET_IS_LOADING_SCREEN_ACTIVE())
-             .Key("cutscene").Bool(MissionProbe.InMissionScene || Cutscenes.Active).Key("cutsceneName").Str(Cutscenes.ActiveName)
-             .End();
+             .Key("cutscene").Bool(MissionProbe.InMissionScene || Cutscenes.Active).Key("cutsceneName").Str(Cutscenes.ActiveName);
+            if (_link?.IAmHost == true) j.Key("hostSceneRun").Num(_cutscenes.OutgoingRun);
+            if (Connected && !_link.IAmHost)
+            {
+                j.Key("mud3Starts").Num(_cutscenes.Mud3Starts);
+                if (_remotes.TryGetValue(_link.HostId, out var remoteHost) && remoteHost.HasLast && remoteHost.Interp.Fresh(_clock.ElapsedMilliseconds, 2000))
+                    j.Key("hostCheckpointSerial").Num(remoteHost.Last.CheckpointSerial);
+            }
+            if (Connected && !_link.IAmHost && _cutscenes.HostNotice is CutsceneMsg notice)
+            {
+                bool playing = Cutscenes.Playing && ANIMSCENE.DOES_ANIM_SCENE_EXIST(Cutscenes.Scene)
+                    && ANIMSCENE.IS_ANIM_SCENE_RUNNING(Cutscenes.Scene, false);
+                int actor = RemotePuppet(_link.HostId)?.Handle ?? 0;
+                bool hostInCast = playing && Cutscenes.HostBound && Peds.Exists(actor)
+                    && ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(actor, Cutscenes.Scene);
+                j.Key("guestScene").Obj().Key("label").Str(notice.Label).Key("run").Num(notice.Run)
+                 .Key("ended").Bool(notice.End).Key("playing").Bool(playing).Key("hostInCast").Bool(hostInCast)
+                 .Key("sequence").Num(notice.Sequence)
+                 .Key("sceneTime").Num(playing ? ANIMSCENE._GET_ANIM_SCENE_TIME(Cutscenes.Scene) : 0f)
+                 .Key("waitingScreen").Bool(_party.Blacked && !Cutscenes.Playing && _clock.ElapsedMilliseconds - _party.LastCutsceneCoverMs < 250).End();
+            }
+            j.End();
 
             j.Key("hostWorld").Obj()
              .Key("state").Str(_hostWorld?.StateName ?? "Off").Key("inHostStory").Bool(_hostWorld?.InHostStory == true)
@@ -293,6 +329,13 @@ namespace RDR2Coop.Mod
                 if (mirrors.TryGetValue(h, out var m))
                 {
                     j.Key("netId").Num(m.id).Key("owner").Num(mirrorOwner.TryGetValue(h, out byte o) ? o : 0);
+                    if (!m.vehicle && _link != null && !_link.IAmHost && o == _link.HostId)
+                    {
+                        byte? carrier = HostMissionCarrier(m.id);
+                        if (carrier.HasValue)
+                            j.Key("missionCarrier").Num(carrier.Value).Key("carryState").Num(ENTITY.GET_CARRIABLE_ENTITY_STATE(h))
+                             .Key("nativeCarrier").Num(PED._GET_CARRIER_AS_PED(h)).Key("pickupReachable").Bool(ReachableRabbit(myPed, h));
+                    }
                     if (!m.vehicle) j.Key("ownerHpPct").Num(m.hpPct);
                 }
                 j.Key("health").Num(ENTITY.GET_ENTITY_HEALTH(h)).Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(h));
@@ -314,6 +357,11 @@ namespace RDR2Coop.Mod
             var j = new Json().Obj().Key("ok").Bool(true)
                 .Key("state").Str(_link?.State.ToString() ?? "none")
                 .Key("myId").Num(_link?.MyId ?? 0).Key("hostId").Num(_link?.HostId ?? 0);
+            j.Key("hostScene").Str(_link?.IAmHost == true && MissionProbe.InMissionScene ? MissionProbe.SceneLabel : null)
+                .Key("sceneHandle").Num(MissionProbe.InMissionScene ? MissionProbe.Scene : 0);
+            if (_mud3Rig.Active && Peds.Exists(_mud3Rig.WagonHandle))
+                j.Key("mud3Wagon").Obj().Key("handle").Num(_mud3Rig.WagonHandle).Key("pos").Vec(ToNet(Peds.Position(_mud3Rig.WagonHandle)))
+                    .Key("roll").Num(ENTITY.GET_ENTITY_ROLL(_mud3Rig.WagonHandle)).Key("upsideDown").Bool(ENTITY.IS_ENTITY_UPSIDEDOWN(_mud3Rig.WagonHandle)).End();
             if (_link != null)
                 j.Key("packets").Obj().Key("in").Num(_link.PacketsIn).Key("out").Num(_link.PacketsOut)
                  .Key("bytesIn").Num(_link.BytesIn).Key("bytesOut").Num(_link.BytesOut).End();
@@ -326,6 +374,11 @@ namespace RDR2Coop.Mod
                     {
                         j.Key("heardAgeMs").Num(now - r.HeardMs).Key("hasState").Bool(r.HasLast);
                         if (r.HasLast) j.Key("pos").Vec(r.Last.Position).Key("following").Num(r.Last.Following).Key("health").Num(r.Last.Health)
+                                        .Key("stateSeq").Num(r.Last.Seq).Key("carrying").Num(r.Last.Carrying).Key("carryKind").Num(r.Last.CarryKind)
+                                        .Key("carryOwner").Num(r.Last.CarryOwner).Key("carriedEntityId").Num(r.Last.CarriedEntityId)
+                                        .Key("stateTimeMs").Num(r.Last.TimeMs).Key("weapon").Num(r.Last.Weapon).Key("shots").Num(r.Last.Shots)
+                                        .Key("aiming").Bool((r.Last.Pose & PoseFlags.Aiming) != 0).Key("aimAt").Vec(r.Last.AimAt)
+                                        .Key("checkpointSerial").Num(r.Last.CheckpointSerial)
                                         .Key("downed").Bool((r.Last.Flags & StateFlags.Downed) != 0).Key("flags").Str(r.Last.Flags.ToString());
                         bool has = r.Puppet != null && r.Puppet.Exists;
                         j.Key("puppet").Num(has ? r.Puppet.Handle : 0);
@@ -333,6 +386,17 @@ namespace RDR2Coop.Mod
                         if (has)   // what the eye gets: a stand-in can exist and still be unseen (the beta.22 vanished guest)
                         {
                             int ph = r.Puppet.Handle;
+                            if (_mud3Rig.Active) j.Key("puppetRigClear").Bool(_mud3Rig.Clear(r.Puppet.Position));
+                            j.Key("puppetPos").Vec(ToNet(r.Puppet.Position)).Key("puppetFrozen").Bool(ENTITY._IS_ENTITY_FROZEN(ph))
+                             .Key("sceneStaged").Bool(r.Puppet.SceneStandIn.Active).Key("stageHidden").Bool(r.Puppet.SceneStandIn.Hidden);
+                            if (r.Puppet.SceneStandIn.Active)
+                            {
+                                var stage = r.Puppet.SceneStandIn;
+                                if (stage.AnkleHeight() is float ankle) j.Key("ankleHeight").Num(ankle, "0.###");
+                                if (stage.RightAnkleHeight() is float rightAnkle) j.Key("rightAnkleHeight").Num(rightAnkle, "0.###");
+                                if (stage.ScreenPoint(out float sx, out float sy))
+                                    j.Key("screenX").Num(sx, "0.###").Key("screenY").Num(sy, "0.###");
+                            }
                             var mePed = Game.Player.Character;
                             j.Key("puppetVisible").Bool(ENTITY.IS_ENTITY_VISIBLE(ph)).Key("puppetAlpha").Num(ENTITY.GET_ENTITY_ALPHA(ph))
                              .Key("puppetDead").Bool(ENTITY.IS_ENTITY_DEAD(ph));

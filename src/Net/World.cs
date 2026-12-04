@@ -15,7 +15,7 @@ namespace RDR2Coop.Net
         Shooting = 4,     // fired within the last second
         Animal = 8,
         Fleeing = 16,
-        PlayerHorse = 32, // the host's own horse: shown, never hurt through co-op
+        PlayerHorse = 32, // the owner's last ridden horse, also drawn by their waiting stand-in
         Blipped = 64,     // marked on the owner's map (mission characters, targets, enemies)
         Protected = 128,  // a story mission's ally: the owner's game ignores guests' hits on it, so copies can't be hurt
     }
@@ -31,6 +31,7 @@ namespace RDR2Coop.Net
         Hogtied = 5,
         Fighting = 6,     // unarmed or melee brawling with the player Aim names (0.9.0-beta.8.7)
         Lassoed = 7,      // on the rope Lassoer holds (0.9.0-beta.8.7)
+        MissionCarcass = 8, // the dead rabbit required by the owner's current hunting1 objective
     }
 
     public struct EntityState
@@ -54,7 +55,30 @@ namespace RDR2Coop.Net
         public byte Lassoer;        // Action Lassoed: player id holding the rope, 255 = an NPC, 0 = none (0.9.0-beta.8.7)
 
         public bool Dead => (Flags & EntityFlags.Dead) != 0;
+        public bool MissionRabbit => Dead && Model == HuntingRabbitStow.RabbitModel && Action == EntityAction.MissionCarcass;
+        // For a mission carcass the rope-holder byte describes pickup ownership. Older hosts send zero here.
+        public bool MissionCarryKnown => MissionRabbit && Lassoer != 0;
+        public byte MissionCarrier => MissionCarryKnown && Lassoer != Protocol.Broadcast ? Lassoer : (byte)0;
+        public void SetMissionCarrier(byte winner)
+        {
+            if (MissionRabbit) Lassoer = winner != 0 ? winner : Protocol.Broadcast;
+        }
         public bool ProtectedFromHits => !Dead && (Flags & (EntityFlags.Protected | EntityFlags.PlayerHorse)) != 0;
+
+        public string MirrorBlipStyle(bool hostReplica)
+        {
+            if ((Flags & EntityFlags.Blipped) == 0) return null;
+            if (Dead) return hostReplica && MissionRabbit ? "BLIP_STYLE_PICKUP_ANIMAL" : null;
+            return (Flags & EntityFlags.Hostile) != 0 ? "BLIP_STYLE_ENEMY" : "BLIP_STYLE_COMPANION";
+        }
+
+        // The active saddle horse and the last mount can be different horses of the same breed.
+        public static EntityFlags OwnerHorseFlags(int ped, int lastMount, int activeHorse)
+        {
+            if (ped == 0) return EntityFlags.None;
+            if (ped == lastMount) return EntityFlags.PlayerHorse;
+            return ped == activeHorse ? EntityFlags.Protected : EntityFlags.None;
+        }
 
         // 40 bytes on the wire: positions relative to the packet's origin.
         public const int WireSize = 2 + 1 + 4 + 6 + 2 + 3 + 1 + 2 + 4 + 1 + 1 + 2 + 1 + 4 + 1 + 4 + 1;

@@ -91,7 +91,20 @@ def main():
         p = os.path.join(d, m + ".c")
         if not os.path.exists(p):
             raise SystemExit("no script for " + m)
-        found = slots(open(p, encoding="utf-8", errors="replace").read())
+        with open(p, encoding="utf-8", errors="replace") as script:
+            text = script.read()
+        found = slots(text)
+        if m == "winter2":
+            # In 1491.50 the mission passes &uLocal_991 to its tick function.
+            # Its catch-up/return helper stores the temporary entity blip in f_5303,
+            # applies the compass objective modifier and clears the field on release.
+            # This pointer write never appears as a direct assignment to a static.
+            if ("func_7(&uLocal_991);" not in text
+                    or "cParam0->f_5303 = MAP::BLIP_ADD_FOR_ENTITY(" not in text
+                    or 'MAP::BLIP_ADD_MODIFIER(cParam0->f_5303, joaat("BLIP_MODIFIER_COMPASS_OBJECTIVE"))' not in text
+                    or "cParam0->f_5303 = 0;" not in text):
+                raise SystemExit("winter2 catch-up marker differs from the supported 1491.50 script")
+            found.append(((991 + 5303, 1, 1), False))
         if not found:
             empty.append(m)
             continue
