@@ -1,11 +1,14 @@
 """Select an offered Story checkpoint skip using the game's visible PC fail-screen button."""
 import ctypes
 from ctypes import wintypes
+from io import BytesIO
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import time
 
+from PIL import Image
 import rdr2_mcp as bridge
 
 
@@ -123,10 +126,43 @@ def covered_skip_word(image, words):
     return matches[0] if len(matches) == 1 else None
 
 
-def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline):
-    image = winshot.capture(hwnd)
-    if winshot.last_method != "dxgi":
-        raise RuntimeError("A current DXGI game frame is required to locate Skip Checkpoint; install dxcam for winshot")
+def client_bounds(u, hwnd):
+    rect, origin = wintypes.RECT(), wintypes.POINT()
+    if not u.GetClientRect(hwnd, ctypes.byref(rect)) or not u.ClientToScreen(hwnd, ctypes.byref(origin)):
+        raise RuntimeError("Cannot locate the game client area")
+    if rect.right <= 0 or rect.bottom <= 0:
+        raise RuntimeError("The checkpoint menu has no visible client area")
+    return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
+
+
+def checkpoint_frame(winshot, hwnd, bounds, deadline):
+    # Windows Graphics Capture targets the HWND directly. Other windows and the taskbar never
+    # take focus for the grab. Older FFmpeg builds can still use a fresh foreground DXGI frame.
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        source = f"gfxcapture=hwnd={int(hwnd)}:capture_border=0:capture_cursor=0:display_border=0,hwdownload,format=bgra"
+        try:
+            data = subprocess.check_output([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                                            "-filter_complex", source, "-frames:v", "1", "-threads", "1",
+                                            "-c:v", "png", "-f", "image2pipe", "pipe:1"], stderr=subprocess.PIPE,
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=remaining(deadline, 4))
+            with Image.open(BytesIO(data), formats=["PNG"]) as frame:
+                return frame.convert("RGB")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    remaining(deadline, 1)
+    image = winshot.foreground_dxgi(hwnd, bounds)
+    if image is None:
+        raise RuntimeError("Cannot capture a fresh checkpoint frame from the focused game window "
+                           "(FFmpeg gfxcapture or foreground DXGI required)")
+    return image
+
+
+def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline, bounds, focused):
+    image = checkpoint_frame(winshot, hwnd, bounds, deadline)
+    focused()
+    if client_bounds(winshot.user32, hwnd) != bounds or image.size != (bounds[2] - bounds[0], bounds[3] - bounds[1]):
+        raise RuntimeError("Game viewport changed during checkpoint capture")
     suffix = "" if attempt == 1 else f"-{attempt}"
     path = out / f"checkpoint-{checkpoint}-{action.lower()}{suffix}.png"
     image.save(path)
@@ -162,6 +198,8 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
     hwnd = winshot.find("Red Dead Redemption 2")
     u = winshot.user32
     u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
 
     def window_pid():
         pid = wintypes.DWORD()
@@ -196,10 +234,10 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
                 verify_offer()
                 focused()
                 remaining(read_deadline, 1)
-            image, path, words = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline)
+            bounds = client_bounds(u, hwnd)
+            image, path, words = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline, bounds, focused)
             focused()
-            rect = wintypes.RECT()
-            if not u.GetWindowRect(hwnd, ctypes.byref(rect)) or image.size != (rect.right - rect.left, rect.bottom - rect.top):
+            if client_bounds(u, hwnd) != bounds:
                 raise RuntimeError("Game viewport changed after reading the checkpoint keycap")
             match = button_words(words, action)
             word = match[1] if match else None
@@ -217,6 +255,8 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
                         raise
                 else:
                     focused()
+                    if client_bounds(u, hwnd) != bounds:
+                        raise RuntimeError("Game viewport changed before selecting the checkpoint")
                     hold_button(u, action, focused, deadline)
                     return
             if attempt == 6:
@@ -227,7 +267,7 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
                 focused()
                 remaining(read_deadline, 1)
                 original_cursor = cursor()
-                target = (rect.left + image.width // 2, rect.top + image.height // 3)
+                target = (bounds[0] + image.width // 2, bounds[1] + image.height // 3)
                 if original_cursor is None or not u.SetCursorPos(*target):
                     raise RuntimeError("Could not park the pointer away from the checkpoint menu")
                 parked = target

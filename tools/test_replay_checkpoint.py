@@ -1,5 +1,6 @@
 """Offline checks for the native replay fixture's source, destination and input guards."""
 import json
+from io import BytesIO
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -249,6 +250,31 @@ class CheckpointKeyTest(unittest.TestCase):
             distant = dict(self.words(action)[1], x=3)
             self.assertFalse(fixture.matches_keycap(self.menu("enter" if action == "Retry" else "right shift"), distant, action))
 
+    def test_window_capture_targets_the_verified_hwnd_and_avoids_desktop_focus_helpers(self):
+        window, stream = Mock(), BytesIO()
+        self.menu("right shift").save(stream, format="PNG")
+        with patch.object(fixture.shutil, "which", return_value="ffmpeg"), \
+                patch.object(fixture.subprocess, "check_output", return_value=stream.getvalue()) as ffmpeg:
+            image = fixture.checkpoint_frame(window, 0x1234567, (0, 0, 240, 100), None)
+        self.assertTrue(fixture.matches_keycap(image, self.words("Skip")[1], "Skip"))
+        args = ffmpeg.call_args.args[0]
+        self.assertIn("gfxcapture=hwnd=19088743:capture_border=0:capture_cursor=0:display_border=0,hwdownload,format=bgra", args)
+        self.assertEqual(args[args.index("-frames:v") + 1], "1")
+        window.foreground_dxgi.assert_not_called()
+        window.capture.assert_not_called()
+        window.raise_window.assert_not_called()
+
+    def test_unavailable_or_invalid_window_frame_requires_fresh_foreground_dxgi(self):
+        window = Mock()
+        window.foreground_dxgi.return_value = None
+        with patch.object(fixture.shutil, "which", return_value="ffmpeg"), \
+                patch.object(fixture.subprocess, "check_output", return_value=b"no frame"), \
+                self.assertRaisesRegex(RuntimeError, "fresh checkpoint frame"):
+            fixture.checkpoint_frame(window, 81, (-10, 10, 230, 110), None)
+        window.foreground_dxgi.assert_called_once_with(81, (-10, 10, 230, 110))
+        window.capture.assert_not_called()
+        window.raise_window.assert_not_called()
+
     def test_only_the_clipped_label_beside_the_other_native_fail_options_qualifies(self):
         words = [dict(text=t, x=x, width=w, y=y, height=h) for t, x, w, y, h in (
             ("HECKPOINT", 12, 108, 36, 15), ("RETRY", 200, 40, 33, 18), ("CHECKPOINT", 246, 80, 33, 18),
@@ -268,7 +294,8 @@ class CheckpointKeyTest(unittest.TestCase):
             self.assertIsNone(fixture.covered_skip_word(normal, changed))
 
     def test_guarded_keypress_releases_the_same_key_and_never_clicks(self):
-        for case in ("retry", "skip", "initially background", "changed offer", "focus lost", "held", "remapped", "deadline",
+        for case in ("retry", "skip", "initially background", "changed offer", "focus lost", "focus lost in capture",
+                     "viewport moved in OCR", "wrong captured size", "held", "remapped", "deadline",
                      "overlay clears", "overlay persists", "overlay then remap", "overlay offer changes",
                      "overlay loses focus", "overlay user moves", "overlay deadline", "overlay older bridge"):
             with self.subTest(case=case), TemporaryDirectory() as output:
@@ -278,15 +305,18 @@ class CheckpointKeyTest(unittest.TestCase):
                 window.find.return_value = 81
                 image = self.menu("left shift" if case in ("remapped", "overlay then remap") else
                                   "enter" if action == "Retry" else "right shift")
-                window.capture.return_value = image
+                window.foreground_dxgi.return_value = image if case != "wrong captured size" else image.crop((0, 0, 200, 100))
                 u = window.user32
                 elapsed = 0
+                ocr_ran = False
                 def sleep(duration):
                     nonlocal elapsed
                     elapsed += duration
                 events = []
                 cursor = [(105, 95)]
                 def foreground():
+                    if case == "focus lost in capture" and window.foreground_dxgi.called:
+                        return 92
                     if case == "initially background" and not window.raise_window.called:
                         return 92
                     if case == "overlay loses focus" and elapsed >= .35:
@@ -305,7 +335,11 @@ class CheckpointKeyTest(unittest.TestCase):
                 def rect(hwnd, out):
                     out._obj.right, out._obj.bottom = image.size
                     return 1
-                u.GetWindowRect.side_effect = rect
+                u.GetClientRect.side_effect = rect
+                def client_origin(hwnd, pt):
+                    pt._obj.x = 10 if case == "viewport moved in OCR" and ocr_ran else 0
+                    return 1
+                u.ClientToScreen.side_effect = client_origin
                 u.MapVirtualKeyW.return_value = scan
                 u.GetAsyncKeyState.return_value = 0x8000 if case == "held" else 0
                 u.keybd_event.side_effect = lambda *args: events.append((args, elapsed))
@@ -316,16 +350,20 @@ class CheckpointKeyTest(unittest.TestCase):
                 covered = (Mock(side_effect=fixture.ReplaySkipUnavailable("old bridge"))
                            if case == "overlay older bridge" else None)
                 def ocr(*args, **kwargs):
-                    if case.startswith("overlay") and (window.capture.call_count == 1 or case == "overlay persists"):
+                    nonlocal ocr_ran
+                    ocr_ran = True
+                    if case.startswith("overlay") and (window.foreground_dxgi.call_count == 1 or case == "overlay persists"):
                         return json.dumps([dict(self.words(action)[1], text="HECKPOINT")])
                     if case == "overlay user moves":
                         cursor[0] = (87, 52)
                     return json.dumps(self.words(action))
                 with (patch.dict(sys.modules, winshot=window), patch.object(fixture.time, "monotonic", lambda: elapsed),
+                      patch.object(fixture.shutil, "which", return_value=None),
                       patch.object(fixture.time, "sleep", sleep), patch.object(fixture.subprocess, "CREATE_NO_WINDOW", 0, create=True),
                       patch.object(fixture, "covered_skip_word", return_value=self.words(action)[1]),
                       patch.object(fixture.subprocess, "check_output", side_effect=ocr)):
                     errors = {"changed offer": "changed offer", "focus lost": "focus", "held": "held",
+                              "focus lost in capture": "focus", "viewport moved in OCR": "viewport", "wrong captured size": "viewport",
                               "remapped": "keycap", "deadline": "time", "overlay persists": "label",
                               "overlay then remap": "keycap", "overlay offer changes": "changed offer",
                               "overlay loses focus": "focus", "overlay deadline": "deadline"}
@@ -347,6 +385,9 @@ class CheckpointKeyTest(unittest.TestCase):
                 else:
                     self.assertEqual(events, [])
                 u.mouse_event.assert_not_called()
+                window.capture.assert_not_called()
+                if case in ("focus lost in capture", "wrong captured size"):
+                    self.assertFalse(ocr_ran)
                 if case.startswith("overlay"):
                     self.assertTrue(u.SetCursorPos.called)
                     parked = u.SetCursorPos.call_args_list[0].args
@@ -358,13 +399,13 @@ class CheckpointKeyTest(unittest.TestCase):
                     else:
                         self.assertEqual(cursor[0], (105, 95))
                     if case in ("overlay offer changes", "overlay loses focus", "overlay deadline"):
-                        self.assertEqual(window.capture.call_count, 1)
+                        self.assertEqual(window.foreground_dxgi.call_count, 1)
                     if case == "overlay persists":
-                        self.assertLessEqual(window.capture.call_count, 6)
+                        self.assertLessEqual(window.foreground_dxgi.call_count, 6)
                     if case == "overlay then remap":
-                        self.assertEqual(window.capture.call_count, 2)
+                        self.assertEqual(window.foreground_dxgi.call_count, 2)
                 else:
-                    self.assertEqual(window.capture.call_count, 1)
+                    self.assertEqual(window.foreground_dxgi.call_count, 1)
                     u.SetCursorPos.assert_not_called()
 
 

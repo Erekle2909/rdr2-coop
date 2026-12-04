@@ -307,9 +307,9 @@ def parse_args(argv=None):
                         help="draw Arthur's already equipped bow for five seconds, then shoot one regular arrow at clear ground")
     rides = parser.add_mutually_exclusive_group()
     rides.add_argument("--skip-valentine-ride", dest="skip_checkpoints", action="store_const", const=(1,),
-                       help="use the offered checkpoint skip to reach Valentine, then ride with Hosea to camp (English UI and dxcam)")
+                       help="use the offered checkpoint skip to reach Valentine, then ride with Hosea to camp (English UI and FFmpeg gfxcapture or foreground dxcam)")
     rides.add_argument("--skip-rides", dest="skip_checkpoints", action="store_const", const=(1, 3),
-                       help="use the offered checkpoint skips for both the Valentine and camp rides (English UI and dxcam)")
+                       help="use the offered checkpoint skips for both the Valentine and camp rides (English UI and FFmpeg gfxcapture or foreground dxcam)")
     parser.set_defaults(skip_checkpoints=())
     args = parser.parse_args(argv)
     if args.skip_checkpoints and not args.replay:

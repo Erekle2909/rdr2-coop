@@ -63,7 +63,7 @@ def _dxcam_available():
         return False
 
 
-def _dxgi_grab(hwnd, rect):
+def _dxgi_grab(hwnd, rect, *, exact_output=False):
     """Desktop Duplication (pip install dxcam) on the monitor the game is on. While the game has focus Windows
     shows it in independent flip, past the compositor: duplication then only reports access lost and GDI gets
     a stale frame. capture() therefore hands focus to a tiny helper window for the grab. None when dxcam is
@@ -75,10 +75,16 @@ def _dxgi_grab(hwnd, rect):
     try:
         mon = user32.MonitorFromWindow(hwnd, 2)   # MONITOR_DEFAULTTONEAREST
         outputs = vars(dxcam)["__factory"].outputs[0]
-        idx = next((i for i, o in enumerate(outputs) if int(o.hmonitor or 0) == int(mon or 0)), 0)
+        idx = next((i for i, o in enumerate(outputs) if mon and int(o.hmonitor or 0) == int(mon)), None)
+        if idx is None:
+            if exact_output:
+                return None
+            idx = 0
         cam = _cams.get(idx)
         if cam is None:
             cam = _cams[idx] = dxcam.create(output_idx=idx, output_color="RGB")
+        if exact_output and cam.is_capturing:
+            return None  # a streaming camera could supply a buffered frame
         desk = outputs[idx].desc.DesktopCoordinates
         w, h = cam.width, cam.height
         left = min(max(0, rect.left - desk.left), w - 1)
@@ -94,6 +100,14 @@ def _dxgi_grab(hwnd, rect):
         return Image.fromarray(frame) if frame is not None else None
     except Exception:  # noqa: BLE001 (odd setups: fall back to GDI)
         return None
+
+
+def foreground_dxgi(hwnd, bounds):
+    """Grab new pixels on the window's own monitor without changing foreground or using GDI."""
+    if user32.GetForegroundWindow() != hwnd:
+        return None
+    image = _dxgi_grab(hwnd, wt.RECT(*bounds), exact_output=True)
+    return image if user32.GetForegroundWindow() == hwnd else None
 
 
 def _focus_helper():
