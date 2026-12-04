@@ -148,7 +148,7 @@ namespace RDR2Coop.Mod
         // Builds a mission train (models loaded first); 0 while loading or on failure.
         public static int Create(uint config, RDR2.Math.Vector3 at, bool direction, bool passengers, bool blocking = false)
         {
-            if (!LoadCars(config, blocking)) return 0;
+            if (!Peds.Gate.Open || !LoadCars(config, blocking)) return 0;
             int train = VEHICLE._CREATE_MISSION_TRAIN(config, at, direction, passengers, true, false);
             if (train == 0) CoopScript.Log($"train config {config:X8}: _CREATE_MISSION_TRAIN returned nothing at {at}");
             return train;
