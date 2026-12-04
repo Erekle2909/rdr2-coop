@@ -40,7 +40,8 @@ static class NetTests
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
-        Run("oversized world snapshot is cut to 48", WorldCapped);
+        Run("oversized world snapshot is cut to 192", WorldCapped);
+        Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
         Run("48 NPCs + 16 vehicles split into packets under the budget", WorldSplitsAcrossPackets);
         Run("far-apart areas split by origin range", WorldFarApartSplits);
         Run("trains round trip with NPCs and vehicles", TrainsRoundTrip);
@@ -2618,8 +2619,9 @@ static class NetTests
     static void WorldCapped()
     {
         var list = new System.Collections.Generic.List<EntityState>();
-        for (ushort i = 1; i <= 70; i++) list.Add(Ent(i, i));
-        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out _).Entities.Count == 48, "capped at 48");
+        for (ushort i = 1; i <= 230; i++) list.Add(Ent(i, i));
+        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out var parts).Entities.Count == WorldSnapshot.MaxEntities, "capped at " + WorldSnapshot.MaxEntities);
+        Check(parts.Count <= WorldSnapshot.MaxParts, "a full snapshot fits the part limit: " + parts.Count);
     }
 
     static void WorldSplitsAcrossPackets()
@@ -3116,7 +3118,7 @@ static class NetTests
 
     static void SelectorPicks()
     {
-        var all = new[] { C(1, 50), C(2, 10), C(3, 200), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
+        var all = new[] { C(1, 50), C(2, 10), C(3, 500), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
         var origin = new[] { new Vec3(0, 0, 0) };
         var p = EntitySelector.Pick(all, origin, 24);
         Check(string.Join(",", p) == "6,2,5,4,1", "order: " + string.Join(",", p));
@@ -3417,9 +3419,9 @@ static class NetTests
         var all = new System.Collections.Generic.List<Candidate>();
         for (int i = 1; i <= 10; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i, 0, 0) });
         all.Add(new Candidate { Handle = 50, Position = new Vec3(200, 0, 0), Key = true });
-        all.Add(new Candidate { Handle = 60, Position = new Vec3(400, 0, 0), Key = true });
+        all.Add(new Candidate { Handle = 60, Position = new Vec3(500, 0, 0), Key = true });
         var picked = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, 3);
-        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 300 m left out: " + string.Join(",", picked));
+        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 424 m left out: " + string.Join(",", picked));
     }
 
     static void ConversationTests()
@@ -4883,5 +4885,19 @@ static class NetTests
             Check(SaveGuard.FindProfile(root, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "both written since the start: not sure, none");
         }
         finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void FightersFirst()
+    {
+        // A big gunfight: 230 bystanders close by, 40 fighters (Key) spread out to 410 m. Every fighter goes, before any bystander.
+        var all = new System.Collections.Generic.List<Candidate>();
+        for (int i = 1; i <= 230; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i * 0.5f, 0, 0) });
+        for (int i = 0; i < 40; i++) all.Add(new Candidate { Handle = 1000 + i, Position = new Vec3(20 + i * 10, 0, 0), Key = true, Hostile = true });
+        var p = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, WorldSnapshot.MaxEntities);
+        Check(p.Count == WorldSnapshot.MaxEntities, "full: " + p.Count);
+        Check(p.Count(h => h >= 1000) == 40, "every fighter, the one at 410 m too");
+        Check(p.Take(40).All(h => h >= 1000), "fighters first");
+        var far = EntitySelector.Pick(new[] { new Candidate { Handle = 1, Position = new Vec3(423, 0, 0) }, new Candidate { Handle = 2, Position = new Vec3(425, 0, 0) } }, new[] { new Vec3(0, 0, 0) }, 24);
+        Check(far.Count == 1 && far[0] == 1, "out to 424 m, not past it");
     }
 }

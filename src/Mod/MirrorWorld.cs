@@ -41,6 +41,8 @@ namespace RDR2Coop.Mod
             public byte HealthPct = 100;                    // the owner's last word on its health
             public int LassoHolder;                         // the ped we had lasso it (a puppet), for letting go
             public bool LassoSent;                          // we roped it ourselves and the owner was told
+            public bool SeenDead;                           // the owner said it's dead
+            public int AliveReadings;                       // ... and "alive" this many readings in a row since
             public long TalkSentMs;                         // our last greeting or taunt to it went out then
             public int Deaths;                              // died here on its own while alive for the owner ...
             public long FirstDeathMs;                       // ... this many times since then (CopyHealth.Died)
@@ -285,6 +287,9 @@ namespace RDR2Coop.Mod
 
         // The owner's game says this copy's NPC lives, and it decides: up again where it fell. Removing it made it
         // vanish ("they fall off the map") and pop up again. Its trap and tasks are set again on the next update.
+        // A body the owner called dead needs this many "alive" readings in a row first: one stale snapshot made it jump up.
+        const int CorpseAliveReadings = 2;
+
         static bool Revive(Mirror m)
         {
             PED.RESURRECT_PED(m.Ped);
@@ -442,6 +447,7 @@ namespace RDR2Coop.Mod
             if (e.HealthPct != m.HealthPct) m.Pending = 0;   // the owner answered our hits: its word counts from here
             if (e.Dead)
             {
+                m.SeenDead = true; m.AliveReadings = 0;
                 if (!deadHere) ENTITY.SET_ENTITY_HEALTH(m.Ped, 0, 0);
                 if (m.LastHitMs > 0 && !m.KillShown && now - m.LastHitMs < KillWaitMs)
                 {
@@ -458,6 +464,8 @@ namespace RDR2Coop.Mod
                 }
                 return;
             }
+            if (deadHere && m.SeenDead && ++m.AliveReadings < CorpseAliveReadings) return;   // the owner's dead flag flickered: wait for a second reading
+            m.SeenDead = false;
             if (deadHere)
             {
                 if (m.KillSentMs == 0 && KilledByUs(m.Ped)) { m.KillSentMs = now; m.KillPending = true; return; }   // the hit loop tells the owner; the body stays meanwhile

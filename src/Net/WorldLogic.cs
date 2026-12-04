@@ -72,16 +72,16 @@ namespace RDR2Coop.Net
         public int MountHandle;     // 0 = on foot
         public bool Dead;
         public bool Hostile;
-        public bool Key;            // a story mission's own cast or a cutscene part: sent first, out to KeyRadius
+        public bool Key;            // a story mission's own cast, a cutscene part, or an NPC in a fight: sent first, out to KeyRadius
     }
 
     public static class EntitySelector
     {
-        public const float Radius = 120f;
+        public const float Radius = 424f;   // 120 m before upstream 0.9.1-beta.1
         public const float DeadRadius = 50f;
-        public const float KeyRadius = 300f;
+        public const float KeyRadius = Radius;   // was 300 m: a key NPC (now also anyone in a fight) is never cut shorter than a bystander
 
-        // Key NPCs (the mission's cast, cutscene parts) first, then the nearest
+        // Key NPCs (the mission's cast, cutscene parts, anyone in a fight) first, then the nearest
         // to any of the players (the owner and everyone sharing its area),
         // hostiles before bystanders at equal distance; a rider always brings
         // its horse along. Returns handles.
