@@ -249,6 +249,7 @@ def tier_offline():
         ("relay-tests", [sys.executable, "server/test_relay.py"]),
         ("mudtown-checks", [sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_mud*.py"]),
         ("freight-check", [sys.executable, "tools/test_winter4_freight_check.py"]),
+        ("winter2-pursuit-check", [sys.executable, "tools/test_winter2_pursuit_check.py"]),
         ("checkpoint-setup", [sys.executable, "tools/test_replay_checkpoint.py"]),
         ("guest-rabbit-carry", [sys.executable, "tools/test_guest_stow_check.py"]),
         ("build-fakeplayer", ["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),

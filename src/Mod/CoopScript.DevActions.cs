@@ -587,6 +587,7 @@ namespace RDR2Coop.Mod
             j.End();
             var r = _replay ?? _lastReplay;
             if (_missionProbe.Running == "hunting1") AddHuntingRabbitState(j);
+            if (_missionProbe.Running == "winter2") Winter2ReturnRide.Describe(j, _owned);
             if (_missionProbe.Running == "winter4") AddWinterFreightState(j);
             if (_missionProbe.Running == "mudtown2") _owned.Brawl.Describe(j, _owned);
             if (r != null)
