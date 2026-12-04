@@ -8,7 +8,9 @@ namespace RDR2Coop.Mod
 {
     sealed class HostSceneStandIn
     {
-        int _actor, _scene, _foot = -1;
+        int _actor, _scene, _foot = -1, _rightFoot = -1;
+        readonly SceneFooting _footing = new SceneFooting();
+        Vector3? _firstVisible;
         bool _anchored, _froze, _collisionOff;
         long _nextTry;
         public bool Active => _actor != 0;
@@ -31,10 +33,13 @@ namespace RDR2Coop.Mod
             return Active && _foot >= 0 && Torso(ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, _foot), out x, out y);
         }
 
-        public unsafe float? AnkleHeight()
+        public float? AnkleHeight() => FootHeight(_foot);
+        public float? RightAnkleHeight() => FootHeight(_rightFoot);
+
+        unsafe float? FootHeight(int bone)
         {
-            if (!Active || _foot < 0 || !Peds.Exists(_actor)) return null;
-            var ankle = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, _foot);
+            if (!Active || bone < 0 || !Peds.Exists(_actor)) return null;
+            var ankle = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, bone);
             float ground = 0;
             return MISC.GET_GROUND_Z_FOR_3D_COORD(ankle.X, ankle.Y, ankle.Z + .5f, &ground, false) ? ankle.Z - ground : (float?)null;
         }
@@ -47,10 +52,12 @@ namespace RDR2Coop.Mod
                 // collisions briefly while switching scenes or moving to a new mark.
                 _anchored = false;
                 Anchor = null;
+                _firstVisible = null;
                 _nextTry = 0;
                 _actor = ped;
                 _scene = scene;
                 _foot = ENTITY.GET_ENTITY_BONE_INDEX_BY_NAME(ped, "SKEL_L_Foot");
+                _rightFoot = ENTITY.GET_ENTITY_BONE_INDEX_BY_NAME(ped, "SKEL_R_Foot");
                 Hidden = true;
                 ENTITY.SET_ENTITY_VISIBLE(ped, false);
             }
@@ -68,7 +75,7 @@ namespace RDR2Coop.Mod
                 _anchored = false;
                 Anchor = null;
             }
-            if (!_anchored && free && _foot >= 0 && now >= _nextTry)
+            if (!_anchored && free && _foot >= 0 && _rightFoot >= 0 && now >= _nextTry)
             {
                 _nextTry = now + 750;
                 var spot = LandingSpot.Near(Peds.Position(host), ENTITY.GET_ENTITY_HEADING(host), seat, ped,
@@ -78,14 +85,16 @@ namespace RDR2Coop.Mod
                     TASK.CLEAR_PED_TASKS_IMMEDIATELY(ped, false, true);
                     TASK.TASK_STAND_STILL(ped, -1);
                     var origin = Peds.Position(ped);
-                    var ankle = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(ped, _foot);
-                    float lift = origin.Z - ankle.Z + .09f;
+                    var left = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(ped, _foot);
+                    var right = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(ped, _rightFoot);
+                    float lift = origin.Z - (left.Z + right.Z) * .5f + .09f;
                     if (Math.Abs(lift) < 1.5f)
                     {
                         var at = spot.Value;
                         ENTITY.SET_ENTITY_COORDS_NO_OFFSET(ped, new Vector3(at.X, at.Y, at.Z + lift), false, false, false);
                         ENTITY.FREEZE_ENTITY_POSITION(ped, true);
                         _froze = _anchored = true;
+                        _footing.Reset(now);
                         Anchor = at;
                         spots.Add(at);
                     }
@@ -97,9 +106,24 @@ namespace RDR2Coop.Mod
                 _froze = true;
             }
             bool show = false;
-            if (_anchored && free && AnkleHeight() is float gap && CutsceneEdge.Grounded(gap))
+            if (_anchored && free)
             {
-                show = CutsceneEdge.InFrame(ScreenPoint(out float x, out float y), x, y);
+                var root = Peds.Position(ped);
+                if (_footing.Read(now, AnkleHeight() ?? float.NaN, RightAnkleHeight() ?? float.NaN, out float dz))
+                {
+                    show = (!_firstVisible.HasValue || root.DistanceTo(_firstVisible.Value) <= .12f)
+                        && CutsceneEdge.InFrame(ScreenPoint(out float x, out float y), x, y);
+                    if (show && !_firstVisible.HasValue) _firstVisible = root;
+                }
+                else if (dz != 0)
+                {
+                    var next = new Vector3(root.X, root.Y, root.Z + dz);
+                    if ((!_firstVisible.HasValue || next.DistanceTo(_firstVisible.Value) <= .12f) && rig.Clear(next))
+                    {
+                        ENTITY.SET_ENTITY_VISIBLE(ped, false);
+                        ENTITY.SET_ENTITY_COORDS_NO_OFFSET(ped, next, false, false, false);
+                    }
+                }
             }
             Hidden = !show;
             if (show && ENTITY.GET_ENTITY_ALPHA(ped) != 255) ENTITY.RESET_ENTITY_ALPHA(ped);
@@ -135,6 +159,7 @@ namespace RDR2Coop.Mod
             _actor = _scene = 0;
             _anchored = _froze = _collisionOff = Hidden = false;
             Anchor = null;
+            _firstVisible = null;
             _nextTry = 0;
             _retryRelease = 0;
             return true;

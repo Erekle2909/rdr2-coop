@@ -1,5 +1,46 @@
 namespace RDR2Coop.Net
 {
+    public sealed class SceneFooting
+    {
+        long _readAfter, _stableSince;
+        bool _observing;
+        float _left, _right;
+
+        public void Reset(long now)
+        {
+            // A newly stopped ped can keep blending out of locomotion after its root freezes.
+            _readAfter = now + 650;
+            _observing = false;
+        }
+
+        public bool Read(long now, float left, float right, out float correction)
+        {
+            correction = 0;
+            float low = System.Math.Min(left, right), high = System.Math.Max(left, right);
+            if (now < _readAfter || !(low >= -.40f && high <= .60f && high - low <= .16f))
+            {
+                _observing = false;
+                return false;
+            }
+            if (low < 0f || high > .17f)
+            {
+                // Move only if one translation could support both feet. A raised leg is not a floor shift.
+                correction = System.Math.Max(-.12f, System.Math.Min(.12f, .09f - (low + high) * .5f));
+                _readAfter = now + 180;
+                _observing = false;
+                return false;
+            }
+            if (!_observing || System.Math.Abs(left - _left) > .025f || System.Math.Abs(right - _right) > .025f)
+            {
+                _stableSince = now;
+                _left = left;
+                _right = right;
+                _observing = true;
+            }
+            return now - _stableSince >= 200;
+        }
+    }
+
     public static class CutsceneEdge
     {
         // Normalized screen coordinates of the upper body. Leave the central frame to the authored cast.

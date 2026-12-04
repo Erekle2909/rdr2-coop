@@ -382,6 +382,7 @@ namespace RDR2Coop.Mod
                             {
                                 var stage = r.Puppet.SceneStandIn;
                                 if (stage.AnkleHeight() is float ankle) j.Key("ankleHeight").Num(ankle, "0.###");
+                                if (stage.RightAnkleHeight() is float rightAnkle) j.Key("rightAnkleHeight").Num(rightAnkle, "0.###");
                                 if (stage.ScreenPoint(out float sx, out float sy))
                                     j.Key("screenX").Num(sx, "0.###").Key("screenY").Num(sy, "0.###");
                             }
