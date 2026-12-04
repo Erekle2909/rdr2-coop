@@ -4920,6 +4920,16 @@ static partial class NetTests
         Check(q.Accept() && !q.Asking && !q.Staying(100), "Y: the question is answered, no hold");
         Check(!q.Accept(), "Y with no question: nothing");
         var scene = StateFlags.InCutscene;
+        Check(!FollowPrompt.NeedsReleaseLanding(15f, true) && FollowPrompt.NeedsReleaseLanding(15.01f, true),
+              "a cutscene keeps a guest at 15 m and regroups one just outside");
+        Check(!FollowPrompt.NeedsReleaseLanding(20f, false) && FollowPrompt.NeedsReleaseLanding(20.01f, false),
+              "a plain loading fade retains its 20 m release distance");
+        Check(FollowPrompt.SceneLanding(100, 1100, 0, false) == SceneLandingAction.RequestCollision
+              && FollowPrompt.SceneLanding(1099, 1100, 0, true) == SceneLandingAction.ProbeFloor,
+              "wait for destination collision before trying safe floors once");
+        Check(FollowPrompt.SceneLanding(1100, 1100, 0, true) == SceneLandingAction.Cancel
+              && FollowPrompt.SceneLanding(101, 1100, 2.1f, true) == SceneLandingAction.Cancel,
+              "streaming past the deadline or the player moving away cancels late placement");
         Check(q.FollowTransition(scene, false, true, false, 101), "duo partner follows when the host moves as a scene begins");
         Check(q.FollowTransition(StateFlags.ScreenFaded, false, false, true, 102), "a committed follower keeps watching through a distant transition");
         Check(!q.FollowTransition(scene, false, false, false, 103) && q.FollowTransition(scene, true, false, false, 103),
