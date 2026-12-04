@@ -229,13 +229,21 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
             u.SetCursorPos(*original_cursor)
 
 
-def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None):
+def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None,
+                            expected_party=None, replay_key=None):
     """A joined bots_live.Bot stays connected. record(**fields) logs each native offer and verified destination."""
     joined = bot.wait_for("joined", remaining(deadline, 1))
     if not joined:
         raise RuntimeError("The checkpoint fixture needs its joined guest")
     guest, host = joined["id"], joined["host"]
-    party = None
+    party = expected_party
+
+    def check_replay(story):
+        replay = story.get("replay") or {}
+        if (replay.get("name") != mission or (replay.get("record"), replay.get("requestId")) != replay_key
+                or replay.get("state") != "running" or story["running"] not in (None, mission)
+                or (story["failScreen"] and story.get("failRecord") != replay_key[0])):
+            raise RuntimeError("The original native replay changed during checkpoint setup")
 
     def same_party(state):
         nonlocal party
@@ -251,13 +259,18 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
         same_party(state)
         current = state["mission"]
         running = current["running"]
+        story = None
+        if replay_key is not None:
+            story = call("GET", "/mission/story", deadline)
+            check_replay(story)
         if (expected <= checkpoint or current["checkpoint"] != checkpoint
                 or (running != mission and not (offer is not None and running is None))):
             raise RuntimeError(f"Expected {mission} at source checkpoint {checkpoint} before {expected}; "
                                f"observed mission={running!r}, checkpoint={current['checkpoint']}, offer={offer}")
         if offer is not None:
             # The named mission thread ends on the fail screen; short_update owns the sticky-feed message.
-            story = call("GET", "/mission/story", deadline)
+            if story is None:
+                story = call("GET", "/mission/story", deadline)
             replay = story.get("replay") or {}
             if (not story.get("failScreen") or not offer.get("message") or story.get("failChoices") != offer
                     or story["running"] not in (None, mission) or replay.get("name", mission) != mission):
@@ -319,6 +332,12 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
             state = call("GET", "/state", deadline)
             same_party(state)
             m, p, screen = state["mission"], state["player"], state["screen"]
+            story = None
+            if replay_key is not None:
+                story = call("GET", "/mission/story", deadline)
+                check_replay(story)
+                if m["running"] not in (None, mission):
+                    raise RuntimeError("Another mission took the replay's place during checkpoint restoration")
             last_state.update(running=m["running"], checkpoint=m["checkpoint"], serial=m["checkpointSerial"],
                               control=p and p["control"], loading=screen["loading"], faded=screen["fadedOut"])
             if (m["running"] != mission or m["checkpoint"] != destination or not (skipping or m["checkpointSerial"] != source_serial)
@@ -326,8 +345,9 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
                 return False
             if not p["control"] and (not skipping or destination_ui is None):
                 return False
-            story = call("GET", "/mission/story", deadline)
-            if story["failScreen"]:
+            if story is None:
+                story = call("GET", "/mission/story", deadline)
+            if story["failScreen"] or (replay_key is not None and story["running"] != mission):
                 return False
             if p["control"]:
                 return True

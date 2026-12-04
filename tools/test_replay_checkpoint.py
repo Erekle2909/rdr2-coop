@@ -41,10 +41,12 @@ class SkipCheckpointTest(unittest.TestCase):
         if path == "/net":
             return dict(roster=[dict(id=2, downed=True)])
         if path == "/mission/story":
-            value = {"failScreen": self.failed, "running": self.running(), "replay": {"name": "hunting1", "record": 22, "state": "running"}}
+            value = {"failScreen": self.failed, "running": self.running(),
+                     "replay": {"name": "hunting1", "record": 22, "requestId": "first", "state": "running"}}
             if self.cp == self.destination:
                 value.update(self.destination_story)
             if self.failed:
+                value["failRecord"] = 22
                 value["failChoices"] = dict(message=self.attempt, skip=self.attempt >= 3, nextCheckpoint=self.destination)
                 if self.replay_skip:
                     value["replaySkip"] = self.replay_skip
@@ -85,6 +87,15 @@ class SkipCheckpointTest(unittest.TestCase):
         self.assertEqual(self.requests.count(("POST", "/mission/retry-checkpoint")), 2)
         self.assertEqual(rows[-1]["restoredCheckpoint"], 2)
         self.assertEqual([r["restoredSerial"] for r in rows if "retriedCheckpoint" in r], [2, 3])
+
+    def test_pinned_replay_and_party_before_first_failure_and_after_skip(self):
+        for options in [dict(expected_party=8), dict(replay_key=(23, "first")), dict(replay_key=(22, "replacement"))]:
+            with self.subTest(options=options), self.assertRaises(RuntimeError):
+                self.run_fixture(self.press, **options)
+            self.guest.send.assert_not_called()
+        self.destination_story = dict(replay=dict(name="hunting1", record=22, requestId="replacement", state="running"))
+        with self.assertRaisesRegex(RuntimeError, "original native replay"):
+            self.run_fixture(self.press, replay_key=(22, "first"), expected_party=9)
 
     def test_native_thread_ends_while_its_fail_offer_is_still_open(self):
         self.absent_on = {1, 3}

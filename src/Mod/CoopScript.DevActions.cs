@@ -466,7 +466,13 @@ namespace RDR2Coop.Mod
         // The death/fail screen (short_update func_2309/func_2313): Global_1935630.f_3 its sticky feed message (0: none),
         // Global_1347343.f_11 the flags its buttons set: 4 = Cancel Mission (refused while 64 is set), 1<<10 = waiting.
         const int FailScreen = 1935630 + 3, FailFlags = 1347343 + 11;
-        sealed class Replay { public string Name; public int Record; public long Since; public string State = "queued", Error; }
+        sealed class Replay
+        {
+            public readonly string RequestId = Guid.NewGuid().ToString("N");
+            public string Name, State = "queued", Error;
+            public int Record;
+            public long Since;
+        }
         Replay _replay, _lastReplay;
 
         void AddHuntingRabbitState(Json j)
@@ -591,12 +597,12 @@ namespace RDR2Coop.Mod
             int failMessage = MissionProbe.GInt(FailScreen);
             var j = new Json().Obj().Key("ok").Bool(true).Key("running").Str(_missionProbe.Running)
                 .Key("finished").Num(story.Count(m => m.state == 5)).Key("of").Num(story.Count)
-                .Key("failScreen").Bool(failMessage != 0);
+                .Key("failScreen").Bool(failMessage != 0).Key("supportsReplayRequestId").Bool(true);
             if (failMessage != 0)
             {
                 const int stage = 1572864, fail = 1347343;
                 int flags = MissionProbe.GInt(FailFlags), source = MissionProbe.GInt(stage + 9), next = MissionProbe.GInt(stage + 10);
-                j.Key("failChoices").Obj().Key("message").Num(failMessage)
+                j.Key("failRecord").Num(MissionProbe.GInt(fail + 2)).Key("failChoices").Obj().Key("message").Num(failMessage)
                     .Key("skip").Bool((flags & 8) != 0).Key("nextCheckpoint").Num(next).End();
                 // short_update func_1067/2313: the choice menu is active only in fail state 2, before a selection.
                 // pause_menu_replay_launcher sets stage.f_3 bit 15 for the duration of its replay.
@@ -624,7 +630,7 @@ namespace RDR2Coop.Mod
             if (_missionProbe.Running == "winter4") AddWinterFreightState(j);
             if (_missionProbe.Running == "mudtown2") _owned.Brawl.Describe(j, _owned);
             if (r != null)
-                j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("state").Str(r.State)
+                j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("requestId").Str(r.RequestId).Key("state").Str(r.State)
                  .Key("error").Str(r.Error).Key("launcherRunning").Bool(LauncherRunning()).End();
             return Ok(j.End());
         }
@@ -646,7 +652,8 @@ namespace RDR2Coop.Mod
             SetGlobal(ReplayRequest, m.record);
             _replay = new Replay { Name = m.name, Record = m.record, Since = Environment.TickCount };
             Log($"dev bridge: replay of {m.name} asked for (flow record {m.record}, as the pause menu does)");
-            return Ok(new Json().Obj().Key("ok").Bool(true).Key("replaying").Str(m.name).Key("record").Num(m.record).End());
+            return Ok(new Json().Obj().Key("ok").Bool(true).Key("replaying").Str(m.name).Key("record").Num(m.record)
+                .Key("requestId").Str(_replay.RequestId).End());
         }
 
         void ReplayTick(long now)
