@@ -2242,6 +2242,10 @@ static class NetTests
         Check(MenuLayout.Split("Watch a partner").value == null, "no value");
         Check(MenuLayout.Fit(new string('a', 40), 24) == new string('a', 21) + "..." && MenuLayout.Fit("short", 24) == "short", "cut to fit, dots included");
         Check(MenuLayout.Fit(null, 24) == "", "null is empty");
+        Check(MenuLayout.RowsThatFit(192f, 508f, 28f, 11) == 11, "a full list without notes");
+        Check(MenuLayout.RowsThatFit(246f, 508f, 28f, 11) == 9, "three lines of notes take two rows");
+        Check(MenuLayout.RowsThatFit(100f, 508f, 28f, 11) == 11, "never more than the most");
+        Check(MenuLayout.RowsThatFit(520f, 508f, 28f, 11) == 0, "no room: none");
     }
 
     static void MenuTextRules()

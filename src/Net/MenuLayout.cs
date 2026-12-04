@@ -36,6 +36,13 @@ namespace RDR2Coop.Net
 
         const int ScreenWidth = 1920;   // the width the game's right margin is counted on
 
+        /// <summary>How many rows fit between top and bottom (bottom not included), never more than max.</summary>
+        public static int RowsThatFit(float top, float bottom, float rowHeight, int max)
+        {
+            if (rowHeight <= 0f) return 0;
+            return Math.Max(0, Math.Min(max, (int)((bottom - top) / rowHeight)));
+        }
+
         /// <summary>Where a line starts, and how much of the screen its right margin takes. The game's text box
         /// runs from the start to the screen's right edge, so centred text starts at 2x - 1 and right-aligned
         /// text starts at 0 with everything past x as margin. x: the screen fraction the text sits on.</summary>

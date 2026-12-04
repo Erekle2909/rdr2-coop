@@ -21,8 +21,8 @@ namespace RDR2Coop.Mod
 
         // Layout on the 1280x720 grid: a 400 px panel at the left, 648 high.
         const float X0 = 36f, Y0 = 36f, W = 400f, H = 648f, Pad = 24f;
-        const float HeaderH = 64f, RowH = 28f;
-        public const int MaxRows = 11, MaxNoteLines = 3;
+        const float HeaderH = 64f, RowH = 28f, ListBottom = Y0 + H - 176f;
+        const int MaxRows = 11, MaxNoteLines = 3;
 
         static readonly Color Cream = Color.FromArgb(255, 237, 233, 223), Text = Color.FromArgb(255, 220, 216, 206),
                               Dim = Color.FromArgb(255, 148, 143, 134), Faint = Color.FromArgb(255, 104, 100, 94),
@@ -92,8 +92,35 @@ namespace RDR2Coop.Mod
             float total = names.Length * 13f, dx = X0 + (W - total) / 2f + 3f;
             for (int i = 0; i < names.Length; i++) Ui.Box(dx + i * 13f, y + 26f, 7f, 7f, i == current ? Cream : Faint);
             _y = y + 44f;
-            Ui.Box(X0 + Pad, _y, W - 2f * Pad, 1f, RuleC);
-            _y += 12f;
+        }
+
+        /// <summary>The top line of the list, its bottom line, and the arrows that show rows continue past either
+        /// edge. Draws both lines at once, so the list never covers the description below it. Returns the rows to
+        /// draw, last not included.</summary>
+        public static (int first, int last) BeginList(int selected, int count)
+        {
+            float top = _y;
+            int rows = MenuLayout.RowsThatFit(top + 12f, ListBottom, RowH, MaxRows);
+            var (first, last) = MenuLayout.Window(selected, count, rows);
+            Rule(top, first > 0, "scroller_arrow_top");
+            Rule(ListBottom, last < count, "scroller_arrow_bottom");
+            if (first > 0 || last < count)
+            {
+                int at = Math.Max(0, Math.Min(selected, count - 1)) + 1;
+                Ui.TextAt($"{at} of {count}", X0 + W - Pad, Y0 + H - 166f, 0.27f, Dim, Ui.BodyFont, TextSide.Right);
+            }
+            _y = top + 12f;
+            return (first, last);
+        }
+
+        // A line across the panel; with an arrow, the line leaves a gap for it and the arrow fills the gap.
+        static void Rule(float y, bool arrow, string name)
+        {
+            float x0 = X0 + Pad, x1 = X0 + W - Pad, mid = X0 + W / 2f;
+            if (!arrow) { Ui.Box(x0, y, x1 - x0, 1f, RuleC); return; }
+            Ui.Box(x0, y, mid - 13f - x0, 1f, RuleC);
+            Ui.Box(mid + 13f, y, x1 - mid - 13f, 1f, RuleC);
+            if (!Ui.Sprite("menu_textures", name, mid - 10f, y - 7.5f, 20f, 16f, Cream)) Ui.Box(mid - 13f, y, 26f, 1f, RuleC);
         }
 
         /// <summary>A note above the list (a search, an error): wrapped, at most MaxNoteLines in all.</summary>
@@ -109,13 +136,6 @@ namespace RDR2Coop.Mod
             }
             _y += 2f;
         }
-
-        public static void Rule()
-        {
-            Ui.Box(X0 + Pad, _y, W - 2f * Pad, 1f, RuleC);
-            _y += 10f;
-        }
-
         /// <summary>One row: its name, and its value on the right (arrows either side on the chosen setting).</summary>
         public static void Row(string name, string value, RowState state)
         {
@@ -144,7 +164,6 @@ namespace RDR2Coop.Mod
         public static void Details(string title, string body)
         {
             float top = Y0 + H - 166f;
-            Ui.Box(X0 + Pad, top - 10f, W - 2f * Pad, 1f, RuleC);
             Ui.TextAt(MenuLayout.Fit(title, 26), X0 + Pad, top, 0.38f, Cream, Ui.TitleFont);
             float by = top + 26f;
             foreach (var line in Ui.Wrap(body, WrapChars).Take(4)) { Ui.TextAt(line, X0 + Pad, by, 0.27f, Text, Ui.BodyFont); by += 18f; }

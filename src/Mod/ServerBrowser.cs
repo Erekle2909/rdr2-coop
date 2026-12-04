@@ -345,7 +345,7 @@ namespace RDR2Coop.Mod
                     SidePanel.Note(Tabs[_tab] == Session ? "Nothing to do here right now." : "Nothing here yet.");
 
                 int at = Math.Max(0, rows.IndexOf(_selected));
-                var (first, last) = MenuLayout.Window(at, rows.Count, SidePanel.MaxRows);
+                var (first, last) = SidePanel.BeginList(at, rows.Count);
                 for (int k = first; k < last; k++)
                 {
                     var r = rooms[rows[k]];
