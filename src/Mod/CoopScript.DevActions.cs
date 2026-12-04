@@ -537,7 +537,9 @@ namespace RDR2Coop.Mod
             if (!MissionProbe.TryMud3Record(out int row, out int record))
                 return new DevBridge.Answer(503, DevHttp.Error("MUD3 story record unavailable"));
             uint intro = MISC.GET_HASH_KEY("mudtown3_intro");
-            bool introRunning = SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(intro) > 0;
+            uint main = MISC.GET_HASH_KEY("mudtown3");
+            int introThreads = SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(intro);
+            int mainThreads = SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(main);
             int count = MissionProbe.GInt(1898329), slot = -1;
             if (count >= 0 && count <= 15)
                 for (int i = 0; i < count; i++)
@@ -545,9 +547,9 @@ namespace RDR2Coop.Mod
             var j = new Json().Obj().Key("ok").Bool(true).Key("record").Num(record)
                 .Key("stageRecord").Num(MissionProbe.GInt(1572864 + 8))
                 .Key("flowState").Num(MissionProbe.GInt(12106 + 1 + 7 * record + 1))
-                .Key("introThread").Num(MissionProbe.GInt(row + 16)).Key("introRunning").Bool(introRunning)
+                .Key("introThread").Num(MissionProbe.GInt(row + 16)).Key("introRunning").Bool(introThreads > 0)
                 .Key("mainThread").Num(MissionProbe.GInt(row + 7))
-                .Key("mainRunning").Bool(SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("mudtown3")) > 0)
+                .Key("mainRunning").Bool(mainThreads > 0)
                 .Key("mainLoaded").Bool(SCRIPTS.HAS_SCRIPT_LOADED("mudtown3")).Key("launchHeld").Bool(MissionProbe.GInt(row + 71) != 0)
                 .Key("gameMode").Num(MissionProbe.GInt(1572887 + 12)).Key("worldFlags").Num(MissionProbe.GInt(22))
                 .Key("stageFlags").Num(MissionProbe.GInt(1572864 + 3)).Key("flowFlags").Num(MissionProbe.GInt(1935630))
@@ -559,22 +561,7 @@ namespace RDR2Coop.Mod
                 j.Key("candidateFlags").Num(MissionProbe.GInt(candidate + 1))
                     .Key("candidateKind").Num(MissionProbe.GInt(candidate + 3)).Key("candidateRow").Num(MissionProbe.GInt(candidate + 4));
             }
-            if (introRunning && ScriptMemory.Check(ScriptMemory.GameDir()))
-            {
-                var value = new ulong[1];
-                if (ScriptMemory.Read(intro, 119, value) > 0) j.Key("introState").Num((int)value[0]);
-                if (ScriptMemory.Read(intro, 24, value) > 0)
-                {
-                    int wagon = (int)value[0];
-                    if (wagon != 0 && ENTITY.DOES_ENTITY_EXIST(wagon) && ENTITY.GET_ENTITY_MODEL(wagon) == MISC.GET_HASH_KEY("WAGON03X"))
-                    {
-                        int itemset = MissionProbe.GInt(43616);
-                        j.Key("wagon").Obj().Key("handle").Num(wagon).Key("pos").Vec(ToNet(Peds.Position(wagon)))
-                            .Key("roll").Num(ENTITY.GET_ENTITY_ROLL(wagon))
-                            .Key("inHandoffItemset").Bool(ITEMSET.IS_ITEMSET_VALID(itemset) && ITEMSET.IS_IN_ITEMSET(wagon, itemset)).End();
-                    }
-                }
-            }
+            Mud3HandoffProbe.Observe(j, intro, introThreads, main, mainThreads);
             return Ok(j.End());
         }
 

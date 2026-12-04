@@ -38,9 +38,19 @@ def wait(check, seconds, detail):
 
 
 def handoff_status(sample):
-    """Describe the observed Story launch conditions in short_update, functions 20, 135 and 646."""
+    """Describe the native launch conditions and the opening wagon/cast when observable."""
     if sample["mainRunning"]:
-        return "main thread running"
+        status = sample.get("mainLocalsStatus")
+        if status is None:
+            return "main thread running"
+        if status != "read":
+            return f"main thread running, {status}"
+        wagon = sample["mainWagonStatus"]
+        if wagon == "valid":
+            wagon = str(sample["mainWagon"]["handle"])
+        pending = [str(actor["slot"]) for actor in sample["mainCast"] if not actor["setupComplete"]]
+        cast = "setup pending at cast slots " + ", ".join(pending) if pending else "five cast setup flags set"
+        return f"main thread running, wagon {wagon}, {cast}"
     if sample.get("gameMode", -1) != -1:
         return "native game mode is outside the Story launch path"
     if (sample.get("worldFlags", 0) & 1 or sample.get("stageFlags", 0) & (128 | 4096)

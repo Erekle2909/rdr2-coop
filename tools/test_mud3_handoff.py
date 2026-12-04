@@ -26,6 +26,22 @@ class Mud3HandoffTest(unittest.TestCase):
         self.assertIn("short_update gate", handoff_status(dict(self.pending, flowFlags=2048)))
         self.assertIn("main thread pending", handoff_status(dict(self.pending, candidateFlags=2049)))
 
+    def test_main_wagon_and_unfinished_cast_are_reported_separately(self):
+        actors = [dict(slot=i, setupComplete=i != 11) for i in (0, 1, 2, 3, 11)]
+        sample = dict(self.pending, mainRunning=True, mainLocalsStatus="read", mainWagonStatus="valid",
+                      mainWagon={"handle": 38, "driver": 0}, mainCast=actors)
+        self.assertIn("wagon 38", handoff_status(sample))
+        self.assertIn("setup pending at cast slots 11", handoff_status(sample))
+        actors[-1]["setupComplete"] = True
+        self.assertIn("five cast setup flags set", handoff_status(sample))
+        self.assertIn("wagon unassigned", handoff_status(dict(sample, mainWagonStatus="unassigned")))
+
+    def test_failed_read_never_reports_missing_wagon_or_incomplete_actors(self):
+        sample = dict(self.pending, mainRunning=True, mainLocalsStatus="thread mismatch")
+        self.assertIn("thread mismatch", handoff_status(sample))
+        self.assertNotIn("wagon", handoff_status(sample))
+        self.assertNotIn("setup pending", handoff_status(sample))
+
     def test_late_success_keeps_original_deadline_failed(self):
         self.assertIsNone(opening_deadline(199.5, False))
         self.assertEqual(opening_deadline(199.5, True), "passed")
