@@ -26,7 +26,7 @@ namespace RDR2Coop.Mod
 
         public Keys Key;                  // [Keys] PartyList: keeps it on, or off again
         bool _on;
-        long _until, _refreshedMs = -RefreshMs, _healthMs = -RefreshMs;
+        long _until, _explicitUntil, _refreshedMs = -RefreshMs, _healthMs = -RefreshMs;
         byte _health;
         HashSet<byte> _down = new HashSet<byte>();
         List<(string text, Color color)> _lines = new List<(string, Color)>();
@@ -34,19 +34,21 @@ namespace RDR2Coop.Mod
 
         // For a few seconds: the status key, someone joining or leaving.
         public void Show(long now) => _until = now + ShowMs;
+        public void ShowDetails(long now) { Show(now); _explicitUntil = _until; }
+        public bool ShowingDetails(long now) => Extras.PartyList && (_on || now < _explicitUntil);
 
         public bool OnKey(Keys key)
         {
             if (!Extras.PartyList || Key == Keys.None || key != Key) return false;
             _on = !_on;
+            _explicitUntil = 0;
             _until = 0;   // off means off now, not after the few seconds
             return true;
         }
 
-        // Our own health for PlayerState.Health (0, "unknown", with the switch off). Read every 250 ms at most.
+        // Partners can display our health even when both of our own local roster displays are hidden.
         public byte Health(int ped, long now)
         {
-            if (!Extras.PartyList) return 0;
             if (now - _healthMs >= RefreshMs)
             {
                 _healthMs = now;

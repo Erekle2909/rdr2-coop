@@ -1,6 +1,6 @@
-// FakePlayer --control-stdin: a bot a test script drives live. Commands come as JSON lines on stdin, everything the
+// FakePlayer --live: a bot a test script drives live. Commands come as JSON lines on stdin, everything the
 // bot hears and does goes out as JSON lines on stdout (one object per line, "ev" names the event).
-//   dotnet FakePlayer.dll <server> <port> <password> partner --control-stdin [--name Bot1] [--model cs_charlessmith]
+//   dotnet FakePlayer.dll <server> <port> <password> partner --live [--name Bot1] [--model cs_charlessmith]
 // Commands ({"cmd": ...}):
 //   follow [dist=4]                stand dist metres from the real player and keep up (the default)
 //   move x y [z] [speed=4]         walk/run there (m/s), then stand

@@ -122,6 +122,11 @@ namespace RDR2Coop.Mod
                 case "/mission/story": return MissionStory();
                 case "/mission/replay": return MissionReplay(q);
                 case "/mission/cancel": return MissionCancel();
+                case "/act/support":   // TestBridge's handler (CoopDiagnostics.DeveloperQuery), same arguments as there
+                    {
+                        var r = DeveloperQuery(new DevHttpRequest("POST", q.Path, q.Body ?? "", new Dictionary<string, string>(q.Query, StringComparer.Ordinal)));
+                        return new DevBridge.Answer(r.Status, r.Json);
+                    }
                 case "/mission/fail":   // a stuck mission: our player dies (god mode off), so the game's own fail screen comes up
                     if (_missionProbe.Running == null) return new DevBridge.Answer(409, DevHttp.Error("no story mission running"));
                     if (MissionProbe.InMissionScene || Cutscenes.Active) return new DevBridge.Answer(409, DevHttp.Error("a cutscene is playing: a death is ignored there"));

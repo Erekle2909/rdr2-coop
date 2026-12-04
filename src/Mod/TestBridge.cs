@@ -21,6 +21,22 @@ namespace RDR2Coop.Mod
         static readonly string StatusPath = Path.Combine("scripts", "RDR2Coop.status.json");
 
         long _nextPollMs;
+        DevHttpBridge _http;
+
+        public void Configure(bool enable)
+        {
+            Close();
+            if (!enable) return;
+            try { _http = DevHttpBridge.Start(); }
+            catch (Exception e) { CoopScript.Log("dev bridge: listener could not start: " + e.Message); }
+        }
+
+        public void Close()
+        {
+            _http?.Dispose();
+            _http = null;
+            DevActions.Close();
+        }
 
         /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short
         /// fall), as the local game does in a fight. Set by CoopScript; returns a line for the log.</summary>
@@ -40,16 +56,23 @@ namespace RDR2Coop.Mod
             public string DialogueRoot;
             public int DialogueLine;
             public IList<Vec3> Objectives;
+            public string ObjectiveText;
             public bool CutsceneActive;
             public string CutsceneName;
             public int PlayerCount;
             public string Role;
             public string HostWorldState;
+            public MissionCompanion Companions;
+            public TeamSupport Support;
+            public PosseJobs Jobs;
+            public OwnedWorld Owned;
             public bool IsDown;
         }
 
-        public void Tick(long now, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo)
+        public void Tick(long now, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo,
+                         Func<DevHttpRequest, DevHttpReply> developerQuery)
         {
+            _http?.Pump(request => request.Path == "/state" ? new DevHttpReply(200, FormatStatus(getSnapshot(), true)) : developerQuery(request));
             if (now < _nextPollMs) return;
             _nextPollMs = now + PollEveryMs;
             if (!File.Exists(CmdPath)) return;
@@ -190,7 +213,7 @@ namespace RDR2Coop.Mod
             CoopScript.Log("test bridge: healed player");
         }
 
-        static void WriteStatus(Snapshot s)
+        static string FormatStatus(Snapshot s, bool developer = false)
         {
             var me = Game.Player.Character;
             bool hasMe = me != null && me.Exists();
@@ -216,6 +239,33 @@ namespace RDR2Coop.Mod
                   .Append(goals[i].Z.ToString("0.###", CultureInfo.InvariantCulture)).Append(']');
             }
             sb.Append("] },\n");
+            if (developer) sb.Append("  \"objectiveText\": ").Append(JsonStr(s.ObjectiveText ?? "")).Append(",\n");
+            if (developer && s.Support != null)
+            {
+                sb.Append("  \"support\": {\"phase\":").Append(JsonStr(s.Support.Phase))
+                    .Append(",\"partner\":").Append(s.Support.PartnerId)
+                    .Append(",\"elapsedMs\":").Append(s.Support.ElapsedMs)
+                    .Append(",\"animating\":").Append(s.Support.Animating ? "true" : "false")
+                    .Append(",\"tonics\":").Append(hasMe ? SupportInventory.Count(SupportItem.Tonic).ToString(CultureInfo.InvariantCulture) : "null")
+                    .Append(",\"revolverAmmo\":").Append(hasMe ? SupportInventory.Count(SupportItem.Ammo).ToString(CultureInfo.InvariantCulture) : "null")
+                    .Append(",\"lastCompletedMs\":").Append(s.Support.LastCompletedMs).Append("},\n");
+            }
+            if (developer && s.Jobs != null) AppendJob(sb, s.Jobs, s.Owned);
+            if (developer && s.Companions != null)
+            {
+                var role = s.Companions;
+                sb.Append("  \"appearance\": {\"state\":").Append(JsonStr(role.GuestAppearanceStatus))
+                    .Append(",\"player\":").Append(hasMe ? me.Handle : 0)
+                    .Append(",\"playerModel\":").Append(hasMe ? ENTITY.GET_ENTITY_MODEL(me.Handle) : 0u)
+                    .Append(",\"health\":").Append(hasMe ? ENTITY.GET_ENTITY_HEALTH(me.Handle) : 0)
+                    .Append(",\"weapon\":").Append(hasMe ? Peds.CurrentWeapon(me.Handle) : 0u)
+                    .Append(",\"roleModel\":").Append(role.GuestAppearanceModel)
+                    .Append(",\"head\":").Append(role.GuestAppearanceHead)
+                    .Append(",\"sourceHead\":").Append(role.GuestAppearanceSourceHead)
+                    .Append(",\"originalHead\":").Append(role.GuestAppearanceOriginalHead)
+                    .Append(",\"originalLook\":").Append(role.GuestAppearanceOriginalLook)
+                    .Append(",\"look\":").Append(role.GuestAppearanceLook).Append("},\n");
+            }
             sb.Append("  \"cutscene\": { \"active\": ").Append(s.CutsceneActive ? "true" : "false")
               .Append(", \"name\": ").Append(JsonStr(s.CutsceneName)).Append(" },\n");
             sb.Append("  \"playerCount\": ").Append(s.PlayerCount.ToString(CultureInfo.InvariantCulture)).Append(",\n");
@@ -233,14 +283,43 @@ namespace RDR2Coop.Mod
             }
             else sb.Append("null\n");
             sb.Append("}\n");
+            return sb.ToString();
+        }
 
+        static void AppendJob(StringBuilder sb, PosseJobs jobs, OwnedWorld owned)
+        {
+            var job = jobs.Book;
+            sb.Append("  \"job\": {\"id\":").Append(job.Id)
+                .Append(",\"stage\":").Append(JsonStr(job.Stage.ToString()))
+                .Append(",\"kind\":").Append(JsonStr(job.Kind.ToString()))
+                .Append(",\"campName\":").Append(JsonStr(jobs.CampName))
+                .Append(",\"dropName\":").Append(JsonStr(jobs.DropName))
+                .Append(",\"camp\":").Append(Point(job.Camp)).Append(",\"drop\":").Append(Point(job.Drop))
+                .Append(",\"total\":").Append(job.Total).Append(",\"remaining\":").Append(job.Remaining)
+                .Append(",\"target\":").Append(jobs.TargetHandle).Append(",\"targetNetId\":").Append(jobs.TargetNetId)
+                .Append(",\"rewardCount\":").Append(jobs.RewardCount).Append(",\"rewardTotalCents\":").Append(jobs.RewardTotalCents)
+                .Append(",\"actors\":[");
+            bool first = true;
+            foreach (int actor in jobs.Actors)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"handle\":").Append(actor).Append(",\"netId\":").Append(owned?.IdOf(actor) ?? 0).Append('}');
+            }
+            sb.Append("]},\n");
+        }
+
+        static string Point(Vec3 v) => FormattableString.Invariant($"[{v.X:0.###},{v.Y:0.###},{v.Z:0.###}]");
+
+        static void WriteStatus(Snapshot s)
+        {
             string tmp = StatusPath + ".tmp";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(tmp, FormatStatus(s), new UTF8Encoding(false));
             File.Copy(tmp, StatusPath, true);
             try { File.Delete(tmp); } catch (Exception) { }
         }
 
-        static string JsonStr(string v)
+        internal static string JsonStr(string v)
         {
             if (v == null) return "null";
             var sb = new StringBuilder(v.Length + 2);

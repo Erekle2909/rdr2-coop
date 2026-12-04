@@ -105,7 +105,7 @@ host story), `tick_error` (an error in the tick).
 
 The file bridge (`scripts\RDR2Coop.cmd` -> `RDR2Coop.status.json`) works as before.
 
-Live bots: `FakePlayer ... partner --control-stdin [--name Bot1] [--model cs_charlessmith]` takes JSON-line
+Live bots: `FakePlayer ... partner --live [--name Bot1] [--model cs_charlessmith]` takes JSON-line
 commands on stdin (follow, move, weapon, aim, shoot, shootplayer, crime, down, up, revive, health, notice, world,
 status, disconnect, reconnect, quit; see tools/ControlMode.cs) and prints JSON-line events (joined, roster, notice,
 party, hit, shot, arrived, status, error). `python tools/bots_live.py soak` runs two of them beside our player for

@@ -2,9 +2,8 @@
 //
 // Shared fire ([Gameplay] SplitAggro): story scripts and the game's own combat AI aim at the one player they know,
 // so every enemy in a fight shot at the host while the guests' stand-ins stood by untouched ("like a ghost").
-// Once a fight is on, the owner's game hands some of its enemies a guest instead: an enemy that a guest is
-// clearly nearer to fights that guest, and when the host still draws more than a fair share, the enemies nearest
-// a guest go over until it's even. Nobody is taken from a fight he just got: a choice holds HoldMs. A guest who
+// Once a fight is on, enemies around a heavily targeted player share their attacks with nearby partners.
+// Nobody is taken from a fight he just got: a choice holds HoldMs. A guest who
 // goes down (or plays a mission companion, which draws its own fire) is given nobody, and his enemies go back to
 // the host.
 //
@@ -13,6 +12,7 @@
 // harder for each partner in the area, up to three partners.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RDR2Coop.Net
 {
@@ -22,7 +22,7 @@ namespace RDR2Coop.Net
         public Vec3 Position;
         public byte Target;      // who it fights now: a player id, or AggroSplit.Other (someone else, nobody we know)
         public bool Shared;      // an enemy of the whole posse (a mission's, a gang's). False: a quarrel of one player's
-                                 // (a lawman after one outlaw, a man he taunted): never moved
+                                 // (a person he taunted): never moved
     }
 
     public struct AggroPlayer
@@ -39,7 +39,12 @@ namespace RDR2Coop.Net
         public const float NearerBy = 0.75f;   // a guest within 75% of the host's distance is "clearly nearer"
         public const float MaxGuestDistance = 60f;
 
-        readonly Dictionary<int, long> _chosenAt = new Dictionary<int, long>();
+        readonly Dictionary<int, (long At, byte Target)> _choices = new Dictionary<int, (long, byte)>();
+
+        // The combat native can briefly lose the pair as a new TASK_COMBAT_PED starts.
+        // Only accept the exact target we assigned if the game also names it as the current target.
+        public bool RecentAssignment(int enemy, byte currentTarget, long now) =>
+            _choices.TryGetValue(enemy, out var choice) && choice.Target == currentTarget && now - choice.At < HoldMs;
 
         /// <summary>Which enemies should fight someone else now: (enemy, player id). host: the owner's own id.
         /// Only enemies fighting a player already are moved (stealth and calm people stay as they are).</summary>
@@ -48,105 +53,83 @@ namespace RDR2Coop.Net
             var moves = new List<KeyValuePair<int, byte>>();
             var alive = new HashSet<int>();
             foreach (var e in enemies) alive.Add(e.Key);
-            foreach (var k in new List<int>(_chosenAt.Keys)) if (!alive.Contains(k)) _chosenAt.Remove(k);
+            foreach (var k in new List<int>(_choices.Keys)) if (!alive.Contains(k)) _choices.Remove(k);
 
-            AggroPlayer hostP = default(AggroPlayer);
-            bool haveHost = false;
-            var guests = new List<AggroPlayer>();
-            foreach (var p in players)
+            if (!players.Any(p => p.Id == host)) return moves;
+            var fighters = players.Where(p => p.CanFight).OrderBy(p => p.Id).ToList();
+            if (fighters.Count == 0) return moves;
+            var shared = enemies.Where(e => e.Shared && e.Target != Other).OrderBy(e => e.Key).ToList();
+            var target = shared.ToDictionary(e => e.Key, e => e.Target);
+            var load = fighters.ToDictionary(p => p.Id, p => shared.Count(e => e.Target == p.Id));
+            var positions = players.ToDictionary(p => p.Id, p => p.Position);
+            bool InReach(AggroEnemy e, AggroPlayer p) => p.Id == host || Vec3.Distance(e.Position, p.Position) <= MaxGuestDistance;
+            void Assign(AggroEnemy e, byte to)
             {
-                if (p.Id == host) { hostP = p; haveHost = true; }
-                else if (p.CanFight) guests.Add(p);
-            }
-            if (!haveHost) return moves;
-
-            var target = new Dictionary<int, byte>();
-            var all = enemies;
-            enemies = new List<AggroEnemy>();
-            foreach (var e in all) if (e.Shared) { enemies.Add(e); target[e.Key] = e.Target; }
-
-            // Enemies on a guest who can't fight now go back to the host (or the nearest guest who can).
-            foreach (var e in enemies)
-            {
-                if (e.Target == host || e.Target == Other) continue;
-                bool ok = false;
-                foreach (var g in guests) if (g.Id == e.Target) { ok = true; break; }
-                if (ok) continue;
-                byte to = hostP.CanFight || guests.Count == 0 ? host : Nearest(e.Position, guests).Id;
+                byte previous = target[e.Key];
+                if (load.ContainsKey(previous)) load[previous]--;
+                load[to]++;
                 Move(moves, target, e.Key, to, now);
             }
-            if (guests.Count == 0) return moves;
 
-            // A guest clearly nearer than the host takes that enemy.
-            foreach (var e in enemies)
+            // An unavailable target is released immediately, even during the usual hold.
+            foreach (var e in shared)
             {
-                if (target[e.Key] != host || Holding(e.Key, now)) continue;
-                var g = Nearest(e.Position, guests);
-                float dg = Vec3.Distance(e.Position, g.Position), dh = Vec3.Distance(e.Position, hostP.Position);
-                if (dg <= MaxGuestDistance && (!hostP.CanFight || dg < dh * NearerBy)) Move(moves, target, e.Key, g.Id, now);
+                if (load.ContainsKey(e.Target)) continue;
+                var replacement = fighters.Where(p => InReach(e, p)).OrderBy(p => load[p.Id])
+                    .ThenBy(p => Vec3.Distance(e.Position, p.Position)).ThenBy(p => p.Id).FirstOrDefault();
+                if (replacement.Id != 0) Assign(e, replacement.Id);
             }
 
-            // Still more than a fair share on the host: the enemies nearest a guest (relative to the host) go over.
-            int fighting = 0, onHost = 0;
-            foreach (var e in enemies) if (target[e.Key] != Other) { fighting++; if (target[e.Key] == host) onHost++; }
-            int fair = (fighting + guests.Count) / (guests.Count + 1);   // ceil(fighting / players)
-            if (onHost > fair)
+            // If the fire is concentrated on any one player, give the closest suitable enemies to
+            // under-targeted partners. Stable ties make the result independent of native scan order.
+            while (true)
             {
-                var cands = new List<KeyValuePair<float, AggroEnemy>>();
-                foreach (var e in enemies)
+                int bestGap = 1; float bestCost = float.MaxValue;
+                AggroEnemy selected = default; byte destination = 0;
+                foreach (var e in shared)
                 {
-                    if (target[e.Key] != host || Holding(e.Key, now)) continue;
-                    var g = Nearest(e.Position, guests);
-                    float dg = Vec3.Distance(e.Position, g.Position);
-                    if (dg > MaxGuestDistance) continue;
-                    cands.Add(new KeyValuePair<float, AggroEnemy>(dg - Vec3.Distance(e.Position, hostP.Position), e));
-                }
-                cands.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Value.Key.CompareTo(b.Value.Key));
-                var load = new Dictionary<byte, int>();
-                foreach (var g in guests) load[g.Id] = 0;
-                foreach (var e in enemies) if (load.ContainsKey(target[e.Key])) load[target[e.Key]]++;
-                foreach (var c in cands)
-                {
-                    if (onHost <= fair) break;
-                    // The guest with the least on him among those near this enemy.
-                    byte best = 0; int bestLoad = int.MaxValue; float bestD = float.MaxValue;
-                    foreach (var g in guests)
+                    byte current = target[e.Key];
+                    if (!load.TryGetValue(current, out int count) || Holding(e.Key, now)) continue;
+                    float currentDistance = Vec3.Distance(e.Position, positions[current]);
+                    foreach (var p in fighters)
                     {
-                        float d = Vec3.Distance(c.Value.Position, g.Position);
-                        if (d > MaxGuestDistance) continue;
-                        if (load[g.Id] < bestLoad || (load[g.Id] == bestLoad && d < bestD)) { best = g.Id; bestLoad = load[g.Id]; bestD = d; }
+                        int gap = count - load[p.Id];
+                        if (gap < 2 || gap < bestGap || !InReach(e, p)) continue;
+                        float cost = Vec3.Distance(e.Position, p.Position) - currentDistance;
+                        if (gap > bestGap || cost < bestCost)
+                        {
+                            selected = e; destination = p.Id; bestGap = gap; bestCost = cost;
+                        }
                     }
-                    if (bestLoad == int.MaxValue || bestLoad >= fair) continue;
-                    Move(moves, target, c.Value.Key, best, now);
-                    load[best]++; onHost--;
                 }
+                if (destination == 0) break;
+                Assign(selected, destination);
+            }
+
+            // With one enemy there is no load imbalance. Let it engage a clearly closer guest.
+            if (shared.Count == 1 && target[shared[0].Key] == host && !Holding(shared[0].Key, now))
+            {
+                var e = shared[0];
+                var nearest = fighters.Where(p => p.Id != host && InReach(e, p)).OrderBy(p => Vec3.Distance(e.Position, p.Position)).FirstOrDefault();
+                if (nearest.Id != 0 && Vec3.Distance(e.Position, nearest.Position) < Vec3.Distance(e.Position, positions[host]) * NearerBy)
+                    Assign(e, nearest.Id);
             }
             return moves;
         }
 
-        public void Clear() => _chosenAt.Clear();
+        public void Clear() => _choices.Clear();
 
-        bool Holding(int key, long now) => _chosenAt.TryGetValue(key, out long at) && now - at < HoldMs;
+        bool Holding(int key, long now) => _choices.TryGetValue(key, out var choice) && now - choice.At < HoldMs;
 
         void Move(List<KeyValuePair<int, byte>> moves, Dictionary<int, byte> target, int key, byte to, long now)
         {
             if (target[key] == to) return;
             target[key] = to;
-            _chosenAt[key] = now;
+            _choices[key] = (now, to);
             moves.RemoveAll(m => m.Key == key);
             moves.Add(new KeyValuePair<int, byte>(key, to));
         }
 
-        static AggroPlayer Nearest(Vec3 at, List<AggroPlayer> ps)
-        {
-            AggroPlayer best = ps[0]; float bd = float.MaxValue;
-            foreach (var p in ps)
-            {
-                float d = Vec3.Distance(at, p.Position);
-                if (d < bd || (d == bd && p.Id < best.Id)) { bd = d; best = p; }
-            }
-            return best;
-        }
     }
 
     public static class PosseScale

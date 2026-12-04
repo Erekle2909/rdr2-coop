@@ -10,6 +10,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using RDR2.Native;
+using RDR2Coop.Net;
 
 namespace RDR2Coop.Mod
 {
@@ -64,8 +65,9 @@ namespace RDR2Coop.Mod
         // Inside Centered(), the 1280x720 grid is a 16:9 area in the middle of a wider screen (an ultrawide one stretched
         // the co-op menu across all of it); outside it, the grid is the whole screen as before.
         static float _k = 1f;
-        public static void Centered(bool on) => _k = on ? Math.Min(1f, (16f / 9f) / Aspect()) : 1f;
-        static float X(float x) => 0.5f + (x / 1280f - 0.5f) * _k;
+        public static void Centered(bool on) => _k = on ? HudRect.CenteredScale(Aspect()) : 1f;
+        public static HudRect Bounds(float x, float y, float w, float h) => HudRect.FromGrid(x, y, w, h, _k);
+        static float X(float x) => HudRect.GridX(x, _k);
         static float Wd(float w) => w / 1280f * _k;
 
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out Rect r);

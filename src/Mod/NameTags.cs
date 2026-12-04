@@ -29,8 +29,9 @@ namespace RDR2Coop.Mod
                 if (!GRAPHICS.GET_SCREEN_COORD_FROM_WORLD_COORD(at, &x, &y)) continue;
                 string name = NameTag.Clean(nameOf(kv.Key));
                 float scale = NameTag.Scale(d);
-                // Roughly centred over them, sitting on that point (text hangs down from y).
-                Ui.Text(name, x - name.Length * 0.00875f * scale, y - 0.07f * scale, scale, Colour);
+                var label = NameTag.Bounds(x, y, name.Length, scale, Ui.Aspect());
+                if (PosseHud.ScreenBounds is HudRect hud && hud.Intersects(label)) continue;
+                Ui.Text(name, label.Left, label.Top, scale, Colour);
             }
         }
     }

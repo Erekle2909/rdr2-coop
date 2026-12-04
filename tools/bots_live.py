@@ -1,4 +1,4 @@
-"""Live-driven bots (FakePlayer --control-stdin) against the running game, and the step-2 soak:
+"""Live-driven bots (FakePlayer --live) against the running game, and the step-2 soak:
 two bots join, fight hostiles beside our player, one goes down and the other revives it, one drops
 and reconnects, and the watchdog must stay quiet.
 
@@ -38,7 +38,7 @@ class Bot:
         self.events = []
         self._q = queue.Queue()
         self._log = open(os.path.join(log_dir, name + ".jsonl"), "w", encoding="utf-8") if log_dir else None
-        self.p = subprocess.Popen(["dotnet", BOT_DLL, host, str(port), password, role, "--control-stdin", "--name", name, "--model", model],
+        self.p = subprocess.Popen(["dotnet", BOT_DLL, host, str(port), password, role, "--live", "--name", name, "--model", model],
                                   cwd=b.REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
 

@@ -16,6 +16,7 @@ namespace RDR2Coop.Mod
     {
         const int EveryMs = 1000, Piece = 16384, MaxSlots = 32768, MaxScripts = 6;
         static readonly Dictionary<int, MissionRole> _roles = new Dictionary<int, MissionRole>();
+        static readonly HashSet<int> _enemyWaves = new HashSet<int>();
         static readonly Dictionary<int, string[]> _names = new Dictionary<int, string[]>();   // handle -> its slot's cutscene part names
         Dictionary<uint, string> _mapped;   // script name hash -> name, for every script the map knows
         readonly uint[] _ids = new uint[1024], _hashes = new uint[1024];
@@ -25,6 +26,12 @@ namespace RDR2Coop.Mod
 
         /// <summary>Ally or Enemy when the map is sure about this entity, else None.</summary>
         public static MissionRole Side(int handle) => _roles.TryGetValue(handle, out var r) ? MissionMap.Side(r) : MissionRole.None;
+        public static bool AllowsCombatOverride(int handle, bool scriptOwned)
+        {
+            bool mapped = _roles.TryGetValue(handle, out var roles);
+            return PosseDifficultyRules.ScriptAllowsCombat(scriptOwned, mapped, roles, _names.ContainsKey(handle));
+        }
+        public static bool InEnemyWave(int handle) => _enemyWaves.Contains(handle);
         /// <summary>One of a running mission's or encounter's own people, horses, wagons or props (sent before bystanders).</summary>
         public static bool Known(int handle) => _roles.ContainsKey(handle);
         /// <summary>The mission's living allies (companion play picks from these).</summary>
@@ -36,11 +43,12 @@ namespace RDR2Coop.Mod
         {
             if (now - _lastMs < EveryMs) return;
             _lastMs = now;
+            _roles.Clear();
+            _enemyWaves.Clear();
+            _names.Clear();
             if (!ScriptMemory.Check(ScriptMemory.GameDir())) return;
             if (_mapped == null) { _mapped = new Dictionary<uint, string>(); foreach (var s in MissionMap.Scripts()) _mapped[MISC.GET_HASH_KEY(s)] = s; }
             int n = ScriptMemory.Threads(_ids, _hashes);
-            _roles.Clear();
-            _names.Clear();
             if (n <= 0) return;
             var running = new List<string>();
             for (int t = 0; t < n && running.Count < MaxScripts; t++)
@@ -67,7 +75,10 @@ namespace RDR2Coop.Mod
                     if (i >= count) break;
                     int h = MissionMap.Handle(_buf[i]);
                     if (h <= 0) continue;   // entity handles are small positive ints
-                    _roles[h] = _roles.TryGetValue(h, out var r) ? r | s.Role : s.Role;
+                    bool known = _roles.TryGetValue(h, out var r);
+                    _roles[h] = known ? r | s.Role : s.Role;
+                    if (!PosseDifficultyRules.IsEnemyWave(s)) _enemyWaves.Remove(h);
+                    else if (!known) _enemyWaves.Add(h);
                     if (s.Names.Length > 0) _names[h] = s.Names;
                 }
         }

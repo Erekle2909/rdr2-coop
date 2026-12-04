@@ -2,6 +2,7 @@
 // NoticeKind.Waypoint notice, "x y z" in metres, or empty text when they clear it.
 // Pure, so the format, its checks and the follow rule are tested without the game.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace RDR2Coop.Net
@@ -31,6 +32,9 @@ namespace RDR2Coop.Net
         // could be using the GPS.
         public static Vec3? Follow(bool iAmHost, Vec3? hosts, bool ownWaypoint, bool inMission) =>
             Objectives.Route(iAmHost, ownWaypoint, inMission, null, default(Vec3), hosts);
+
+        public static Vec3? Route(bool followHost, bool iAmHost, bool ownWaypoint, bool inMission, IList<Vec3> goals, Vec3 me, Vec3? hosts) =>
+            Objectives.Route(iAmHost, ownWaypoint, inMission, goals, me, followHost ? hosts : null);
 
         // NaN and infinity fail the range check too.
         static bool Num(string s, out float v) =>

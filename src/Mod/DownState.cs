@@ -23,6 +23,8 @@ namespace RDR2Coop.Mod
         const int BringBackForMs = 5000;  // a death we can't undo in this long is let through (never stuck dead)
 
         public bool IsDown { get; private set; }
+        public uint Episode { get; private set; }
+        public void HoldForRevive(long now) { if (IsDown) _calmSince = now; } // a helper's animation finishes before automatic calm recovery
         /// <summary>Our own player is down (MirrorWorld: brawling copies leave us alone meanwhile).</summary>
         public static bool MeDown => _current != null && _current.IsDown;
         static DownState _current;
@@ -44,6 +46,7 @@ namespace RDR2Coop.Mod
         {
             if (IsDown) return;
             IsDown = true;
+            Episode++;
             _calmSince = -1;
             _handBacks = 0;
             var me = Me;

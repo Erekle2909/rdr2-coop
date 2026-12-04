@@ -31,5 +31,18 @@ namespace RDR2Coop.Net
             if (deaths == 0 || now - firstMs > WindowMs) { deaths = 0; firstMs = now; }
             return ++deaths >= RespawnAfter;
         }
+
+        /// <summary>A body the owner called dead gets up only once the owner has said "alive" for this long. Upstream
+        /// counted 2 readings, but readings are frames, and one stale snapshot is read for several frames (in game,
+        /// 4 Dec: a one-snapshot flicker still stood the body up).</summary>
+        public const int CorpseAliveMs = 300;
+
+        /// <summary>The owner says alive, the body here is dead and the owner had called it dead: true = stay down for now.
+        /// aliveSince: when the owner first said alive again (-1: not yet); the caller sets it back to -1 on a dead reading.</summary>
+        public static bool CorpseStaysDown(ref long aliveSince, long now)
+        {
+            if (aliveSince < 0) aliveSince = now;
+            return now - aliveSince < CorpseAliveMs;
+        }
     }
 }

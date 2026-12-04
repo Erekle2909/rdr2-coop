@@ -3,6 +3,24 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.22 (beta, 4 Dec 2026) - protocol 14
+
+- Bigger gunfights for guests: up to 192 of the host's people (was 48), out to 424 m (was 120 m). People in a
+  fight are sent first, mission enemies take on guests too, and a body has to read alive twice before it gets up.
+- F10 > Settings: the everyday ini switches in the co-op menu. Changing one there writes only inside its own
+  section of RDR2Coop.ini.
+- A pause pauses everyone: any player's pause menu holds every game, with "<name> paused the game" on screen.
+  Play goes on when the menu closes, or 3 s after that player goes quiet. [Gameplay] HostPauseForAll.
+- Shared slow motion: one player's Dead Eye or weapon wheel slows every game together. [Gameplay] SharedSlowMotion.
+- Playing as a companion: a guest wears the companion's face and outfit only while their own saves are guarded.
+- Two to four players can take a repeatable free-roam job from the co-op menu. Clear a gang hideout for $35 each, or bring a wanted outlaw to the sheriff for $45 dead or $60 alive. A guest can request a job, finish the fight and deliver the bounty. Starting a story mission clears the encounter.
+- The posse HUD shows partner health, distance, downed alerts and companion roles. It displays the host's current short mission objective when the game supplies one. Routine co-op updates use the feed.
+- Guests can see an assigned companion's appearance on their own character. The mod restores their original appearance at cutscene handoff, on mission end or on disconnect.
+- F7 starts a timed revive beside a downed partner. Moving away or pressing F7 again cancels. Beside a healthy partner it opens an exchange for a tonic or six revolver rounds. Hosts can ask the group to rest or fast-travel. Y and N answer the ready check, and `]` toggles following the host's waypoint.
+- Guests receive hit feedback and kill confirmation. Nearby eligible enemies share targets across players, and optional difficulty scaling adjusts enemy health and accuracy. The owner replicates NPC lasso and hogtie state.
+- Nearby partners can share free-roam loot. Each player's shared-law setting controls whether a witnessed posse crime can make them an accomplice.
+- Protocol 14 adds optional notices. Testers can enable the localhost developer bridge and watchdog, drive test clients over standard input, and run clean and lossy four-player checks.
+
 ## 0.9.0-beta.21 (beta, 4 Dec 2026) - protocol 14
 - Dropped connections: a guest now waits 10 s of silence before leaving the session (was
   5 s) and the server 15 s (was 10 s), so a link that goes quiet for a few seconds rides it

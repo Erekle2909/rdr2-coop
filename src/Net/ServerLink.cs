@@ -275,12 +275,14 @@ namespace RDR2Coop.Net
 
         // Hits matter more than positions: send each one twice, the receiver
         // drops the repeat by (sender, sequence).
-        public void SendHit(byte to, ushort entityId, short damage, int bone, uint weapon = 0)
+        public void SendHit(byte to, ushort entityId, short damage, int bone, uint weapon = 0) => SendTrackedHit(to, entityId, damage, bone, weapon);
+        public uint SendTrackedHit(byte to, ushort entityId, short damage, int bone, uint weapon = 0)
         {
-            if (State != LinkState.Connected || to == 0 || to == MyId) return;
+            if (State != LinkState.Connected || to == 0 || to == MyId) return 0;
             var data = Protocol.HitPacket(new Hit { Seq = ++_hitSeq, EntityId = entityId, Damage = damage, Bone = bone, Weapon = weapon }, to);
             Send(data);
             Send(data);
+            return _hitSeq;
         }
 
         public void SendParty(PartyMsg m) { if (State == LinkState.Connected) Send(Protocol.PartyPacket(m)); }

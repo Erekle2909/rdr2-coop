@@ -1,4 +1,4 @@
-// No slow motion ([Gameplay] NoSlowMotion, beta 8.5; the testers' request, 13 Nov: slow motion from the weapon wheel,
+// No slow motion ([Gameplay] NoSlowMotion, only while [Gameplay] SharedSlowMotion=No (Mod/SlowMo.cs), beta 8.5; the testers' request, 13 Nov: slow motion from the weapon wheel,
 // Dead Eye and the like unsettles the mod): the game's menu slow-down (weapon wheel, satchel) is switched off and the
 // time scale is held at 1 every frame, so no game script can slow our game down. Not in story cutscenes (they keep
 // their own timing), under the pause menu or on a loading screen (a time scale of 1 there would run the game under it).
@@ -29,8 +29,8 @@ namespace RDR2Coop.Mod
         public static void Tick()
         {
             if (!On) return;
-            if (!_said) { _said = true; _startTick = System.Environment.TickCount; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off)"); }
-            if (Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
+            if (!_said) { _said = true; _startTick = System.Environment.TickCount; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off; SharedSlowMotion=Yes replaces it)"); }
+            if (PauseAll.Paused || Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
             HUD._DISABLE_REDUCED_MENU_TIME_SCALE();
             MISC.SET_TIME_SCALE(1f);
             float real = MISC.GET_SYSTEM_TIME_STEP(), game = MISC.GET_FRAME_TIME();

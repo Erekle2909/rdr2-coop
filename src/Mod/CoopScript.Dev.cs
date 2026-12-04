@@ -77,11 +77,16 @@ namespace RDR2Coop.Mod
             DialogueRoot = _dialogue.ActiveRoot,
             DialogueLine = _dialogue.ActiveLine,
             Objectives = _objectives.ActiveGoals,
+            ObjectiveText = _objectives.ActiveText,
             CutsceneActive = MissionProbe.InMissionScene || Cutscenes.Active,
             CutsceneName = Cutscenes.ActiveName,
             PlayerCount = Connected ? _link.Roster.Count : 0,
             Role = !Connected ? "offline" : _link.IAmHost ? "host" : "guest",
             HostWorldState = _hostWorld?.StateName ?? "Off",
+            Companions = _companions,
+            Support = _support,
+            Jobs = _jobs,
+            Owned = _owned,
             IsDown = _down.IsDown,
         };
 
