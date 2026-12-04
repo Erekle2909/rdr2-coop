@@ -242,6 +242,14 @@ def tier_offline():
     results = []
     steps = [
         ("build-net9", ["dotnet", "build", "src/RDR2Coop.csproj", "-c", "Release", "-f", "net9.0", "-nologo", "-v", "q"]),
+    ]
+    # net48 needs ScriptHookRDRNetAPI.dll, which build.sh downloads on Linux and this repo doesn't ship:
+    # run the step where it's present, and say so where it isn't (a skipped step is never a pass).
+    if os.path.exists(os.path.join(REPO, "lib", "ScriptHookRDRNetAPI.dll")):
+        steps.append(("build-net48", ["dotnet", "build", "src/RDR2Coop.csproj", "-c", "Release", "-f", "net48", "-nologo", "-v", "q"]))
+    else:
+        print("[SKIP] build-net48: lib/ScriptHookRDRNetAPI.dll is missing (build.sh downloads it)", flush=True)
+    steps += [
         ("build-core", ["dotnet", "build", "api/Core/RDR2Coop.Core.csproj", "-c", "Release", "-nologo", "-v", "q"]),
         ("core-tests", ["dotnet", "run", "--project", "api/CoreTests/CoreTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("net-tests", ["dotnet", "run", "--project", "tests/NetTests.csproj", "-c", "Release", "--no-launch-profile"]),
