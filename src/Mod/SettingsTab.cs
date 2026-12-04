@@ -24,7 +24,7 @@ namespace RDR2Coop.Mod
             T("Gameplay", "Markers", "Host's mission markers on my map", "Where the host's story missions start.", true, false),
             T("Gameplay", "MissionSteps", "Call the host to a mission marker", "In a mission party, a guest at a marker can call the host over.", true, false),
             T("Gameplay", "Cutscenes", "See the host's cutscenes", "In a mission party, guests see the host's story cutscenes (Off: a black screen while the host watches).", true, false),
-            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye, the weapon wheel...), everyone's slows with it. Everyone needs it on; ignored while NoSlowMotion is on.", false, false),
+            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye, the weapon wheel...), everyone's slows with it. Everyone needs it on; NoSlowMotion is ignored while this is on.", false, false),
             T("Gameplay", "FriendlyFire", "Friendly fire", "Partners can shoot and hurt each other; both players need it on.", false, false),
             T("Gameplay", "SplitAggro", "Enemies go for guests too", "In a fight, the area's enemies go for the guests too, not only the host. Mission enemies only once the fight is on; the law and personal quarrels stay with that player.", true, false),
             T("Gameplay", "PosseDifficulty", "Harder fights with more partners", "Enemies hit harder and shoot straighter for each partner in the area (up to three). Set it on the host.", false, false),
@@ -91,8 +91,8 @@ namespace RDR2Coop.Mod
             {
                 if (v == null) return;
                 v = Clean(v, max);
-                if (key == "Name" && v.Length == 0) { CoopScript.Say("A name can't be empty."); return; }
-                if (Save(section, key, v)) CoopScript.Say(label + ": " + (v.Length == 0 ? "(none)" : v) + ".");
+                if (key == "Name" && v.Length == 0) { CoopScript.Say("Co-op: a name can't be empty"); return; }
+                if (Save(section, key, v)) CoopScript.Say("Co-op: " + label + ": " + (v.Length == 0 ? "(none)" : v));
             }), MenuExtra.Settings, help));
         }
 
@@ -106,6 +106,9 @@ namespace RDR2Coop.Mod
         }
 
         static bool On(Toggle t) => IsOn(_ini.Get(t.Section, t.Key, ""), t.Default);
+
+        /// <summary>Re-read the file: another row (the Session tab's friendly fire) may have just changed it.</summary>
+        public static void Reload() => _ini = Ini.Load(_path);
 
         /// <summary>Read the way the mod reads it: empty = the default; a default-on setting is off only for "No...",
         /// a default-off one is on only for "Yes...".</summary>
@@ -134,7 +137,7 @@ namespace RDR2Coop.Mod
             catch (Exception e)
             {
                 CoopScript.Log("settings: couldn't save " + key + " (" + e.Message + ")");
-                CoopScript.Say("Couldn't save the setting: " + e.Message);
+                CoopScript.Say("Co-op: couldn't save the setting: " + e.Message);
                 return false;
             }
         }

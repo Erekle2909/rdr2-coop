@@ -258,7 +258,7 @@ namespace RDR2Coop.Mod
                     Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}");
                     Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)");
                     // Saved too, so the next settings change doesn't reset it from the ini.
-                    try { Ini.Set(_iniPath, "Gameplay", new Dictionary<string, string> { { "FriendlyFire", Sync.FriendlyFire ? "Yes" : "No" } }); }
+                    try { Ini.Set(_iniPath, "Gameplay", new Dictionary<string, string> { { "FriendlyFire", Sync.FriendlyFire ? "Yes" : "No" } }); SettingsTab.Reload(); }
                     catch (Exception e) { Log("friendly fire: couldn't save (" + e.Message + ")"); }
                 },
                 help: () => "Let partners shoot and hurt each other (both players need it on)."));
@@ -1764,8 +1764,8 @@ namespace RDR2Coop.Mod
 
         void OnAborted(object sender, EventArgs e)
         {
-            _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
             SlowMo.Stop();           // a reload during shared slow motion must not keep the game slow
+            _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
             PickList.Close();
             _logs?.OnStop();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
