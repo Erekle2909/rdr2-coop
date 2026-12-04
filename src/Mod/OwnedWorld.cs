@@ -18,7 +18,8 @@ namespace RDR2Coop.Mod
         readonly HorseStow _cargo;
         internal int RabbitThread { get; private set; }
         internal int RabbitHorse => RabbitThread != 0 ? (int)_rabbitSlots[_rabbitSlots.Length - 1] : 0;
-        internal bool CurrentMissionRabbit(int handle) => RabbitThread != 0 && _huntPins.Contains(handle);
+        internal bool TrackedMissionRabbit(int handle) => _huntPins.Contains(handle);
+        internal bool CurrentMissionRabbit(int handle) => RabbitThread != 0 && TrackedMissionRabbit(handle);
         long _nextHuntRead;
         public readonly MudtownBrawl Brawl = new MudtownBrawl();
         readonly int _intervalMs;

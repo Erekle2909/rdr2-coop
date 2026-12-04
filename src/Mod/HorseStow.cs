@@ -108,17 +108,22 @@ namespace RDR2Coop.Mod
             if (!_gates.TryGetValue(from, out var gate)) _gates[from] = gate = new BlastGate();
             if (!gate.Allow(now)) return;
             ulong key = ((ulong)from << 32) | msg.Seq;
-            if (_seenSeqs.Count >= 256) _seenSeqs.Clear();
-            if (!_seenSeqs.Add(key)) return;
+            if (_seenSeqs.Contains(key)) return;
 
             int real = msg.OwnerId != 0 ? ourPed(msg.OwnerId) : 0;
             int? missionHorse = null;
             int thread = 0;
             bool huntingRabbit = mission == "hunting1" && msg.Hash == HuntingRabbitStow.RabbitModel && real != 0;
-            if (huntingRabbit && MissionProbe.GlobalsOk
-                && ScriptMemory.Check(ScriptMemory.GameDir()) && (thread = ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _huntSlots)) > 0)
-                missionHorse = HuntingRabbitStow.MissionHorse(_huntSlots, real);
-            if (partyRabbit && (thread <= 0 || _huntSlots[1] != HuntingRabbitStow.RabbitCount)) return;
+            if (msg.Hash == HuntingRabbitStow.RabbitModel && msg.OwnerId != 0)
+            {
+                if (huntingRabbit && MissionProbe.GlobalsOk && ScriptMemory.Check(ScriptMemory.GameDir()))
+                    thread = ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _huntSlots);
+                bool wasMissionRabbit = _claimWorld != null && _claimWorld.TrackedMissionRabbit(real);
+                if (!HuntingRabbitStow.TryClassifyRabbit(huntingRabbit, wasMissionRabbit, thread, _huntSlots, real, out missionHorse)) return;
+            }
+            // A transient read failure should leave the identical retransmission eligible.
+            if (_seenSeqs.Count >= 256) _seenSeqs.Clear();
+            _seenSeqs.Add(key);
             bool required = HuntingRabbitStow.RequiredCargo((int)_huntSlots[0], missionHorse, partyRabbit);
             if (!HuntingRabbitStow.AllowTransfer(Visuals.Carrying, required)) return;
             int horse;

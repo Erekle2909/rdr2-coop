@@ -63,14 +63,29 @@ namespace RDR2Coop.Net
         public const int FirstSlot = 78, HorseSlot = 188;
         public const int RabbitCount = 3, RabbitStride = 24, RabbitSlots = 3 + (RabbitCount - 1) * RabbitStride;
         public static int RabbitAt(ulong[] slots, int index) => (int)slots[2 + RabbitStride * index];
+        static bool ValidLayout(ulong[] slots) =>
+            slots != null && slots.Length > HorseSlot - FirstSlot && slots[1] == RabbitCount;
 
         // Null for an unrelated entity or script layout. Zero for a known rabbit whose horse is unavailable.
         public static int? MissionHorse(ulong[] slots, int entity)
         {
-            if (entity == 0 || slots == null || slots.Length <= HorseSlot - FirstSlot || slots[1] != RabbitCount) return null;
+            if (entity == 0 || !ValidLayout(slots)) return null;
             for (int i = 0; i < RabbitCount; i++)
                 if (RabbitAt(slots, i) == entity) return (int)slots[HorseSlot - FirstSlot];
             return null;
+        }
+
+        // A five-field receipt can also describe an ordinary carcass. Without a current native
+        // layout we cannot classify it during hunting1. A previously shared mission body must
+        // still appear in the fresh read before it can move, even if the mission name flickers.
+        public static bool TryClassifyRabbit(bool hunting, bool wasMissionRabbit, int thread, ulong[] slots, int entity, out int? horse)
+        {
+            horse = null;
+            if (entity == 0) return false;
+            if (!hunting) return !wasMissionRabbit;
+            if (thread <= 0 || !ValidLayout(slots)) return false;
+            horse = MissionHorse(slots, entity);
+            return !wasMissionRabbit || horse.HasValue;
         }
 
         // A world horse has its own ID. Only the horse the guest actually used can receive the story carcass.

@@ -57,6 +57,7 @@ static partial class NetTests
         Run("guests can find the host-marked hunting rabbit after it dies", HuntingRabbitPickupMarker);
         Run("versioned mission cargo identity survives ordinary state and world packets", MissionCargoPackets);
         Run("taking back the same mission rabbit permits a fresh physical stow", HuntingRabbitStowRetry);
+        Run("unavailable hunting slots cannot turn a shared story rabbit into ambient cargo", HuntingRabbitStowLayout);
         Run("guest pickup races and stow handoff", MissionCarryClaimRace);
         Run("mission and native ownership bound a guest pickup", MissionCarryClaimLifetime);
         Run("hunting mission carcasses stay streamed during transport", HuntingRabbitTransport);

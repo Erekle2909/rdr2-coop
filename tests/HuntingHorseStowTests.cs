@@ -79,6 +79,30 @@ static partial class NetTests
         Check(!default(GuestRabbitPickup).TookBackFromHorse(0, 0, 0, 0, false), "missing native identities cannot rearm any stow");
     }
 
+    static void HuntingRabbitStowLayout()
+    {
+        const int body = 180, horse = 210;
+        var slots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
+        slots[0] = 3; slots[1] = HuntingRabbitStow.RabbitCount; slots[2] = body; slots[slots.Length - 1] = horse;
+        Check(!HuntingRabbitStow.TryClassifyRabbit(true, true, -1, slots, body, out _),
+              "a failed fresh read cannot reuse stale slots for a party or nonparty sender");
+        Check(!HuntingRabbitStow.TryClassifyRabbit(true, false, 0, slots, body, out _),
+              "unknown rabbit identity during the hunt cannot use the ordinary horse route");
+        Check(!HuntingRabbitStow.TryClassifyRabbit(false, true, 0, null, body, out _),
+              "loss of the mission name cannot reclassify a pinned real rabbit");
+        Check(HuntingRabbitStow.TryClassifyRabbit(true, true, 9, slots, body, out var destination) && destination == horse,
+              "a fresh retransmission resolves the exact original and authored horse");
+        slots[1] = 2;
+        Check(!HuntingRabbitStow.TryClassifyRabbit(true, true, 9, slots, body, out _), "wrong native array length fails closed");
+        slots[1] = HuntingRabbitStow.RabbitCount;
+        slots[2]++;
+        Check(!HuntingRabbitStow.TryClassifyRabbit(true, true, 9, slots, body, out _),
+              "a replaced native rabbit cannot become an ambient transfer while still pinned");
+        Check(HuntingRabbitStow.TryClassifyRabbit(true, false, 9, slots, body, out destination) && destination == null
+              && HuntingRabbitStow.TryClassifyRabbit(false, false, 0, null, body, out destination) && destination == null,
+              "positively ambient rabbits and ordinary free-roam transfers retain their own-horse route");
+    }
+
     static void HuntingRabbitWithVisualsOff()
     {
         const uint rabbit = HuntingRabbitStow.RabbitModel;
