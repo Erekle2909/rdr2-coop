@@ -113,6 +113,7 @@ namespace RDR2Coop.Net
         Antagonize = 9,
         Defuse = 10,
         Tackle = 11,    // tackled/grappled a partner (EntityId 0) or a mirrored NPC copy (EntityId > 0) (#21)
+        CutFree = 12,   // follower -> owner: completed cutting a hogtied NPC free
     }
 
     // Clock: the host's time and weather (older versions ignore kinds they don't know).
@@ -141,7 +142,17 @@ namespace RDR2Coop.Net
         // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
-        CompanionEnd = 31 }
+        CompanionEnd = 31,
+        // 32 and 33 are Pause and SlowMo ([Gameplay] HostPauseForAll, SharedSlowMotion): never reuse them here.
+        // Localized short objective text, separate from objective marker coordinates.
+        ObjectiveText = 34,
+        ConfirmedKill = 35,
+        PosseLoot = 36,
+        SharedLaw = 37,
+        TeamSupport = 38,
+        CompanionAppearance = 39,
+        ReadyCheck = 40,
+        PosseJob = 41 }
 
     public struct NoticeMsg
     {

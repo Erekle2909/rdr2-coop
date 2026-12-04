@@ -17,12 +17,67 @@ namespace RDR2Coop.Net
             public string Text;
             public string Key;
             public long Until;
+            public bool Prompt;
         }
 
         readonly List<Line> _lines = new List<Line>();   // oldest first
         long _lastNow = long.MinValue;
 
         public IReadOnlyList<Line> Lines => _lines;
+        public int Revision { get; private set; }
+
+        // Conservative pixel advances for Ui.Text at scale 0.34 on the 1280x720 layout.
+        // Names can contain unbroken strings and wide glyphs.
+        static int Advance(char c) => c == ' ' ? 5 : "ilI.,!:'|".IndexOf(c) >= 0 ? 5
+            : "MW@%mw".IndexOf(c) >= 0 ? 14 : c >= 0x300 ? 17 : char.IsUpper(c) ? 11 : 9;
+
+        public static int Width(string text)
+        {
+            int total = 0;
+            foreach (char c in text) total += Advance(c);
+            return total;
+        }
+
+        public static List<string> Wrap(string text, int width)
+        {
+            var rows = new List<string>();
+            int start = 0;
+            while (start < text.Length)
+            {
+                int end = start, lastSpace = -1, used = 0;
+                while (end < text.Length)
+                {
+                    int size = char.IsSurrogatePair(text, end) ? 2 : 1;
+                    int advance = Advance(text[end]) * size;
+                    if (end > start && used + advance > width) break;
+                    used += advance;
+                    if (text[end] == ' ') lastSpace = end;
+                    end += size;
+                }
+                if (end < text.Length && lastSpace > start && text[end] != ' ') end = lastSpace;
+                rows.Add(text.Substring(start, end - start).TrimEnd());
+                start = end;
+                while (start < text.Length && text[start] == ' ') start++;
+            }
+            return rows;
+        }
+
+        public List<string> VisibleRows(int width, int budget)
+        {
+            var chosen = new List<string>[_lines.Count];
+            for (int priority = 1; priority >= 0; priority--)
+                for (int i = _lines.Count - 1; i >= 0; i--)
+                {
+                    if (_lines[i].Prompt != (priority == 1)) continue;
+                    var rows = Wrap(_lines[i].Text, width);
+                    if (rows.Count > budget) continue;
+                    chosen[i] = rows;
+                    budget -= rows.Count;
+                }
+            var result = new List<string>();
+            foreach (var rows in chosen) if (rows != null) result.AddRange(rows);
+            return result;
+        }
 
         /// <summary>The text as the box shows it: no "Co-op: " (the box says whose notes these are), no game
         /// markup (~ &lt; &gt;: names come from strangers), one line, cut to MaxChars.</summary>
@@ -51,14 +106,15 @@ namespace RDR2Coop.Net
         public static int ShowMs(string clean) => Math.Max(MinMs, Math.Min(MaxMs, 2500 + PerCharMs * clean.Length));
 
         /// <summary>Adds a note; false when it only updated one already showing (or was empty).</summary>
-        public bool Post(string text, long now)
+        public bool Post(string text, long now, bool prompt = false)
         {
             string clean = Clean(text);
             if (clean.Length == 0) return false;
             string key = KeyOf(clean);
             bool fresh = _lines.RemoveAll(l => l.Key == key) == 0;   // the same note again (or its update): it moves to the newest place
-            _lines.Add(new Line { Text = clean, Key = key, Until = now + ShowMs(clean) });
-            while (_lines.Count > MaxLines) _lines.RemoveAt(0);
+            _lines.Add(new Line { Text = clean, Key = key, Until = now + ShowMs(clean), Prompt = prompt });
+            while (_lines.Count > MaxLines) _lines.RemoveAt(Math.Max(0, _lines.FindIndex(l => !l.Prompt)));
+            Revision++;
             return fresh;
         }
 
@@ -72,9 +128,9 @@ namespace RDR2Coop.Net
                 if (d > 0) foreach (var l in _lines) l.Until += d;
             }
             _lastNow = now;
-            _lines.RemoveAll(l => now >= l.Until);
+            if (_lines.RemoveAll(l => now >= l.Until) != 0) Revision++;
         }
 
-        public void Clear() => _lines.Clear();
+        public void Clear() { if (_lines.Count > 0) { _lines.Clear(); Revision++; } }
     }
 }

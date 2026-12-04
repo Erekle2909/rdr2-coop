@@ -26,6 +26,7 @@ namespace RDR2Coop.Mod
         public static bool Busy { get; private set; }   // we play at a table, or just got up
         public static bool Answering;                     // one of our keys was just pressed: its answer shows at once
         static string _held;                              // the last subtitle that waited
+        static bool _heldRoutine;
         static uint _cardPlayers, _chair;
 
         // In TableRules.Games' order.
@@ -51,17 +52,21 @@ namespace RDR2Coop.Mod
             }
             if (_game != null) _busyUntil = now + AfterMs;
             bool busy = now < _busyUntil;
-            if (Busy && !busy && _held != null) { Feed.Say(_held); _held = null; }
+            if (Busy && !busy && _held != null)
+            {
+                if (_heldRoutine) Feed.Note(_held); else Feed.Say(_held);
+                _held = null;
+            }
             Busy = busy;
             string send = TableRules.Due(_game, ref _sent, ref _sentMs, now);
             if (send != null) link.SendNotice(Protocol.Broadcast, NoticeKind.Activity, send);
         }
 
         // Our subtitles: true = it waits while we play (the last one shows when we're up).
-        public static bool Hold(string text)
+        public static bool Hold(string text, bool routine = false)
         {
             if (!Busy || Answering) return false;
-            _held = text;
+            if (!routine || _held == null || _heldRoutine) { _held = text; _heldRoutine = routine; }
             return true;
         }
 

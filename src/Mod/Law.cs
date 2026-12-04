@@ -11,6 +11,7 @@
 // A follower's own game never books crimes while it shows another game's area (3 Dec report: a guest punching the
 // copies in a saloon brawl got their own game's sheriff, who shot them; the host never saw him). The people there are
 // copies: the owner's game judges what we do to the real ones and tells us (OnNotice), which is let through.
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using RDR2;
@@ -27,6 +28,8 @@ namespace RDR2Coop.Mod
             public byte By;              // the partner whose hit landed last
             public bool Human, Lawman, Provoked, Settled;
             public long LastHitMs;
+            public int HealthBefore;
+            public bool VerifiedHit;
         }
 
         const int HeldMs = 1500;         // a hit's crime registers within a frame or two (the murder as the NPC dies)
@@ -37,6 +40,10 @@ namespace RDR2Coop.Mod
 
         readonly Dictionary<int, Victim> _victims = new Dictionary<int, Victim>();
         readonly LawGate _gate = new LawGate();
+        PosseLawGate _sharedGate = new PosseLawGate();
+        readonly Queue<(byte culprit, uint crime, Vec3 at, long time)> _witnessed = new Queue<(byte, uint, Vec3, long)>();
+        readonly Dictionary<byte, long> _lastShared = new Dictionary<byte, long>();
+        uint _eventId = unchecked((uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         IDictionary<byte, Puppet> _followers = new Dictionary<byte, Puppet>();
         long _lastGuestHitMs = -60000, _lastOwnMs = -60000, _lastCheckMs, _lastRefusedMs = -60000, _lastHeldLogMs = -60000;
         bool _holding;
@@ -52,13 +59,25 @@ namespace RDR2Coop.Mod
         {
             if (!Sync.Law || MissionProbe.StoryMission || !Peds.Exists(ped) || ENTITY.IS_ENTITY_DEAD(ped)) return;
             _lastGuestHitMs = now;
-            if (_victims.TryGetValue(ped, out var v)) { v.By = by; v.LastHitMs = now; return; }
+            if (_victims.TryGetValue(ped, out var v))
+            {
+                v.By = by; v.LastHitMs = now; v.VerifiedHit = false;
+                if (Sync.SharedLaw) v.HealthBefore = ENTITY.GET_ENTITY_HEALTH(ped);
+                return;
+            }
             if (_victims.Count >= 32) return;   // a massacre: the first 32 are plenty
             _victims[ped] = new Victim
             {
                 By = by, LastHitMs = now, Human = PED.IS_PED_HUMAN(ped), Lawman = IsLawman(ped),
+                HealthBefore = Sync.SharedLaw ? ENTITY.GET_ENTITY_HEALTH(ped) : 0,
                 Provoked = !OwnedWorld.IsHostile(ped, PLAYER.PLAYER_PED_ID(), _followers.Values),
             };
+        }
+
+        public void AfterGuestHit(byte by, int ped, long now)
+        {
+            if (!Sync.SharedLaw || !_victims.TryGetValue(ped, out var v) || v.By != by || v.LastHitMs != now || !Peds.Exists(ped)) return;
+            v.VerifiedHit = ENTITY.GET_ENTITY_HEALTH(ped) < v.HealthBefore;
         }
 
         // Follower side, every frame: while we show another game's area (not bubbles, where our own world is real
@@ -139,7 +158,10 @@ namespace RDR2Coop.Mod
             int sent = 0;
             foreach (int cop in lawmen)
                 if (!PED.IS_PED_IN_COMBAT(cop, culprit.Handle)) { TASK.TASK_COMBAT_PED(cop, culprit.Handle, 0, 16); sent++; }
-            link.SendNotice(v.By, NoticeKind.Law, LawNotice.Format(crime, CoopScript.ToNet(Peds.Position(ped))));
+            var at = CoopScript.ToNet(Peds.Position(ped));
+            link.SendNotice(v.By, NoticeKind.Law, LawNotice.Format(crime, at));
+            if (Sync.SharedLaw && v.VerifiedHit && _witnessed.Count < 32)
+                _witnessed.Enqueue((v.By, crime, at, _lastCheckMs));
             CoopScript.Log($"law: {who} was seen {LawRules.Name(crime)} ({model:X8}): told their game; {lawmen.Count} lawmen saw it, {sent} newly after them");
             Say($"Co-op: {who} was seen {LawRules.Name(crime)}" + (lawmen.Count > 0 ? ": the law is after them" : ""));
         }
@@ -214,6 +236,99 @@ namespace RDR2Coop.Mod
         {
             _victims.Clear();
             _followers = new Dictionary<byte, Puppet>();
+            _witnessed.Clear(); _lastShared.Clear(); _sharedGate = new PosseLawGate();
+        }
+
+        // A later connection can reuse this roster id and start a fresh sequence.
+        public void Drop(byte peer)
+        {
+            _sharedGate.Drop(peer);
+            _lastShared.Remove(peer);
+            foreach (var victim in _victims.Where(kv => kv.Value.By == peer).Select(kv => kv.Key).ToList()) _victims.Remove(victim);
+            int count = _witnessed.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var entry = _witnessed.Dequeue();
+                if (entry.culprit != peer) _witnessed.Enqueue(entry);
+            }
+        }
+
+        // This tick's native EVENT_CRIME_CONFIRMED payload is crime hash, criminal ped, witness ped.
+        // Every remote receipt is a personal accomplice charge. A receipt can never start a new incident.
+        public unsafe void SharedTick(ServerLink link, byte owner, bool ownWorld, bool down, Func<byte, PlayerState?> peer, long now)
+        {
+            if (!Sync.Law || !Sync.SharedLaw || down || MissionProbe.StoryMission || MissionProbe.InMissionScene || Cutscenes.Playing || link.Roster.Count < 2)
+            { _witnessed.Clear(); return; }
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists() || me.IsDead) { _witnessed.Clear(); return; }
+            var here = CoopScript.ToNet(me.Position);
+            while (_witnessed.Count > 0)
+            {
+                var entry = _witnessed.Dequeue();
+                if (owner == link.MyId && now - entry.time < 1000 && PosseLawGate.Nearby(peer(entry.culprit), entry.at))
+                    Share(link, owner, entry.culprit, entry.crime, entry.at, here, peer, now);
+            }
+            if (!ownWorld || now - _reportedMs < ReportGraceMs) return;
+            var events = AiEvents.Now(now);
+            ulong* data = stackalloc ulong[3];
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (events[i] != 0x72B20426 || !SCRIPTS.GET_EVENT_DATA(AiEvents.Queue, i, data, 3)) continue;
+                uint crime = unchecked((uint)data[0]);
+                int offender = unchecked((int)data[1]), witness = unchecked((int)data[2]);
+                if (offender != me.Handle || offender == witness || !PosseLawEvent.KnownCrime(crime)
+                    || !Peds.Exists(witness) || !ENTITY.IS_ENTITY_A_PED(witness) || !PED.IS_PED_HUMAN(witness)
+                    || PED.IS_PED_A_PLAYER(witness) || Peds.Ours.Contains(witness) || OwnedWorld.Skip.Contains(witness)
+                    || MirrorWorld.IsCopyGroup(witness)) continue;
+                Share(link, owner, link.MyId, crime, here, here, peer, now);
+            }
+        }
+
+        void Share(ServerLink link, byte owner, byte culprit, uint crime, Vec3 at, Vec3 here, Func<byte, PlayerState?> peer, long now)
+        {
+            // Several bystanders may confirm the same incident in adjacent frames.
+            if (_lastShared.TryGetValue(culprit, out long previous) && now - previous < PosseLawGate.IncidentMs) return;
+            _lastShared[culprit] = now;
+            if (++_eventId == 0) _eventId++;
+            var e = new PosseLawEvent { Id = _eventId, Culprit = culprit, Crime = crime, At = at };
+            var culpritState = culprit == link.MyId ? new PlayerState { Position = here } : peer(culprit);
+            if (!PosseLawGate.Nearby(culpritState, at)) return;
+            string text = e.Format();
+            foreach (var member in link.Roster)
+            {
+                if (member.Id == culprit) continue;
+                if (member.Id == link.MyId)
+                {
+                    if (_sharedGate.Accept(link.MyId, owner, link.MyId, e, new PlayerState { Position = here }, culpritState, here, true, now))
+                        ReportAccomplice(link, e);
+                }
+                else
+                {
+                    var recipient = peer(member.Id);
+                    if (!PosseLawGate.Nearby(recipient, at) || !PosseLawGate.Nearby(recipient, culpritState.Value.Position)) continue;
+                    link.SendNotice(member.Id, NoticeKind.SharedLaw, text);
+                    link.SendNotice(member.Id, NoticeKind.SharedLaw, text);
+                }
+            }
+        }
+
+        public void OnSharedNotice(byte from, string text, ServerLink link, byte owner, bool down, Func<byte, PlayerState?> peer, long now, bool bubbles)
+        {
+            if (!Sync.Law || !Sync.SharedLaw || down || MissionProbe.StoryMission || MissionProbe.InMissionScene || Cutscenes.Playing
+                || !PosseLawEvent.TryParse(text, out var e)) return;
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists() || me.IsDead) return;
+            if (_sharedGate.Accept(from, owner, link.MyId, e, peer(from), peer(e.Culprit), CoopScript.ToNet(me.Position), true, now, bubbles))
+                ReportAccomplice(link, e);
+        }
+
+        static void ReportAccomplice(ServerLink link, PosseLawEvent e)
+        {
+            // The follower filter suppresses crimes against copies. Accomplice is separate and can pass
+            // without opening the personal-crime grace window or generating another shared event.
+            LAW._REPORT_CRIME(PLAYER.PLAYER_ID(), PosseLawEvent.Accomplice, 0, 0, true);
+            CoopScript.Log($"shared law: player {e.Culprit}'s witnessed crime {e.Crime:X8}, accomplice report {e.Id}");
+            Say($"Posse wanted with {Plain(link.NameOf(e.Culprit))}");
         }
 
         internal static bool IsLawman(int ped)

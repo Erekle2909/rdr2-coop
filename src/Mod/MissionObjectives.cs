@@ -23,6 +23,7 @@ namespace RDR2Coop.Mod
         /// <summary>Guest: the host's objective places we show (empty when none): Waypoints routes to the nearest.</summary>
         public static IList<Vec3> Goals => _shown;
         public IList<Vec3> ActiveGoals => _sentGoals.Count > 0 ? (IList<Vec3>)_sentGoals : Goals;
+        public string ActiveText { get; private set; } = "";
         static readonly List<Vec3> _shown = new List<Vec3>();
 
         // Host
@@ -36,14 +37,21 @@ namespace RDR2Coop.Mod
         long _pilotMs;
         Vec3? _drivingTo;
         string _pilotSaid;
+        readonly HostObjectiveText _hostText = new HostObjectiveText();
+        readonly GuestObjectiveText _guestText = new GuestObjectiveText();
+        readonly HashSet<byte> _textRoster = new HashSet<byte>();
+        string _textMission;
+        bool _sharingText;
+        long _lastTextCheck = -Objectives.SendEveryMs;
 
         // Guest
         List<Vec3> _last = new List<Vec3>();
         long _lastAtMs = -Objectives.StaleMs;
         readonly List<int> _blips = new List<int>();
 
-        public void HostTick(ServerLink link, string mission, bool hosting, long now)
+        public void HostTick(ServerLink link, string mission, bool hosting, long now, string textMission)
         {
+            UpdateHostText(link, textMission, On && hosting && link.Roster.Count >= 2, now);
             if (now - _lastMs < Objectives.SendEveryMs) return;
             _lastMs = now;
             var goals = new List<Vec3>();
@@ -57,6 +65,29 @@ namespace RDR2Coop.Mod
             link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
             if (text.Length == 0) link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);   // the last word, twice
             _sent = text; _sentMs = now;
+        }
+
+        void UpdateHostText(ServerLink link, string mission, bool sharing, long now)
+        {
+            _guestText.SelectHost(0);
+            if (mission == _textMission && sharing == _sharingText && now - _lastTextCheck < Objectives.SendEveryMs) return;
+            _lastTextCheck = now;
+            _textMission = mission;
+            _sharingText = sharing;
+            bool newRoster = !_textRoster.SetEquals(link.Roster.Select(p => p.Id));
+            if (newRoster) { _textRoster.Clear(); foreach (var p in link.Roster) _textRoster.Add(p.Id); }
+            string current = !sharing ? _hostText.Active : mission == null ? "" : ObjectiveText.Resolve(UILOG._UILOG_GET_CACHED_OBJECTIVE(),
+                key => HUD.DOES_TEXT_LABEL_EXIST(key) ? HUD._GET_LABEL_TEXT_2(key) : null);
+            string packet = _hostText.Update(mission, current, newRoster, now, sharing);
+            ActiveText = sharing ? _hostText.Active : "";
+            if (packet == null) return;
+            link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
+            if (mission == null || !sharing) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
+        }
+
+        public void OnTextNotice(byte from, string text, ServerLink link, long now)
+        {
+            if (!link.IAmHost) _guestText.Receive(from, link.HostId, text, now);
         }
 
         List<Vec3> Read(string mission)
@@ -152,8 +183,11 @@ namespace RDR2Coop.Mod
         }
 
         /// <summary>Guest side, every tick. member: we're in the host's mission party (near or far).</summary>
-        public void GuestTick(bool member, string hostName, long now)
+        public void GuestTick(bool member, byte host, string hostName, long now)
         {
+            if (_textRoster.Count != 0) { _textRoster.Clear(); _textMission = null; _hostText.Clear(); }
+            _guestText.SelectHost(host);
+            ActiveText = _guestText.Display(On && member, now);
             var want = On && member && now - _lastAtMs < Objectives.StaleMs ? _last : new List<Vec3>();
             bool alive = _blips.All(b => MAP.DOES_BLIP_EXIST(b));
             if (alive && want.Count == _shown.Count && want.Zip(_shown, (a, b) => a.Equals(b)).All(x => x)) return;
@@ -163,7 +197,7 @@ namespace RDR2Coop.Mod
                 _shown.Clear(); _shown.AddRange(want);
                 return;
             }
-            Clear();
+            ClearBlips();
             if (want.Count == 0) { CoopScript.Log("objectives: the host's are off our map"); return; }
             // Names come from strangers: no ~ < > (the game's text markup).
             string name = new string((hostName ?? "host").Where(c => c != '~' && c != '<' && c != '>').ToArray()) + "'s objective";
@@ -181,6 +215,19 @@ namespace RDR2Coop.Mod
         }
 
         public void Clear()
+        {
+            ClearBlips();
+            _hostText.Clear();
+            _guestText.SelectHost(0);
+            _textRoster.Clear();
+            _textMission = null;
+            ActiveText = "";
+            _lastTextCheck = -Objectives.SendEveryMs;
+            _last.Clear(); _lastAtMs = -Objectives.StaleMs;
+            _sentGoals.Clear(); _sent = "";
+        }
+
+        void ClearBlips()
         {
             for (int i = 0; i < _blips.Count; i++) { int b = _blips[i]; Blips.Remove(ref b); }
             _blips.Clear();

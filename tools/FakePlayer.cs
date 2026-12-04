@@ -87,10 +87,11 @@
 //   <first line> (default 0; more: you come in late), a line every 2 s and paused 6-9 s in: sends the Conversation
 //   notice twice a second with itself as ARTHUR, "end" after. Its own model (your stand-in) is Charles Smith. Your game should
 //   play it with its stand-in and the NPC copies as speakers (scripts\RDR2Coop.log: "dialogue: ...").
-//   mono build/FakePlayer.exe <server> <port> <password> owner objective
+//   mono build/FakePlayer.exe <server> <port> <password> owner objective [--objective-text]
 // objective (owner): invites you to a mission party, then repeats 40 s: from 10 s one mission objective 300 m north
 //   of where it first saw you, from 25 s two (400 m east and 250 m south), from 35 s none (Objective notices once a
 //   second). Your map should show "FakeOwner's objective" markers and a GPS route to the nearest ("objectives: ...").
+//   --objective-text adds a noncombat HUD fixture: meet Uncle, reach the wagon, search the marked places, clear.
 //   mono build/FakePlayer.exe <server> <port> <password> owner table
 // table (partner): stands 2 m from you and plays poker, blackjack, dominoes and five finger fillet in
 //   turn, 20 s at a table and 10 s up: its stand-in sits down for each (on nothing, unless you stand
@@ -180,8 +181,20 @@ static class FakePlayer
 {
     static int Main(string[] rawArgs)
     {
+        var lifetime = Stopwatch.StartNew();
+        if (!rawArgs.Contains("--control-stdin")) return Run(rawArgs, null, lifetime);
+        var input = new BotInput();
+        var jobs = new BotJobs();
+        int result;
+        do { result = Run(rawArgs.Where(a => a != "--control-stdin").ToArray(), input, lifetime, jobs); } while (result == Reconnect);
+        return result;
+    }
+
+    const int Reconnect = 2;
+    static int Run(string[] rawArgs, BotInput input, Stopwatch lifetime, BotJobs jobs = null)
+    {
         string customName = null;
-        bool jsonSummary = false;
+        bool jsonSummary = false, objectiveTextRequested = false;
         int maxSeconds = 0;
         var posArgs = new List<string>();
         for (int i = 0; i < rawArgs.Length; i++)
@@ -196,6 +209,7 @@ static class FakePlayer
                 i += 4; continue;
             }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--objective-text") { objectiveTextRequested = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
         }
@@ -246,10 +260,13 @@ static class FakePlayer
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
         bool objective = owner && mode == "objective";
+        var shortObjectives = objective && objectiveTextRequested ? new HostObjectiveText() : null;
         bool gauntlet = owner && mode == "gauntlet";
         bool crowd = owner && mode == "crowd";   // owner crowd: 13 people walk round you and a coach, nobody hostile (spawn pacing)
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
-        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective);   // markers: the party without the cycle
+        bool appearance = owner && mode == "appearance";
+        long lastAppearance = -2000;
+        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective || appearance);
         byte gauntletGuest = 0; Vec3? gauntletGuestPos = null; long gauntletStart = -1;
         int gauntletStageDone = 0; bool gauntletDlgSent = false, gauntletCutSent = false, gauntletObjCleared = false, gauntletRewardSent = false;
         var gauntletMembers = new List<byte>();
@@ -278,6 +295,12 @@ static class FakePlayer
         var clock = Stopwatch.StartNew();
         string displayName = string.IsNullOrWhiteSpace(customName) ? (owner ? "FakeOwner" : "FakePartner") : customName;
         var link = new ServerLink(displayName, owner, password, server, port);
+        var control = input == null ? null : new BotControl(input, jobs);
+        void sendWorld(WorldSnapshot snapshot)
+        {
+            control?.RecordWorld(link.MyId, snapshot);
+            link.SendWorld(snapshot);
+        }
         byte other = 0;                         // the real game we stand next to
         PlayerState? otherState = null;
         List<EntityState> world = null;
@@ -304,12 +327,15 @@ static class FakePlayer
         link.Joined += () =>
         {
             joinedEver = true;
+            control?.ResetViews();
+            input?.Joined(link.MyId, link.HostId);
             Console.WriteLine($"joined as player {link.MyId}, host {link.HostId}");
             // partner nemeses: ask the host's enRage for our nemeses, like a guest's F11.
             if (!owner && mode == "nemeses") link.SendNotice(link.HostId, NoticeKind.NemesesRequest, "");
         };
         link.RosterChanged += () =>
         {
+            control?.PruneViews(link);
             if (link.Roster.Count > maxRoster) maxRoster = link.Roster.Count;
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} roster: " + string.Join(", ", link.Roster.Select(e => $"{e.Id} {e.Name}{(e.Role == PlayerRole.Host ? " (host)" : "")}")));
             if (party && partyId != 0 && partyStart < 0) { invited = false; other = 0; otherState = null; }   // ask again
@@ -328,6 +354,11 @@ static class FakePlayer
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
+            if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
+            if (n.Kind == NoticeKind.ReadyCheck) control?.TravelNotice(link, from, n.Text);
+            if (n.Kind == NoticeKind.PosseJob) jobs?.Receive(from, n.Text);
+            if (n.Kind == NoticeKind.TeamSupport) control?.SupportNotice(from, n.Text);
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
             if (n.Kind == NoticeKind.Objective) objNotices++;
@@ -385,6 +416,8 @@ static class FakePlayer
         };
         link.StateReceived += (from, s, t) =>
         {
+            control?.RecordState(from, s);
+            if (control != null && from != control.Anchor(link)) return;
             if (other == 0) Console.WriteLine($"player {from} is at {s.Position}");
             other = from;
             if (otherState.HasValue && otherState.Value.Shots != s.Shots)
@@ -413,7 +446,9 @@ static class FakePlayer
         };
         link.WorldReceived += (from, w, t) =>
         {
+            control?.RecordWorld(from, w);
             if (owner) return;
+            if (control != null && from != control.Anchor(link)) return;
             world = w.Entities;
             worldVehicles = w.Vehicles ?? new List<VehicleState>();
             worldTrains = w.Trains ?? new List<TrainState>();
@@ -427,9 +462,10 @@ static class FakePlayer
         link.PartyReceived += (from, m) =>
         {
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} party from player {from}: {m.Kind}");
-            if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId))
+            if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId) && control?.ModernSupport != true)
             {
                 revived = true;
+                control?.Revived();
                 Console.WriteLine($"revived by player {from}");
             }
             // partner: accept the host's mission party invites, like a guest pressing Y.
@@ -469,10 +505,17 @@ static class FakePlayer
             if (!owner) return;
             damage.TryGetValue(h.EntityId, out int d);
             damage[h.EntityId] = d + (h.Bone == Hit.HeadBone ? 1000 : h.Damage);
+            if (d < 100 && damage[h.EntityId] >= 100)
+            {
+                string receipt = KillReceipt.Write(h.Seq, h.EntityId);
+                link.SendNotice(from, NoticeKind.ConfirmedKill, receipt);
+                link.SendNotice(from, NoticeKind.ConfirmedKill, receipt);
+            }
             Console.WriteLine($"player {from} hit NPC {h.EntityId}: {h.Damage}, bone {h.Bone}" +
                               (damage[h.EntityId] >= 100 ? " -> dead" : $" (total {damage[h.EntityId]})"));
         };
-        Console.CancelKeyPress += (o, e) => { e.Cancel = true; emitSummary(); recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
+        ConsoleCancelEventHandler cancel = (o, e) => { e.Cancel = true; emitSummary(); recorder?.Dispose(); link.Dispose(); Environment.Exit(0); };
+        Console.CancelKeyPress += cancel;
 
         float speed = mode == "ride" ? 7f : mode == "run" ? 4f : mode == "tables" ? 0f : 1.4f;   // at a table it stands still
         uint horseModel = ToolUtil.Joaat("a_c_horse_morgan_bay");
@@ -512,7 +555,7 @@ static class FakePlayer
         while (true)
         {
             long now = clock.ElapsedMilliseconds;
-            if (maxSeconds > 0 && now >= maxSeconds * 1000L)
+            if (maxSeconds > 0 && lifetime.ElapsedMilliseconds >= maxSeconds * 1000L)
             {
                 emitSummary();
                 recorder?.Dispose();
@@ -535,6 +578,13 @@ static class FakePlayer
                 }
             }
             link.Poll(now);
+            if (control != null && control.Tick(link, damage))
+            {
+                Console.CancelKeyPress -= cancel;
+                recorder?.Dispose();
+                link.Dispose();
+                return Reconnect;
+            }
             if (owner && mode == "keys" && link.State == LinkState.Connected && other != 0 && now - lastKeys > EntityKeys.SendEveryMs)
             {
                 lastKeys = now;
@@ -553,6 +603,7 @@ static class FakePlayer
             }
             if (link.State == LinkState.Connected)
             {
+                if (control != null) { other = control.Anchor(link); otherState = control.StateOf(other); }
                 var centre = otherState?.Position ?? new Vec3(0, 0, 0);
                 var s = new PlayerState { Seq = ++seq, TimeMs = (int)now, PedModel = pedModel };
                 if (owner)
@@ -696,6 +747,7 @@ static class FakePlayer
                         if (objAt == null && otherState != null) objAt = otherState.Value.Position;
                         var o = objAt ?? a;
                         long t = (now - partyStart) % 40000;
+                        if (shortObjectives != null && t < 35000) s.Flags |= StateFlags.InMission;
                         var goals = new List<Vec3>();
                         if (t >= 10000 && t < 25000) goals.Add(new Vec3(o.X, o.Y + 300, o.Z));
                         else if (t >= 25000 && t < 35000) { goals.Add(new Vec3(o.X + 400, o.Y, o.Z)); goals.Add(new Vec3(o.X, o.Y - 250, o.Z)); }
@@ -703,6 +755,12 @@ static class FakePlayer
                         if (now - lastObj >= Objectives.SendEveryMs)
                         {
                             lastObj = now;
+                            if (shortObjectives != null)
+                            {
+                                string prompt = t < 10000 ? "Meet Uncle at camp" : t < 25000 ? "Reach the wagon" : t < 35000 ? "Search the marked locations" : "";
+                                string notice = shortObjectives.Update(t < 35000 ? "mudtown3" : null, prompt, false, now);
+                                if (notice != null) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, notice);
+                            }
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
                             if (text != objSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} objectives: " + (text.Length == 0 ? "none" : text.Replace('\n', ';')));
                             objSent = text;
@@ -732,6 +790,18 @@ static class FakePlayer
                             dlgSent = false;
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, new ConversationMsg { Root = dlgRoot, End = true }.Write());
                             Console.WriteLine($"{DateTime.Now:HH:mm:ss} conversation over");
+                        }
+                    }
+                    else if (appearance && partyStart >= 0)
+                    {
+                        long t = now - partyStart;
+                        bool cast = t >= 4000 && t < 24000;
+                        if (t < 24000) s.Flags |= StateFlags.InMission;
+                        if (t >= 4000 && other != 0 && now - lastAppearance >= 1600)
+                        {
+                            lastAppearance = now;
+                            link.SendNotice(other, cast ? NoticeKind.Companion : NoticeKind.CompanionEnd, cast ? "Charles" : "");
+                            link.SendNotice(other, NoticeKind.CompanionAppearance, cast ? $"v1 {partyId} 1 53DD98DF 0" : $"v1 {partyId} 2 0 0");
                         }
                     }
                     else if (partyStart >= 0 && !markers)
@@ -1077,6 +1147,7 @@ static class FakePlayer
                 }
                 if (mode == "doors" && otherState != null) DoorsDemo(link, owner, other, otherState.Value, ref s, now);
                 if (owner && HostAt.At.HasValue) { s.Position = HostAt.At.Value; s.Velocity = new Vec3(0, 0, 0); s.Heading = HostAt.Heading; }
+                control?.ApplyState(link.MyId, ref s);
                 { if (!args.Contains("nobubbles")) s.Flags |= StateFlags.Bubbles; link.SendState(s); }   // says [Gameplay] Bubbles is on here: your game runs bubbles only if everyone does ('nobubbles': a mixed session)
                 if (mode == "waypoint" && otherState != null)
                 {
@@ -1156,7 +1227,7 @@ static class FakePlayer
                     w1.HealthPct = 0; w1.Action = EntityAction.Ragdoll;
                     w2.HealthPct = 0;
                     w3.HealthPct = 0; w3.Action = EntityAction.Ragdoll;
-                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = new List<EntityState> { w1, w2, w3, w4 }, Vehicles = new List<VehicleState>() });
+                    sendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = new List<EntityState> { w1, w2, w3, w4 }, Vehicles = new List<VehicleState>() });
                     writheSent:;
                 }
                 // Shop check (mode "shop", owner): the host's copy of the guest's shop clerk (same model, by the guest at
@@ -1169,7 +1240,7 @@ static class FakePlayer
                     var shopList = new List<EntityState>();
                     if (ShopMode.ClerkModel != 0) shopList.Add(Npc(1, ShopMode.ClerkModel, new Vec3(at.X + 0.8f, at.Y, at.Z), 90, new Vec3(0, 0, 0), damage, EntityFlags.None, 0, 0, 0));
                     shopList.Add(Npc(2, ToolUtil.Joaat("a_m_m_valtownfolk_01"), new Vec3(at.X - 2.5f, at.Y + 1.5f, at.Z), 270, new Vec3(0, 0, 0), damage, EntityFlags.None, 0, 0, 0));
-                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = shopList, Vehicles = new List<VehicleState>() });
+                    sendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = shopList, Vehicles = new List<VehicleState>() });
                 }
                 else if (owner && !quiet && !hostworld && anchor != null && otherState != null && now - lastWorld >= 50)
                 {
@@ -1185,7 +1256,7 @@ static class FakePlayer
                         list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
-                    bool hostileAlive = !gauntlet && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
+                    bool hostileAlive = !gauntlet && shortObjectives == null && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
                     if (brawl)
                     {
                         bool gun = now % 90000 >= 60000;
@@ -1201,7 +1272,7 @@ static class FakePlayer
                         if (!b.Dead) b.Action = EntityAction.Fighting;
                         list.Add(b);
                     }
-                    else if (!gauntlet && !crowd)
+                    else if (!gauntlet && !crowd && shortObjectives == null)
                     {
                         bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
                         if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
@@ -1260,7 +1331,7 @@ static class FakePlayer
                             Position = new Vec3(a.X - 20f, a.Y + 10f, a.Z), Rotation = new Vec3(0, 0, 90), Velocity = new Vec3(0, 0, 0),
                         });
                     }
-                    link.SendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = list, Vehicles = vehicles });
+                    sendWorld(new WorldSnapshot { Seq = ++worldSeq, Entities = list, Vehicles = vehicles });
 
                     int every = down ? 2000 : 15000, dmg = down ? 40 : 10;
                     if (hostileAlive && !(down && otherDownSince >= 0) && now - lastHitOnOther > every)

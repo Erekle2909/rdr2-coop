@@ -54,6 +54,7 @@ namespace RDR2Coop.Net
         public byte Lassoer;        // Action Lassoed: player id holding the rope, 255 = an NPC, 0 = none (0.9.0-beta.8.7)
 
         public bool Dead => (Flags & EntityFlags.Dead) != 0;
+        public bool ProtectedFromHits => !Dead && (Flags & (EntityFlags.Protected | EntityFlags.PlayerHorse)) != 0;
 
         // 40 bytes on the wire: positions relative to the packet's origin.
         public const int WireSize = 2 + 1 + 4 + 6 + 2 + 3 + 1 + 2 + 4 + 1 + 1 + 2 + 1 + 4 + 1 + 4 + 1;

@@ -72,6 +72,8 @@ namespace RDR2Coop.Net
         public int MountHandle;     // 0 = on foot
         public bool Dead;
         public bool Hostile;
+        public bool RecentImpact;
+        public bool Ragdoll;
         public bool Key;            // a story mission's own cast or a cutscene part: sent first, out to KeyRadius
     }
 
@@ -98,8 +100,9 @@ namespace RDR2Coop.Net
             }
 
             var ranked = byHandle.Values
-                .Where(c => Dist(c) <= (c.Dead ? DeadRadius : c.Key ? KeyRadius : Radius))
+                .Where(c => Dist(c) <= (c.Key && !c.Dead ? KeyRadius : c.RecentImpact ? Radius : c.Dead ? DeadRadius : Radius))
                 .OrderBy(c => !c.Key)
+                .ThenBy(c => !c.RecentImpact)
                 .ThenBy(c => Dist(c) - (c.Hostile ? 15f : 0f))
                 .ToList();
 
@@ -160,6 +163,27 @@ namespace RDR2Coop.Net
         // The entities to show now. Something missing from the newest snapshot
         // the moment we draw is gone.
         public List<EntityState> Sample(long nowMs)
+        {
+            var result = Smoothed(nowMs);
+            if (_buffer.Count == 0) return result;
+            var newest = _buffer[_buffer.Count - 1].Entities;
+            for (int i = 0; i < result.Count; i++)
+            {
+                var s = result[i];
+                if (!newest.TryGetValue(s.Id, out var n) || n.Model != s.Model) continue;
+                if (s.Dead != n.Dead || (s.Action == EntityAction.Ragdoll) != (n.Action == EntityAction.Ragdoll))
+                    s = n;
+                else
+                {
+                    const EntityFlags guard = EntityFlags.Protected | EntityFlags.PlayerHorse;
+                    s.Flags = (s.Flags & ~guard) | (n.Flags & guard);
+                }
+                result[i] = s;
+            }
+            return result;
+        }
+
+        List<EntityState> Smoothed(long nowMs)
         {
             var result = new List<EntityState>();
             if (_buffer.Count == 0) return result;
