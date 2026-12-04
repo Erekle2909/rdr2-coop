@@ -37,8 +37,11 @@ class RelayTest(unittest.TestCase):
         self.clock = Clock()
         self.r = R.Relay("pw", clock=self.clock, log=lambda m: None)
 
-    def join(self, name, addr, prefer_host=False, password="pw"):
-        out = self.r.handle(hello(name, prefer_host), addr)
+    def join(self, name, addr, prefer_host=False, password="pw", build=None):
+        packet = hello(name, prefer_host)
+        if build is not None:
+            packet += R.short_string(build.encode())
+        out = self.r.handle(packet, addr)
         self.assertEqual(out[0][0][4], R.CHALLENGE)
         nonce = out[0][0][7:]
         return self.r.handle(auth(nonce, password), addr)
@@ -67,6 +70,27 @@ class RelayTest(unittest.TestCase):
         r.handle(auth(out[0][0][7:]), b)
         self.assertTrue(any("Al joined as host" in l and "mod 0.9.0-beta.7 net9" in l for l in lines), lines)
         self.assertTrue(any("Bo joined as guest" in l and "mod older than 0.9.0-beta.7" in l for l in lines), lines)
+
+    def test_roster_carries_each_authenticated_build_in_seat_order(self):
+        host, leaving, old, guest = [("localhost", port) for port in range(5001, 5005)]
+        self.join("RabbitFixture", host, build="rabbit-fixture")
+        self.join("Leaving", leaving, build="retired")
+        self.join("Legacy", old)
+        self.r.handle(R.header(R.BYE, 0, R.BROADCAST), leaving)
+        out = self.join("Guest", guest, build="net\n9")
+        packet = next(p for p, to in out if to == guest and p[4] == R.ROSTER)
+        # A legacy reader consumes the whole original row list before any build bytes.
+        self.assertEqual(roster(packet), [(1, R.HOST, "RabbitFixture"), (2, R.GUEST, "Guest"), (3, R.GUEST, "Legacy")])
+        pos = 8
+        for _ in range(packet[7]):
+            pos += 3 + packet[pos + 2]
+        builds = []
+        for _ in range(packet[7]):
+            length = packet[pos]
+            builds.append(packet[pos + 1:pos + 1 + length].decode("utf-8"))
+            pos += 1 + length
+        self.assertEqual(builds, ["rabbit-fixture", "net9", ""])
+        self.assertEqual(pos, len(packet))
 
     def test_wrong_password_and_strangers(self):
         a = ("1.1.1.1", 5000)
