@@ -6,7 +6,7 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 | --- | --- | --- |
 | 0 · Developer bridge, watchdog and live bots | Passed | `93db072` |
 | 1 · Posse HUD and objective text | Passed | `b9655f2` |
-| 2 · Combat, aggro, lasso and difficulty | Pending | Pending |
+| 2 · Combat, aggro, lasso and difficulty | Passed | `bb01aab` |
 | 3 · Loot and shared law | Pending | Pending |
 | 4 · Companion identity, revive and team interactions | Pending | Pending |
 | 5 · Posse jobs | Pending | Pending |
@@ -25,4 +25,11 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - A live guest received “Meet Uncle at camp”, changed to “Reach the wagon” and cleared the prompt. A second capture verified that a world-space name tag no longer draws across the objective. The prompt source in this test was the noncombat bot fixture. A real story mission's wording depends on the cached objective exposed by the game.
 - The live runs restored both installed files and released the developer port. Visual evidence was retained locally under `hud-20261204-043348` and `objective-20261204-043726`. Phase 0's legacy four-peer bot regression addendum is `e7ba3dd`.
 
-Next work is Phase 2 in `src/Mod/MirrorWorld.cs` and `src/Mod/OwnedWorld.cs`: guest hit feedback, fair hostile targets, NPC lasso/hogtie replication, and guarded difficulty scaling. Verify protocol compatibility, a four-player simulation and a live hostile encounter.
+## Phase 2 verification
+
+- The offline harness reported `SCORECARD (offline): 10/10 PASSED`, `209 passed, 0 failed` network tests and `15 passed, 0 failed` core tests. Both four-player simulations reached four peers. The lossy relay dropped 226 of 4,940 packets. Both Release targets built with zero warnings and errors.
+- One Phase 1 executable (`1cb6cf3`) and three current executables continued exchanging movement, downed state and NPC death after the older peer received the optional cut-free action and duplicate kill notices.
+- In a running RDR2 host with two controllable guests, Balanced difficulty raised a spawned gunman's maximum health from 75 to 105 and accuracy from 60 to 68. It targeted both the host and a guest. A guest shot reduced its health to 85. The observer saw the live hogtie, the host released the captive at 75 HP, and the guest who finished it received exactly one kill confirmation.
+- The stand-in's native lasso throw missed. At 5.05 seconds the game confirmed a physical rope attached to both the guest's stand-in and the NPC, and the observer received the correct holder ID. Releasing it removed the rope at both ends and cleared the observer's holder. The combined run recorded 0 alerts across 42 watchdog samples and restored the installed DLL and INI. Local evidence is in `combat-20261204-051121/result.json`.
+
+Next work is Phase 3 in `src/Mod/PosseLoot.cs` and `src/Mod/Law.cs`. Share eligible free-roam loot and add optional witnessed-crime sharing, then verify payout deduplication, opt-in law behavior and the offline suite. Phases 4 and 5 follow.
