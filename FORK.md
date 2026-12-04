@@ -34,6 +34,9 @@ the only places the fork goes its own way.
 - A hit on a player (`Hit.EntityId == 0`) is a partner's friendly-fire shot only when `Hit.Weapon`
   is above 1, which means a weapon hash, or `weapon_unarmed` for fists. 0 and `Hit.RagdollFlag`
   (1) are NPC hits. `FriendlyFireRules.IsPartnerHit` is the one place that decides this.
+- `NoticeKind.Pause = 32` and `NoticeKind.SlowMo = 33` (a pause pauses everyone, shared slow motion, ported
+  from upstream 0.9.1-beta.1). Upstream sends them as 28 and 27, which are HorseStow and Campfire here, so an
+  upstream player's pause or slow motion doesn't reach this fork's players and the other way round.
 - `PoseFlags.FriendlyFire = 512` advertises the setting. Friendly fire applies only when both
   players have it on.
 - The protocol is still 14. Upstream 0.9.0-beta.8.7 players can join, and the newer features

@@ -274,13 +274,27 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _gamePoker.MenuLabel(_link), () => _gamePoker.MenuAct(_link), help: () => "Take a card player's seat at the host's poker table: the game deals you in and you play their chips."));
             ServerBrowser.Extras.Add(new MenuExtra(
                 () => Sync.FriendlyFire ? "Friendly fire: on" : "Friendly fire: off",
-                () => { Sync.FriendlyFire = !Sync.FriendlyFire; Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}"); Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)"); },
+                () =>
+                {
+                    bool ff = !Sync.FriendlyFire;
+                    if (!SettingsTab.Save("Gameplay", "FriendlyFire", ff ? "Yes" : "No")) Sync.FriendlyFire = ff;   // kept in the ini (F10 > Settings shows the same), or for this session only
+                    Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}"); Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)");
+                },
                 help: () => "Let partners shoot and hurt each other (both players need it on)."));
             if (ini.Get("Games", "HighCard", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase)) Tables.Register("highcard", () => new HighCard());   // the tables' sample game
             Tables.Register("dice", () => new LiarsDice());
             Tables.Register("dominoes", () => new Dominoes());
             Tables.Register("blackjack", () => new Blackjack());
             Tables.Register("poker", () => new Poker());
+            SettingsTab.Register(_iniPath, fresh =>   // F10 > Settings: on/off ones now; name and hosting ones at the next join or host
+            {
+                Visuals.Load(fresh); Sync.Load(fresh); Extras.Load(fresh); Games.Load(fresh);
+                _name = fresh.Get("Coop", "Name", _name);
+                _roomName = fresh.Get("Coop", "RoomName", _name + "'s game");
+                _upnpOn = !fresh.Get("Coop", "UPnP", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
+                _preferHost = fresh.Get("Coop", "PreferHost", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
+                Punch.Enabled = !fresh.Get("Coop", "HolePunch", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
+            });
             ServerBrowser.Status = () => _link == null ? null
                 : _link.State != LinkState.Connected ? "Not connected (" + _link.State + ")"
                 : string.Join(", ", _link.Roster.Select(p => p.Name + (p.Role == PlayerRole.Host ? " (host)" : "")))
@@ -491,6 +505,8 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.EntityKeys) { _doubles.OnNotice(from, n.Text); return; }
                 if (n.Kind == NoticeKind.WorldShare) { _hostWorld.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Pause) { PauseAll.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.SlowMo) { SlowMo.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Objective) { _objectives.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.ObjectiveText) { _objectives.OnTextNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Conversation) { _dialogue.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -912,7 +928,9 @@ namespace RDR2Coop.Mod
                 // without it would keep the companion's look in the guest's story.
                 _hostWorld.ChangingStory || !_hostWorld.InHostStory, now);
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
-            NoSlowMo.Tick();
+            PauseAll.Tick(_link, now);   // first: a partner's pause holds the time scale at 0, and nothing after it sets one
+            NoSlowMo.Tick();   // only with SharedSlowMotion=No
+            SlowMo.Tick(_link, now);
 #if !NET48
             EnrageGuest.Tick(_link.State == LinkState.Connected && !_link.IAmHost && _link.Roster.Count > 1, now);
 #endif

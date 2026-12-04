@@ -54,7 +54,11 @@ static partial class NetTests
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
-        Run("oversized world snapshot is cut to 48", WorldCapped);
+        Run("oversized world snapshot is cut to 192", WorldCapped);
+        Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
+        Run("a pause pauses everyone: who, lapse, resend", PauseRules);
+        Run("shared slow motion: text, slowest partner, lapses, our own frames, the fork's quiet thresholds", SlowMoRules);
+        Run("notice kinds and pose flags: no number used twice, the fork's kept", ProtocolNumbers);
         Run("48 NPCs + 16 vehicles split into packets under the budget", WorldSplitsAcrossPackets);
         Run("far-apart areas split by origin range", WorldFarApartSplits);
         Run("trains round trip with NPCs and vehicles", TrainsRoundTrip);
@@ -2014,6 +2018,20 @@ static partial class NetTests
         string v = Ini.Apply("[Coop]\r\nName=Arthur\r\n", "Testing", new System.Collections.Generic.Dictionary<string, string> { { "SendLogs", "No" } });
         Check(v.EndsWith("[Testing]\r\nSendLogs=No\r\n") && v.StartsWith("[Coop]"), "a missing section is added at the end: " + v.Replace("\r\n", "|"));
         Check(Ini.Parse(v).Get("Testing", "SendLogs", "") == "No", "and reads back");
+        // F10 > Settings: a [Convenience] switch never lands on the [Keys] line of the same name (upstream 0.9.0-beta.8.13).
+        string k = "[Convenience]\r\nPing=Yes\r\n\r\n[Keys]\r\nChat=T\r\nPing=P\r\n";
+        string w = Ini.Apply(k, "Convenience", new System.Collections.Generic.Dictionary<string, string> { { "Chat", "No" }, { "Ping", "No" } });
+        Check(Ini.Parse(w).Get("Keys", "Chat", "") == "T" && Ini.Parse(w).Get("Keys", "Ping", "") == "P", "a [Keys] line of the same name stays: " + w.Replace("\r\n", "|"));
+        Check(Ini.Parse(w).Get("Convenience", "Chat", "") == "No" && Ini.Parse(w).Get("Convenience", "Ping", "") == "No", "both set in [Convenience]");
+        // The shipped file: every switch F10 > Settings writes lands in its own section, nothing else changes.
+        string shipped = System.IO.File.ReadAllText("RDR2Coop.ini");
+        foreach (var s in new[] { "Gameplay", "Convenience", "Coop", "Visuals" })
+        {
+            var parsed = Ini.Parse(shipped);
+            string flipped = Ini.Apply(shipped, s, new System.Collections.Generic.Dictionary<string, string> { { "Chat", "Maybe" } });
+            Check(Ini.Parse(flipped).Get(s, "Chat", "") == "Maybe", "written in [" + s + "]");
+            Check(Ini.Parse(flipped).Get("Keys", "Chat", "") == parsed.Get("Keys", "Chat", ""), "[Keys] Chat untouched after writing [" + s + "]");
+        }
     }
 
     static void UpdateSignature()
@@ -2658,8 +2676,9 @@ static partial class NetTests
     static void WorldCapped()
     {
         var list = new System.Collections.Generic.List<EntityState>();
-        for (ushort i = 1; i <= 70; i++) list.Add(Ent(i, i));
-        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out _).Entities.Count == 48, "capped at 48");
+        for (ushort i = 1; i <= 230; i++) list.Add(Ent(i, i));
+        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out var parts).Entities.Count == WorldSnapshot.MaxEntities, "capped at " + WorldSnapshot.MaxEntities);
+        Check(parts.Count <= WorldSnapshot.MaxParts, "a full snapshot fits the part limit: " + parts.Count);
     }
 
     static void WorldSplitsAcrossPackets()
@@ -3205,7 +3224,7 @@ static partial class NetTests
 
     static void SelectorPicks()
     {
-        var all = new[] { C(1, 50), C(2, 10), C(3, 200), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
+        var all = new[] { C(1, 50), C(2, 10), C(3, 500), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
         var origin = new[] { new Vec3(0, 0, 0) };
         var p = EntitySelector.Pick(all, origin, 24);
         Check(string.Join(",", p) == "6,2,5,4,1", "order: " + string.Join(",", p));
@@ -3506,9 +3525,9 @@ static partial class NetTests
         var all = new System.Collections.Generic.List<Candidate>();
         for (int i = 1; i <= 10; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i, 0, 0) });
         all.Add(new Candidate { Handle = 50, Position = new Vec3(200, 0, 0), Key = true });
-        all.Add(new Candidate { Handle = 60, Position = new Vec3(400, 0, 0), Key = true });
+        all.Add(new Candidate { Handle = 60, Position = new Vec3(500, 0, 0), Key = true });
         var picked = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, 3);
-        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 300 m left out: " + string.Join(",", picked));
+        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 424 m left out: " + string.Join(",", picked));
     }
 
     static void ConversationTests()
@@ -5080,5 +5099,85 @@ static partial class NetTests
             Check(SaveGuard.FindProfile(root, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "both written since the start: not sure, none");
         }
         finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void FightersFirst()
+    {
+        // A big gunfight: 230 bystanders close by, 40 fighters (Key) spread out to 410 m. Every fighter goes, before any bystander.
+        var all = new System.Collections.Generic.List<Candidate>();
+        for (int i = 1; i <= 230; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i * 0.5f, 0, 0) });
+        for (int i = 0; i < 40; i++) all.Add(new Candidate { Handle = 1000 + i, Position = new Vec3(20 + i * 10, 0, 0), Key = true, Hostile = true });
+        var p = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, WorldSnapshot.MaxEntities);
+        Check(p.Count == WorldSnapshot.MaxEntities, "full: " + p.Count);
+        Check(p.Count(h => h >= 1000) == 40, "every fighter, the one at 410 m too");
+        Check(p.Take(40).All(h => h >= 1000), "fighters first");
+        var far = EntitySelector.Pick(new[] { new Candidate { Handle = 1, Position = new Vec3(423, 0, 0) }, new Candidate { Handle = 2, Position = new Vec3(425, 0, 0) } }, new[] { new Vec3(0, 0, 0) }, 24);
+        Check(far.Count == 1 && far[0] == 1, "out to 424 m, not past it");
+    }
+
+    static void PauseRules()
+    {
+        var s = new PauseShare();
+        Check(!s.Any && s.Who == 0, "nobody at first");
+        s.OnNotice(3, "1", 1000);
+        s.OnNotice(2, "1", 1500);
+        Check(s.Any && s.Who == 3, "the first to pause is named: " + s.Who);
+        s.OnNotice(3, "1", 2000);
+        Check(s.Who == 3, "a resend keeps their place");
+        s.OnNotice(3, "0", 2100);
+        Check(s.Any && s.Who == 2, "they closed it: the next one");
+        Check(s.Expire(1500 + PauseShare.LapseMs) == 0 && s.Any, "not yet lapsed");
+        Check(s.Expire(1500 + PauseShare.LapseMs + 1) == 1 && !s.Any && s.Who == 0, "no word for 3 s: lapsed");
+        s.OnNotice(4, "1 extra", 5000);
+        Check(s.Any, "fields a newer version adds are left for it");
+        s.OnNotice(4, "", 5100);
+        Check(!s.Any, "anything but 1 ends it");
+        s.OnNotice(5, "1", 6000); s.Clear();
+        Check(!s.Any, "cleared (link dropped)");
+        Check(PauseShare.Due(false, 0, 10) && !PauseShare.Due(true, 10, 10 + PauseShare.EveryMs - 1) && PauseShare.Due(true, 10, 10 + PauseShare.EveryMs), "ours: at once, then every second");
+        Check(PauseShare.Format(true) == "1" && PauseShare.Format(false) == "0", "format");
+    }
+
+    static void ProtocolNumbers()
+    {
+        var kinds = Enum.GetValues(typeof(NoticeKind)).Cast<NoticeKind>().Select(k => (byte)k).ToArray();
+        Check(kinds.Distinct().Count() == kinds.Length, "a notice kind number used twice");
+        Check((byte)NoticeKind.Campfire == 27 && (byte)NoticeKind.HorseStow == 28 && (byte)NoticeKind.Conversation == 29 && (byte)NoticeKind.Objective == 30, "the fork's kinds stay where FORK.md says");
+        Check((byte)NoticeKind.CompanionEnd == 31 && (byte)NoticeKind.Pause == 32 && (byte)NoticeKind.SlowMo == 33, "companion end 31, pause 32, slow motion 33");
+        var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
+        Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
+        Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
+        Check(Protocol.Version == 14, "protocol stays 14");
+    }
+
+    static void SlowMoRules()
+    {
+        Check(SlowMoShare.TryParse("0.35", out var v) && Math.Abs(v - 0.35f) < 1e-4, "a pace");
+        Check(SlowMoShare.TryParse("0.01 x", out v) && v == SlowMoShare.Min, "clamped up, extra fields left");
+        Check(SlowMoShare.TryParse("5", out v) && v == 1f, "clamped down");
+        foreach (var bad in new[] { "", "x", "NaN", "Infinity", "0", "-1", "0,5" }) Check(!SlowMoShare.TryParse(bad, out _), "refused: " + bad);
+        Check(SlowMoShare.Format(0.349f) == "0.35" && SlowMoShare.Format(0f) == "0.10", "format");
+        var s = new SlowMoShare();
+        Check(s.Target(0, out var who) == 1f && who == 0, "nobody slow");
+        s.OnNotice(2, "0.50", 1000); s.OnNotice(3, "0.30", 1000);
+        Check(Math.Abs(s.Target(1100, out who) - 0.30f) < 1e-4 && who == 3, "the slowest partner wins");
+        s.OnNotice(3, "1.00", 1200);
+        Check(Math.Abs(s.Target(1300, out who) - 0.50f) < 1e-4 && who == 2, "an end notice drops that partner");
+        Check(s.Target(1000 + SlowMoShare.ExpireMs + 1, out who) == 1f && who == 0, "no refresh: it lapses");
+        var d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        d = new SlowDetector();
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");
+        // This fork's thresholds (the 2 Dec logs): ordinary play's steady x0.80-0.92 never slows partners; x0.6 does.
+        d = new SlowDetector();
+        for (int i = 0; i < 60; i++) Check(d.Frame(0.016f, 0.016f * 0.75f) == 1f, "x0.75 for a second is the clocks, not slow motion");
+        d = new SlowDetector();
+        float last = 1f;
+        for (int i = 0; i < SlowDetector.Frames; i++) last = d.Frame(0.016f, 0.016f * 0.6f);
+        Check(last < 0.7f, "x0.6 is slow motion: " + last);
+        Check(SlowDetector.InGrace(0) && SlowDetector.InGrace(SlowDetector.StartGraceMs - 1) && !SlowDetector.InGrace(SlowDetector.StartGraceMs), "the first 15 s after start say nothing");
     }
 }

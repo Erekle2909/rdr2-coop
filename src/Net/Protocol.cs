@@ -143,7 +143,12 @@ namespace RDR2Coop.Net
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
         CompanionEnd = 31,
-        // 32 and 33 are Pause and SlowMo ([Gameplay] HostPauseForAll, SharedSlowMotion): never reuse them here.
+        // Any player's pause menu pauses every game: "1" every second while open, "0" when closed (src/Net/PauseShare.cs).
+        // Upstream sends this as 28 (taken here by HorseStow), so upstream players' pauses don't reach this fork's.
+        Pause = 32,
+        // Shared slow motion: one player's Dead Eye or weapon wheel slows every game (src/Net/SlowMoShare.cs).
+        // Upstream sends this as 27 (taken here by Campfire).
+        SlowMo = 33,
         // Localized short objective text, separate from objective marker coordinates.
         ObjectiveText = 34,
         ConfirmedKill = 35,

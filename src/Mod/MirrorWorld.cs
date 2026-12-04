@@ -45,6 +45,7 @@ namespace RDR2Coop.Mod
             public long NextLassoTask;
             public bool LassoSent;                          // we roped it ourselves and the owner was told
             public long LastRopeRequest;
+            public int AliveReadings;                       // "alive" from the owner this many readings in a row since it said dead
             public long TalkSentMs;                         // our last greeting or taunt to it went out then
             public int Deaths;                              // died here on its own while alive for the owner ...
             public long FirstDeathMs;                       // ... this many times since then (CopyHealth.Died)
@@ -297,6 +298,9 @@ namespace RDR2Coop.Mod
 
         // The owner's game says this copy's NPC lives, and it decides: up again where it fell. Removing it made it
         // vanish ("they fall off the map") and pop up again. Its trap and tasks are set again on the next update.
+        // A body the owner called dead needs this many "alive" readings in a row first: one stale snapshot made it jump up.
+        const int CorpseAliveReadings = 2;
+
         static bool Revive(Mirror m)
         {
             PED.RESURRECT_PED(m.Ped);
@@ -459,13 +463,14 @@ namespace RDR2Coop.Mod
             if (e.HealthPct != m.HealthPct) m.Pending = 0;   // the owner answered our hits: its word counts from here
             if (e.Dead)
             {
-                m.WasOwnerDead = true; m.KillPending = false;
+                m.WasOwnerDead = true; m.KillPending = false; m.AliveReadings = 0;
                 if (!deadHere) ENTITY.SET_ENTITY_HEALTH(m.Ped, 0, 0);
                 return;
             }
             if (m.WasOwnerDead)
             {
-                m.WasOwnerDead = false; m.Sent.Clear(); m.Pending = 0;
+                if (deadHere && ++m.AliveReadings < CorpseAliveReadings) return;   // the owner's dead flag flickered: wait for a second reading
+                m.WasOwnerDead = false; m.AliveReadings = 0; m.Sent.Clear(); m.Pending = 0;
                 if (deadHere) { if (!Revive(m)) Remove(e.Id); return; }
             }
             if (deadHere)
