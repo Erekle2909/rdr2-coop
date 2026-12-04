@@ -13,6 +13,7 @@ namespace RDR2Coop.Mod
     sealed class OwnedWorld
     {
         readonly EntityIds _ids = new EntityIds();
+        public readonly MudtownBrawl Brawl = new MudtownBrawl();
         readonly int _intervalMs;
         uint _seq;
         long _lastSendMs;
@@ -352,7 +353,8 @@ namespace RDR2Coop.Mod
             if (PED.IS_PED_FLEEING(h)) e.Flags |= EntityFlags.Fleeing;
             if (h == _myHorse || h == _lastMount) e.Flags |= EntityFlags.PlayerHorse;
             else if (MAP._DOES_ENTITY_HAVE_BLIP(h)) e.Flags |= EntityFlags.Blipped;
-            if (!c.Dead && (MissionProbe.StoryMission || MissionRoles.Known(h)) && MissionAlly(h, meH, c.Hostile, out _)) e.Flags |= EntityFlags.Protected;
+            if (!c.Dead && (MissionProbe.StoryMission || MissionRoles.Known(h)) && MissionAlly(h, meH, c.Hostile, out _)
+                && !Brawl.CanPunch(h, e.Model)) e.Flags |= EntityFlags.Protected;
             e.Outfit = PED._GET_PED_META_OUTFIT_HASH(h);
 
             if (!c.Dead) e.Aim = CombatTarget(h, meH, myId, followers);
@@ -594,14 +596,20 @@ namespace RDR2Coop.Mod
             int ped = _ids.HandleFor(hit.EntityId);
             if (!_tracked.Contains(ped) || !Peds.Exists(ped) || !ENTITY.IS_ENTITY_A_PED(ped) || ENTITY.IS_ENTITY_DEAD(ped)) return;
             if (ped == _myHorse || ped == _lastMount || ped == (Game.Player.ActiveHorse?.Handle ?? 0)) return;
-            int damage = hit.Bone == Hit.HeadBone ? Math.Max((int)hit.Damage, 1000) : hit.Damage;
+            int thread = 0, stage = 0;
+            bool tommyPunch = hit.Weapon == FriendlyFireRules.Unarmed && Brawl.Read(ped, out thread, out _, out stage);
+            int before = ENTITY.GET_ENTITY_HEALTH(ped);
+            int damage = tommyPunch ? TommyFight.PunchDamage(stage, before, hit.Damage)
+                : hit.Bone == Hit.HeadBone ? Math.Max((int)hit.Damage, 1000) : hit.Damage;
+            if (tommyPunch && (damage == 0 || shooter == null || !shooter.Exists
+                || shooter.Position.DistanceTo(Peds.Position(ped)) > 4f)) return;
             int me = Game.Player.Character.Handle;
             int inflictor = shooter?.Handle ?? 0;
             if (MissionProbe.StoryMission || MissionRoles.Known(ped))   // stranger missions and encounters the map knows too
             {
                 var checkPuppets = allPuppets ?? (shooter != null ? (IEnumerable<Puppet>)new[] { shooter } : Array.Empty<Puppet>());
                 bool hostile = IsHostile(ped, me, checkPuppets);
-                bool ally = MissionAlly(ped, me, hostile, out int rel);
+                bool ally = MissionAlly(ped, me, hostile, out int rel) && !tommyPunch;
                 LogMissionHit(ped, rel, hostile, ally);
                 if (ally) return;
                 // Missions check "killed by the player" on named enemies; once a
@@ -610,12 +618,13 @@ namespace RDR2Coop.Mod
                 if (hostile) inflictor = me;
             }
             HitWeapons[ped] = hit.Weapon;   // enRage's damage event has no weapon for script damage
-            int before = ENTITY.GET_ENTITY_HEALTH(ped);
             if (before <= 0 && _lethalHits.ContainsKey(ped)) return;  // a previous accepted hit already drained it
             _lethalHits.Remove(ped);
-            PED.APPLY_DAMAGE_TO_PED(ped, damage, 0, hit.Bone, inflictor);
+            // An unarmed head hit in Tommy's staged fight spends only its share of the current health exchange.
+            PED.APPLY_DAMAGE_TO_PED(ped, damage, 0, tommyPunch ? 0 : hit.Bone, inflictor);
             _impactBurst.Mark(ped, now);
             int after = ENTITY.GET_ENTITY_HEALTH(ped);
+            if (tommyPunch) Brawl.Observe(thread, ped, stage, before, after, from, hit.Seq);
             bool dead = ENTITY.IS_ENTITY_DEAD(ped);
             if (dead)
             {

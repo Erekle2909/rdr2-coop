@@ -2,6 +2,10 @@
 // stand-in horses for anything our player stows on them, sends NoticeKind.HorseStow directly
 // to that horse's owner, and applies incoming stow notices to our own horse. Once on the
 // owner's real horse, Carrying broadcasts it back to everyone as usual.
+// When the thing stowed is our copy of one of the horse owner's own NPCs or animals (a mission's carcass),
+// the notice names its id in the owner's world and the owner puts the real one on its horse instead of a
+// new one: story missions check their own entity (hunting1: "stow the rabbit" passes when the player's
+// horse carries one of the mission's three rabbits), so a guest's stow then counts for the mission.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,6 +24,7 @@ namespace RDR2Coop.Mod
         {
             public int Horse;
             public uint Model;
+            public bool Copy;   // our copy of the horse owner's own NPC: the mirror world keeps it, we never delete it
         }
 
         sealed class PendingStow
@@ -29,6 +34,8 @@ namespace RDR2Coop.Mod
             public uint Hash;
             public HorseStowKind Kind;
             public int Entity;
+            public ushort OwnerId;   // our own NPC's id (our world): put the real one on the horse
+            public bool Real;        // Entity is our own real NPC, never ours to delete
             public int AskedSlot;
             public bool Requested;
             public long SinceMs, AskedMs;
@@ -42,6 +49,7 @@ namespace RDR2Coop.Mod
         readonly Dictionary<byte, BlastGate> _gates = new Dictionary<byte, BlastGate>();
         readonly HashSet<ulong> _seenSeqs = new HashSet<ulong>();
         readonly List<PendingStow> _pending = new List<PendingStow>();
+        readonly ulong[] _huntSlots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
 
         // Entities we stowed on a partner's stand-in horse: kept out of OwnedWorld while waiting
         // for the partner's own horse state to echo back.
@@ -63,6 +71,12 @@ namespace RDR2Coop.Mod
                 if (kv.Value.Horse != horse || kv.Value.Model != model) continue;
                 int e = kv.Key;
                 _sentEntities.Remove(e);
+                if (kv.Value.Copy)
+                {
+                    // The owner's real one is on their horse now; our copy follows the owner's world again.
+                    if (ENTITY.DOES_ENTITY_EXIST(e)) ENTITY.DETACH_ENTITY(e, true, true);
+                    return;
+                }
                 if (ENTITY.DOES_ENTITY_EXIST(e))
                 {
                     int h = e;
@@ -73,7 +87,8 @@ namespace RDR2Coop.Mod
             }
         }
 
-        public void OnNotice(byte from, string text, ServerLink link, PlayerState? senderState, int me, int myMount, long now)
+        public void OnNotice(byte from, string text, ServerLink link, PlayerState? senderState, int me, int myMount, long now,
+                             Func<ushort, int> ourPed, string mission)
         {
             if (!Visuals.Carrying) return;
             if (!HorseStowMsg.Read(text, out var msg)) return;
@@ -83,7 +98,23 @@ namespace RDR2Coop.Mod
             if (_seenSeqs.Count >= 256) _seenSeqs.Clear();
             if (!_seenSeqs.Add(key)) return;
 
-            int horse = ResolveMyHorse(me, myMount);
+            int real = msg.OwnerId != 0 ? ourPed(msg.OwnerId) : 0;
+            int horse = 0;
+            if (mission == "hunting1" && msg.Hash == HuntingRabbitStow.RabbitModel && real != 0 && MissionProbe.GlobalsOk
+                && ScriptMemory.Check(ScriptMemory.GameDir()) && ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _huntSlots) > 0)
+            {
+                int? missionHorse = HuntingRabbitStow.MissionHorse(_huntSlots, real);
+                if (missionHorse.HasValue)
+                {
+                    horse = missionHorse.Value;
+                    if (!Peds.Exists(horse) || !PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse)))
+                    {
+                        CoopScript.Log("horse stow: the rabbit's mission horse is unavailable");
+                        return;
+                    }
+                }
+            }
+            if (horse == 0) horse = ResolveMyHorse(me, myMount, senderState);
             if (horse == 0)
             {
                 CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (no horse)");
@@ -91,18 +122,36 @@ namespace RDR2Coop.Mod
             }
             if (senderState == null || !HorseStowMsg.WithinRange(senderState.Value.Position, CoopScript.ToNet(Peds.Position(horse))))
             {
-                CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (too far from our horse)");
+                CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (too far from our horse: "
+                                 + (senderState == null ? "no state from them yet" : $"{Vec3.Distance(senderState.Value.Position, CoopScript.ToNet(Peds.Position(horse))):0} m") + ")");
                 return;
             }
             if (_pending.Count >= MaxPending) return;
-            _pending.Add(new PendingStow
+            var item = new PendingStow
             {
                 Name = link.NameOf(from),
                 Horse = horse,
                 Hash = msg.Hash,
                 Kind = msg.Kind,
                 SinceMs = now,
-            });
+            };
+            if (msg.OwnerId != 0)
+            {
+                string why = RealRefused(real, msg.Hash, horse);
+                if (why != null)
+                {
+                    CoopScript.Log($"horse stow: ignored {item.Name}'s stow of {msg.OwnerId}: {why}");
+                    return;
+                }
+                if (_pending.Any(p => p.Real && p.Entity == real) || Carries(horse, real)) return;
+                item.Entity = real;
+                item.Real = true;
+                item.OwnerId = msg.OwnerId;
+                ENTITY.SET_ENTITY_COORDS(real, Peds.Position(horse) + new Vector3(0f, 0f, 0.5f), false, false, false, false);
+                ENTITY.SET_ENTITY_NO_COLLISION_ENTITY(real, horse, false);
+                CoopScript.Log($"horse stow: {item.Name} stowed their copy of our {msg.Hash:X8} (id {msg.OwnerId}): the real one goes on our horse");
+            }
+            _pending.Add(item);
         }
 
         public void OnRoster(HashSet<byte> ids)
@@ -111,19 +160,34 @@ namespace RDR2Coop.Mod
                 _gates.Remove(id);
         }
 
-        public void Tick(ServerLink link, Dictionary<byte, Puppet> puppets, long now)
+        // Why our own NPC can't be the one that goes on our horse (null: it can).
+        static string RealRefused(int ped, uint model, int horse)
+        {
+            if (ped == 0 || !ENTITY.DOES_ENTITY_EXIST(ped)) return "we don't have it any more";
+            if (ENTITY.GET_ENTITY_MODEL(ped) != model) return "another model under that id now";
+            if (!ENTITY.IS_ENTITY_A_PED(ped)) return "not a ped";
+            if (!ENTITY.IS_ENTITY_DEAD(ped) && !PED.IS_PED_HOGTIED(ped)) return "alive and free here";
+            if (ped == PLAYER.PLAYER_PED_ID() || ped == horse) return "that's us";
+            int carrier = PED._GET_CARRIER_AS_PED(ped);
+            if (carrier == 0) carrier = PED._GET_CARRIER_AS_MOUNT(ped);
+            if (carrier != 0 && carrier != horse) return "someone here carries it";
+            if (Vector3.Distance(Peds.Position(ped), Peds.Position(horse)) > 150f) return "too far from our horse";
+            return null;
+        }
+
+        public void Tick(ServerLink link, Dictionary<byte, Puppet> puppets, long now, Func<byte, int, ushort> copyOf = null)
         {
             if (!Visuals.Carrying) { if (_pending.Count > 0 || _sentEntities.Count > 0 || _sentPelts.Count > 0) Clear(); return; }
             if (now - _lastScanMs >= ScanEveryMs)
             {
                 _lastScanMs = now;
                 if (link.Roster.Count > 1 && !MissionProbe.InMissionScene && !Cutscenes.Playing)
-                    ScanPartnerHorses(link, puppets);
+                    ScanPartnerHorses(link, puppets, copyOf);
                 TickPending(now);
             }
         }
 
-        void ScanPartnerHorses(ServerLink link, Dictionary<byte, Puppet> puppets)
+        void ScanPartnerHorses(ServerLink link, Dictionary<byte, Puppet> puppets, Func<byte, int, ushort> copyOf)
         {
             PruneSent();
             foreach (var kv in puppets)
@@ -150,9 +214,11 @@ namespace RDR2Coop.Mod
                             HorseStowKind kind = ENTITY.IS_ENTITY_A_PED(e)
                                 ? (!ENTITY.IS_ENTITY_DEAD(e) && PED.IS_PED_HOGTIED(e) ? HorseStowKind.Hogtied : HorseStowKind.Dead)
                                 : HorseStowKind.Object;
-                            Send(link, partnerId, model, kind);
-                            _sentEntities[e] = new SentEntity { Horse = horse, Model = model };
-                            CoopScript.Log($"horse stow: sent {kind} {model:X8} put on {link.NameOf(partnerId)}'s horse");
+                            ushort ownerId = kind == HorseStowKind.Object ? (ushort)0 : copyOf?.Invoke(partnerId, e) ?? 0;
+                            Send(link, partnerId, model, kind, ownerId);
+                            _sentEntities[e] = new SentEntity { Horse = horse, Model = model, Copy = ownerId != 0 };
+                            CoopScript.Log($"horse stow: sent {kind} {model:X8} put on {link.NameOf(partnerId)}'s horse"
+                                           + (ownerId != 0 ? $" (their own, id {ownerId})" : ""));
                         }
                     }
                     finally { ItemSets.Done(set); }
@@ -172,9 +238,9 @@ namespace RDR2Coop.Mod
             }
         }
 
-        void Send(ServerLink link, byte to, uint hash, HorseStowKind kind)
+        void Send(ServerLink link, byte to, uint hash, HorseStowKind kind, ushort ownerId = 0)
         {
-            string line = HorseStowMsg.Write(++_seq, hash, kind);
+            string line = HorseStowMsg.Write(++_seq, hash, kind, ownerId);
             link.SendNotice(to, NoticeKind.HorseStow, line);
             link.SendNotice(to, NoticeKind.HorseStow, line);
         }
@@ -215,10 +281,12 @@ namespace RDR2Coop.Mod
                 }
 
                 if (!ENTITY.DOES_ENTITY_EXIST(item.Entity)) { _pending.RemoveAt(i); continue; }
-                if (ENTITY.IS_ENTITY_ATTACHED_TO_ENTITY(item.Entity, item.Horse) || PED._GET_CARRIER_AS_PED(item.Entity) == item.Horse)
+                if (item.Real && ENTITY.GET_ENTITY_MODEL(item.Entity) != item.Hash) { _pending.RemoveAt(i); continue; }
+                if (item.Real ? Carries(item.Horse, item.Entity)
+                    : ENTITY.IS_ENTITY_ATTACHED_TO_ENTITY(item.Entity, item.Horse) || PED._GET_CARRIER_AS_PED(item.Entity) == item.Horse)
                 {
                     ENTITY.SET_ENTITY_VISIBLE(item.Entity, true);
-                    CoopScript.Log($"horse stow: {item.Name} put {item.Kind} {item.Hash:X8} on our horse");
+                    CoopScript.Log($"horse stow: {item.Name} put {item.Kind} {item.Hash:X8} on our horse" + (item.Real ? $" (our own, id {item.OwnerId})" : ""));
                     CoopScript.Say($"Co-op: {item.Name} put something on your horse");
                     _pending.RemoveAt(i);
                     continue;
@@ -233,7 +301,7 @@ namespace RDR2Coop.Mod
                     {
                         item.AskedSlot = 1;
                         item.AskedMs = now;
-                        TASK.TASK_CARRIABLE(item.Entity, config, item.Horse, 0, 0);
+                        TASK.TASK_CARRIABLE(item.Entity, config, item.Horse, item.Hash == HuntingRabbitStow.RabbitModel ? 5 : 0, 0);
                         continue;
                     }
                     if (now - item.SinceMs < TakeMs) continue;
@@ -242,16 +310,38 @@ namespace RDR2Coop.Mod
                 {
                     item.AskedSlot = 2;
                     item.AskedMs = now;
-                    if (config != 0) TASK.TASK_CARRIABLE(item.Entity, config, item.Horse, 7, 0);
+                    if (config != 0) TASK.TASK_CARRIABLE(item.Entity, config, item.Horse, item.Hash == HuntingRabbitStow.RabbitModel ? 6 : 7, 0);
                     continue;
                 }
                 else if (now - item.SinceMs < TakeMs) continue;
 
+                if (item.Real)
+                {
+                    CoopScript.Log($"horse stow: horse did not accept {item.OwnerId} from {item.Name} (state {state}, config {config:X8})");
+                    CoopScript.Say($"Co-op: the horse couldn't take {item.Name}'s load");
+                    _pending.RemoveAt(i);
+                    continue;
+                }
                 PinOnHorse(item.Entity, item.Horse);
                 CoopScript.Log($"horse stow: {item.Name} put {item.Kind} {item.Hash:X8} on our horse (pinned; state={state}, cfg={config:X8})");
                 CoopScript.Say($"Co-op: {item.Name} put something on your horse");
                 _pending.RemoveAt(i);
             }
+        }
+
+        // The mission enumerates the horse's carriables. A generic bone attachment alone does not appear here.
+        internal static bool Carries(int horse, int entity)
+        {
+            if (!PED.IS_PED_CARRYING_SOMETHING(horse)) return false;
+            int set = ItemSets.Get(ItemSets.HorseStow);
+            try
+            {
+                PED.FIND_ALL_ATTACHED_CARRIABLE_ENTITIES(horse, set);
+                for (int i = 0, count = ITEMSET.GET_ITEMSET_SIZE(set); i < count; i++)
+                    if (MISC._GET_ENTITY_FROM_ITEM(ITEMSET.GET_INDEXED_ITEM_IN_ITEMSET(i, set)) == entity) return true;
+                return false;
+            }
+            finally { ItemSets.Done(set); }
         }
 
         bool TrySpawnPending(PendingStow item, long now)
@@ -334,13 +424,17 @@ namespace RDR2Coop.Mod
             ENTITY.SET_ENTITY_VISIBLE(entity, true);
         }
 
-        static int ResolveMyHorse(int me, int myMount)
+        // The horse they stowed on: the one we ride, else of our horses (last ridden, owned, the game's active one) the
+        // nearest to them. The last ridden alone can be another horse far off (a mission's, a stolen one).
+        static int ResolveMyHorse(int me, int myMount, PlayerState? sender = null)
         {
             if (myMount != 0 && Peds.Exists(myMount)) return myMount;
-            int last = PED._GET_LAST_MOUNT(me);
-            if (last != 0 && Peds.Exists(last)) return last;
-            int owned = PLAYER.GET_MOUNT_OWNED_BY_PLAYER(PLAYER.PLAYER_ID());
-            return owned != 0 && Peds.Exists(owned) ? owned : 0;
+            var mine = new[] { PED._GET_LAST_MOUNT(me), PLAYER.GET_MOUNT_OWNED_BY_PLAYER(PLAYER.PLAYER_ID()), Game.Player.ActiveHorse?.Handle ?? 0 }
+                .Where(h => h != 0 && Peds.Exists(h)).Distinct().ToList();
+            if (mine.Count == 0) return 0;
+            if (sender == null) return mine[0];
+            var at = sender.Value.Position;
+            return mine.OrderBy(h => Vec3.Distance(at, CoopScript.ToNet(Peds.Position(h)))).First();
         }
 
         static void PruneSent()
@@ -355,7 +449,7 @@ namespace RDR2Coop.Mod
         static void AbortPending(PendingStow item)
         {
             if (item.Requested) STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(item.Hash);
-            if (item.Entity != 0 && ENTITY.DOES_ENTITY_EXIST(item.Entity)) Peds.Delete(item.Entity);
+            if (item.Entity != 0 && !item.Real && ENTITY.DOES_ENTITY_EXIST(item.Entity)) Peds.Delete(item.Entity);
         }
 
         public void Clear()

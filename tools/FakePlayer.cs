@@ -374,6 +374,7 @@ static class FakePlayer
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            control?.MissionNotice(link, from, n);
             if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
             if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
             if (n.Kind == NoticeKind.ReadyCheck) control?.TravelNotice(link, from, n.Text);
@@ -482,6 +483,7 @@ static class FakePlayer
         };
         link.PartyReceived += (from, m) =>
         {
+            if (!owner && from == link.HostId) control?.Mission(link).Party(link.MyId, m);
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} party from player {from}: {m.Kind}");
             if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId) && control?.ModernSupport != true)
             {

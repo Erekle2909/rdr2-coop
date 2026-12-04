@@ -15,6 +15,7 @@ static partial class NetTests
     {
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("Tommy's two native street-fight health thresholds", TommyPunches);
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
         Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));
@@ -78,6 +79,7 @@ static partial class NetTests
         Run("hit round trip", HitRoundTrip);
         Run("objectives + guest actions round trip", ObjectivesActionsRoundTrip);
         Run("mission markers: shown ones from the story table, nearest 8 in table order, sent as a notice", MissionMarkersFromTable);
+        Run("guest-first mission markers: consent, retries and competing arrivals in a duo, trio and quad", () => MissionRendezvousTests.Run(Check));
         Run("bad numbers and oversized counts make a packet invalid", RejectsHostileValues);
         Run("notices round trip, long text cut, oversize rejected", NoticeRoundTrip);
         Run("waypoints: text round trip, clear, bad numbers ignored; the host's followed only without your own", WaypointNotices);
@@ -115,6 +117,7 @@ static partial class NetTests
         Run("authority: why a guest runs its own area is named for the log", AuthorityWhyOwn);
         Run("beta logs: install ids the log store accepts, and new ones that are", LogsInstallIds);
         Run("party down: the game's death only once every partner is down", PartyDownAll);
+        Run("checkpoint retry recovers party members only after the host's story resumes", CheckpointRetries);
         Run("copies: a model the game refused is tried again after the wait, logged once a minute", RetryBookWaits);
         Run("hits: a gun's damage and the kill marker pass the owner's check, nothing else", HitDamageChecked);
         Run("mission recordings: first read, changes, busy slots muted, a growing stack, the size cap", MissionTapeRecords);
@@ -2354,6 +2357,22 @@ static partial class NetTests
         Check(!HorseStowMsg.WithinRange(new Vec3(0, 0, 0), new Vec3(30, 0, 0)), "too far from horse");
         Check(!HorseStowMsg.Read("", out _), "empty refused");
         Check(!HorseStowMsg.Read("stow 0 12345678 1", out _), "zero seq refused");
+        Check(HorseStowMsg.Read(HorseStowMsg.Write(7, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, 412), out var carcass)
+              && carcass.OwnerId == 412, "stowing a mirrored mission carcass preserves its identity");
+        Check(HorseStowMsg.Read("stow 7 DFB55C81 2", out var legacy) && legacy.OwnerId == 0, "old stow without an entity ID");
+        Check(!HorseStowMsg.Read("stow 7 DFB55C81 1 412", out _) && !HorseStowMsg.Read("stow 7 DFB55C81 4 412", out _),
+              "only a carcass or hogtied ped can name a world ped");
+        var slots = new ulong[111]; // hunting1 script locals 78 through 188
+        slots[1] = 3; slots[2] = 2001; slots[26] = 2002; slots[50] = 2003; slots[110] = 9001;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == 9001 && HuntingRabbitStow.MissionHorse(slots, 2002) == 9001
+              && HuntingRabbitStow.MissionHorse(slots, 2003) == 9001, "each of the mission's three rabbits belongs on its scripted horse");
+        Check(HuntingRabbitStow.MissionHorse(slots, 7001) == null && HuntingRabbitStow.MissionHorse(slots, 0) == null,
+              "ambient rabbit of the same model and absent handle do not select the mission horse");
+        slots[110] = 0;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == 0, "a mission rabbit with no horse cannot be redirected to a different mount");
+        slots[1] = 0;
+        Check(HuntingRabbitStow.MissionHorse(slots, 2001) == null && HuntingRabbitStow.MissionHorse(new ulong[8], 2003) == null,
+              "incompatible script layout does not name a mission horse");
         Check(!HorseStowMsg.Read("stow 1 00000000 1", out _), "zero hash refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 0", out _), "zero kind refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 5", out _), "unknown kind refused");
@@ -3686,6 +3705,7 @@ static partial class NetTests
         var t = Objectives.Parse(new[] { "a|143?", "b|49,194+6x3?", "bad", "c|x,5+0x2,7+2x99", "d|10,10?" });
         Func<ObjectiveSlot[], string> show = s => string.Join(",", s.Select(x => x.Index + (x.OffEntitiesOnly ? "?" : "")));
         Check(show(t["a"]) == "143?" && show(t["b"]) == "49,194?,200?,206?" && t["c"].Length == 0 && show(t["d"]) == "10?", "table parse: " + show(t["b"]));
+        Check(show(Objectives.Slots("winter2")) == "6294", "winter2 shares the active catch-up marker attached to its target");
         Check(Objectives.Slots("mudtown3").Any(x => x.Index == 143 && !x.OffEntitiesOnly)
               && Objectives.Slots("mudtown3").Any(x => x.Index == 144 && x.OffEntitiesOnly)
               && Objectives.Slots("mudtown1").Any(x => x.Index == 394 && !x.OffEntitiesOnly)
@@ -3737,7 +3757,7 @@ static partial class NetTests
 
     static void StoryTablesIntegrity()
     {
-        Check(ObjectiveData.Lines.Length == 93, "ObjectiveData has all 93 story + rcm_* missions: " + ObjectiveData.Lines.Length);
+        Check(ObjectiveData.Lines.Length == 94, "ObjectiveData has all 94 story + rcm_* missions: " + ObjectiveData.Lines.Length);
         var objSeen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in ObjectiveData.Lines)
         {
@@ -4067,6 +4087,39 @@ static partial class NetTests
         Check(!b.Failed(7, 7000, 5000), "a second refusal within a minute isn't logged again");
         Check(b.Failed(7, 62000, 5000), "a minute later it is");
         Check(b.CanTry(8, 7000), "other models aren't held up");
+    }
+
+    static void CheckpointRetries()
+    {
+        var host = new HostCheckpointRetries();
+        var guests = Enumerable.Range(0, 3).Select(_ => new GuestCheckpointRetries()).ToArray();
+        foreach (var guest in guests) Check(!guest.Observe(1, 17, host.Serial), "establish the host baseline on join");
+        host.Observe(42, 0, false, false, 0);
+        host.Observe(42, 0, false, true, 100);
+        Check(host.Serial == 1, "cutscene fade, movement and ordinary stage entry cannot manufacture a retry");
+        host.Observe(42, 1, true, false, 200);
+        host.Observe(42, 1, true, false, 300);
+        host.Observe(-1, 0, false, false, 400);
+        Check(host.Serial == 1, "the fail screen and reload do not release guests early");
+        host.Observe(42, 1, false, true, 500);
+        var wire = Protocol.State(new PlayerState { CheckpointSerial = host.Serial });
+        uint resumed = Protocol.Read(wire, wire.Length).State.CheckpointSerial;
+        Check(resumed == 2 && Protocol.Read(wire, wire.Length - 4).State.CheckpointSerial == 0,
+            "checkpoint serial round trips and a previous-version snapshot has none");
+        foreach (var guest in guests)
+        {
+            Check(guest.Observe(1, 17, resumed), "each established guest sees the resumed checkpoint");
+            Check(!guest.Observe(1, 17, resumed) && !guest.Observe(1, 17, 1), "duplicate and reordered states cannot repeat it");
+        }
+        host.Observe(42, 2, true, false, 600);
+        host.Observe(42, 2, false, true, 700);
+        Check(host.Serial == 3, "retrying the same stage twice produces a fresh serial");
+        host.Observe(42, 0, true, true, 800);
+        Check(host.Serial == 3 && !host.Pending, "skip and restart reset the native retry count");
+        host.Observe(42, 1, true, false, 900);
+        host.Observe(99, 0, false, true, 1000);
+        Check(host.Serial == 3 && !host.Pending, "a different mission cannot release a pending retry");
+        Check(!guests[0].Observe(2, 18, 99) && !guests[0].Observe(2, 19, 100), "a new host or party starts at its own baseline");
     }
 
     static void PartyDownAll()

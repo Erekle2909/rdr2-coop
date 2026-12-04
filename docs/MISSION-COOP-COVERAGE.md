@@ -1,0 +1,186 @@
+# Story mission co-op verification
+
+The fork detects **119 script IDs** across its 79 main records and 40 additional story or honor scripts. Sixteen script IDs have mission-specific runtime captures. Fourteen produced named scenes and guest notices. Two replays reached a recorded mission end with a native host and a bot guest. The reviewed evidence establishes **zero full four-pillar passes**. The definition calls for a release test and a real two-player session. No paired game-client capture in this set meets that standard. A script ID identifies a runtime unit. A journal mission can span several scripts. [Fork mission inventory](https://github.com/Erekle2909/rdr2-coop/blob/294c1a9b7e19ff0c6bff3f53484e46dcae8c2f45/src/Mod/MissionProbe.cs#L15-L52) · [Four-pillar acceptance criteria](https://github.com/Erekle2909/rdr2-coop/blob/f9218f646e698c17b22234d535f5e7413fa57bc6/docs/COOP-DEFINITION.md)
+
+The baseline is fork main `294c1a9` (beta.26). PR #25 at `f9218f6` supplies the criteria and project-wide estimates. Upstream main `dbb876b` documents one host's story with up to three guests. Each result below retains its tested build or fixture type. [Fork baseline](https://github.com/Erekle2909/rdr2-coop/tree/294c1a9b7e19ff0c6bff3f53484e46dcae8c2f45) · [PR #25](https://github.com/Erekle2909/rdr2-coop/pull/25) · [Upstream game model](https://github.com/BigCheeseThe3st/rdr2-coop/blob/dbb876b5572fcad1c3956d7a5cab0b0f20f0154a/README.md#L45-L54)
+
+## What was observed
+
+| ID | Environment and outcome | Limits of the observation |
+|---|---|---|
+| A | Beta.25, native host and one bot. `mudtown2` ended after 358 s with 3 scene transitions, 900 guest cutscene notices and 0 watchdog alerts. The host's first sample after each scene showed the partner visible at alpha 255, 1.0–1.1 s after the preceding sample. The first `hunting1` run lost the bridge at 391 s with the game still running. | Failure to maintain telemetry interrupted the first hunting run. The successful brawl replay establishes host progression. Guest hit attribution, guest visuals and who advanced each objective remain open. |
+| B | Beta.25, native host and one bot. A new `hunting1` replay ended after 1,469 s with 6 named scenes, 12 recorded checkpoint changes, 10 guest objective notices and 0 watchdog alerts. The host's first sample after all six scenes showed the partner visible at alpha 255. | The report counts checkpoint changes, including resets. It does not identify the player who performed the rabbit step or show a second rendered scene. |
+| C | Three isolated stow checks. The first recorded a guest shot killing a rabbit and a rejected stow because the host horse was too far away. Two free-roam checks failed at guest kill confirmation. | The first check reported no running story mission. None establishes a guest stow advancing the `hunting1` objective. The in-mission assertion is pending. |
+| D | Native host with one, two and three controlled guests, `installed-20261204-210204/{2,3,4}.jsonl`. The first guest sent arrival from 1,322 m, 1,005 m and 1,125 m from the host, respectively. The host launched each replay. Its screen reported `MUD3_INT`. All six guest observations across the three runs received a matching start and end, with final sequences 376, 378 and 371. | The host published no active start markers in these captures. The requests did not establish a natural story start. Guest render, placement and restored input require another game client. |
+| E | The private UDP fixture passed at 2, 3 and 4 seats. The scripted host observed the guest at a marker first. Each intended seat received the named scene, end, fresh run, objective updates and new checkpoint serial. | The host supplied the marker, scene and retry states. This verifies message delivery and ordering. It cannot establish a native trigger, checkpoint restore or guest screen result. |
+| F | The December 3 sweep captured 13 named replays. Eleven reached a named scene with at least one guest scene notice. None of these replays reported a successful mission finish. Four missions triggered the stand-in drift condition in PR #25’s automated combat gate. | A timed-out pilot sometimes had no suitable objective to act on. A stalled run alone does not establish a guest-action bug. Historical drift fails the named watchdog condition and leaves hit and kill attribution open. |
+| G | A native Story host and one, two or three relay guests completed `MUD3_INT`, went down as a party and retried checkpoint 0. Each guest received one intro start and end. Arthur resumed with control and visibility at the same wagon objective in all three runs. All six guest observations received the new retry serial. | Guests sent movement inputs for the post-scene proximity check. Guest camera, input restoration and automatic placement need an independent game client. Entry used the completed mission's replay. |
+
+The native MUD3 reports are in the local capture `20261204-211016-mud3`. Run `python tools/mud3_scene_check.py --seats 2 3 4` for the replay or select `--entry marker` on a save offering Uncle's mission. [MUD3 scene and checkpoint test](../tools/mud3_scene_check.py)
+
+Red Dead Online's cutscene script selects a cast for the particular scene. Some scenes have four numbered player roles, while others supply only one. The script also collects skip votes from the participating players. In Story, `MUD3_INT` assigns Arthur an authored role. The retry test checks that a party returns to the wagon checkpoint without reopening that scene. Guest framing needs separate visual evidence. [Online cast selection](https://github.com/JayKoZa/RDR2-Decompiled-Scripts/blob/a111493215b9db0b11c8f477816280f412c8b2de/script_mp_rel/net_cutscene.c#L3228-L3316) · [Online skip votes](https://github.com/JayKoZa/RDR2-Decompiled-Scripts/blob/a111493215b9db0b11c8f477816280f412c8b2de/script_mp_rel/net_cutscene.c#L2562-L2665) · [Story intro](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown3_intro.c#L1150)
+
+Local report IDs for A and B are `20261204-192219-playtest` and `20261204-194424-playtest`, under the playtest output directory. C uses the `203623`, `203726` and `203842` guest-stow result files from the same date. The F rows use the final December 3 reports ending in `175323`, `175759`, `181353` and `182103`. The original captures stay local. Public readers can run the corresponding test tools on their own installation. [Replay report generator](../tools/playtest.py) · [UDP mission test](../tools/test_mission_relay.py)
+
+## How to read the matrix
+
+**U** means no mission-specific verdict. **Pending** identifies a defined test still missing the required observation. **Partial** identifies an observed subset with a reference to the evidence above. **Fail** applies when an exercised acceptance criterion fails. **Pass** requires the full pillar criteria. A replay-loader failure belongs in the evidence column unless that run also measured a pillar failure.
+
+The entity and goal columns record the presence of script-specific entries on this branch. The main records have 78 entity entries and 73 goal entries, including the `winter2` return marker added since beta.26. The additional scripts have 40 and 21, respectively. All 119 have dialogue entries. A dash means no entry in that table. A goal entry identifies places to display, while accepting a guest action requires the host mission's objective to advance. [Entity mappings](../src/Net/MissionMapData.cs) · [Goal markers](../src/Net/ObjectiveData.cs) · [Dialogue mappings](../src/Net/ConversationData.cs)
+
+### Main mission records
+
+| Script | Entity map | Goal slots | Shoot together | Finish together | Cutscenes | Either starts | Evidence or replay constraint |
+|---|---|---|---|---|---|---|---|
+| `winter1` | yes | yes | U | U | U | U | Replay stalled before any named scene. 1 black-screen alert. F. |
+| `winter2` | yes | yes | Fail F (drift gate) | Pending | Partial F | U | Catch-up and return marker identified and mapped. Guest progression still needs a live run. Historical replay stalled, with 379 scene notices and 2 stand-in drift alerts (F). |
+| `winter4` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `mudtown1` | yes | yes | Fail F (drift gate) | U | Partial F | U | Replay reached time limit. 738 scene notices. 1 stand-in drift alert. F. |
+| `mudtown2` | yes | — | U | Partial A | Partial A | U | Duo host replay A. Guest punches at Tommy's two native health thresholds have an offline regression. Live guest hit attribution is pending. [Guest brawl check](../tools/mud2_brawl_check.py) |
+| `mudtown3` | yes | yes | U | Partial G (retry and wagon marker) | Partial D/E/G | Pending D/E | Native host intro and retry at 2, 3 and 4 seats. The one-confirm Wake Uncle start still needs a save offering the mission. |
+| `mudtown3b` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `mudtown4` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `mudtown5` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `mary1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `mary3` | yes | yes | U | U | U | U | — |
+| `saloon1` | yes | yes | U | U | Partial F | U | Replay reached time limit. 563 scene notices. 1 black-screen alert. F. |
+| `utopia1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `utopia2` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `sean1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `bounty1` | yes | yes | U | U | U | U | One test save had no replayable record for this script. |
+| `reverend1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `hunting1` | yes | yes | U | Partial B, pending C | Partial A/B | U | Duo host replay with one bot, captures A/B. Rabbit check C. |
+| `feud1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `grays1` | yes | yes | U | U | U | U | — |
+| `grays2` | yes | yes | U | U | U | U | — |
+| `grays3` | yes | yes | U | U | U | U | — |
+| `braithwaites1` | yes | yes | U | U | Partial F | U | Replay stalled. 137 scene notices. F. |
+| `braithwaites2` | yes | yes | U | U | U | U | — |
+| `braithwaites3` | yes | yes | U | U | Partial F | U | Replay stalled. 255 scene notices. F. |
+| `trelawny1` | yes | yes | U | U | U | U | — |
+| `mob1` | yes | yes | U | U | U | U | — |
+| `mob2` | yes | yes | U | U | U | U | — |
+| `mob3` | yes | yes | U | U | U | U | — |
+| `mob4` | yes | yes | U | U | U | U | — |
+| `mob5` | yes | yes | U | U | U | U | — |
+| `odriscolls1` | yes | yes | U | U | U | U | — |
+| `odriscolls3` | yes | yes | U | U | U | U | — |
+| `odriscolls4` | yes | yes | U | U | U | U | — |
+| `odriscolls5` | yes | yes | U | U | U | U | — |
+| `industry1` | yes | yes | U | U | U | U | — |
+| `industry3` | yes | yes | U | U | U | U | — |
+| `saint_denis1` | yes | yes | U | U | U | U | — |
+| `susan1` | yes | yes | U | U | Partial F | U | Replay reached time limit. 499 scene notices. 1 black-screen alert. F. |
+| `guama1` | yes | — | U | U | U | U | — |
+| `guama2` | yes | yes | U | U | Partial F | U | Replay stalled. 44 scene notices. F. |
+| `guama3` | yes | yes | U | U | Partial F | U | Replay stalled. 323 scene notices. F. |
+| `fussar1` | yes | yes | U | U | U | U | — |
+| `fussar2` | yes | yes | U | U | U | U | — |
+| `smuggler2` | yes | yes | U | U | U | U | — |
+| `gang1` | yes | yes | U | U | U | U | — |
+| `gang2` | yes | yes | U | U | U | U | — |
+| `gang3` | yes | yes | U | U | U | U | — |
+| `cornwall1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `train_robbery1` | yes | yes | U | U | U | U | — |
+| `train_robbery2` | yes | yes | U | U | U | U | — |
+| `train_robbery3` | yes | yes | U | U | U | U | — |
+| `train_robbery4` | yes | yes | U | U | U | U | — |
+| `native1` | yes | yes | U | U | U | U | — |
+| `native2` | yes | yes | U | U | U | U | — |
+| `native3` | yes | yes | U | U | U | U | — |
+| `native_son1` | yes | yes | U | U | U | U | — |
+| `native_son2` | yes | yes | U | U | U | U | — |
+| `native_son3` | yes | yes | U | U | Partial F | U | Replay stalled. 519 scene notices. F. |
+| `finale1` | yes | yes | U | U | U | U | — |
+| `finale2` | yes | yes | U | U | U | U | — |
+| `finale3` | yes | — | Fail F (drift gate) | U | Partial F | U | Credits replay stalled. 73 scene notices. 3 black-screen alerts, 1 stand-in drift alert. F. |
+| `marston1` | yes | yes | Fail F (drift gate) | U | Partial F | U | Replay reached time limit. 423 scene notices. 1 stand-in drift alert. F. |
+| `marston2` | yes | yes | U | U | U | U | — |
+| `marston4` | yes | yes | U | U | U | U | — |
+| `marston5_1` | yes | yes | U | U | U | U | — |
+| `marston5_2` | yes | yes | U | U | U | U | — |
+| `marston5_3` | yes | yes | U | U | U | U | — |
+| `laramie1` | yes | — | U | U | U | U | — |
+| `marston6` | yes | yes | U | U | U | U | — |
+| `marston7` | yes | yes | U | U | U | U | — |
+| `marston8` | yes | yes | U | U | U | U | — |
+| `beechers2_2` | yes | — | U | U | U | U | — |
+| `abigail2_1` | yes | yes | U | U | U | U | — |
+| `sadie2` | yes | yes | U | U | U | U | Bridge lost during replay loading. F. |
+| `sadie3` | yes | yes | U | U | U | U | — |
+| `sadie4` | yes | yes | U | U | U | U | — |
+| `sadie5` | yes | yes | U | U | U | U | — |
+| `dreamanim` | — | — | U | U | U | U | One test save had no replayable record for this script. |
+
+### Additional story and honor scripts
+
+| Script | Entity map | Goal slots | Shoot together | Finish together | Cutscenes | Either starts | Evidence or replay constraint |
+|---|---|---|---|---|---|---|---|
+| `rcm_abigail11` | yes | yes | U | U | U | U | — |
+| `rcm_abigail31` | yes | yes | U | U | U | U | — |
+| `rcm_beau_and_penelope10` | yes | — | U | U | U | U | — |
+| `rcm_beau_and_penelope11` | yes | yes | U | U | U | U | — |
+| `rcm_beau_and_penelope12` | yes | yes | U | U | U | U | — |
+| `rcm_beau_and_penelope21` | yes | yes | U | U | U | U | — |
+| `rcm_beechers11` | yes | — | U | U | U | U | — |
+| `rcm_beechers12` | yes | yes | U | U | U | U | — |
+| `rcm_braithwaites01` | yes | — | U | U | U | U | — |
+| `rcm_calderon1` | yes | yes | U | U | U | U | — |
+| `rcm_calderon2` | yes | yes | U | U | U | U | — |
+| `rcm_calderon21` | yes | — | U | U | U | U | — |
+| `rcm_calderon22` | yes | — | U | U | U | U | — |
+| `rcm_doctors_opinion1` | yes | yes | U | U | U | U | — |
+| `rcm_down1` | yes | — | U | U | U | U | — |
+| `rcm_down3` | yes | yes | U | U | U | U | — |
+| `rcm_dutch11` | yes | yes | U | U | U | U | — |
+| `rcm_dutch21` | yes | yes | U | U | U | U | — |
+| `rcm_dutch31` | yes | yes | U | U | U | U | — |
+| `rcm_edith_down21` | yes | yes | U | U | U | U | — |
+| `rcm_edith_down22` | yes | yes | U | U | U | U | — |
+| `rcm_gang02` | yes | yes | U | U | U | U | — |
+| `rcm_jack2` | yes | yes | U | U | U | U | — |
+| `rcm_mary01` | yes | — | U | U | U | U | — |
+| `rcm_marybeth1` | yes | — | U | U | U | U | — |
+| `rcm_mob01` | yes | — | U | U | U | U | — |
+| `rcm_mob02` | yes | — | U | U | U | U | — |
+| `rcm_monroe11` | yes | — | U | U | U | U | — |
+| `rcm_mudtown3_1` | yes | — | U | U | U | U | — |
+| `rcm_mudtown3_2` | yes | yes | U | U | U | U | — |
+| `rcm_mudtown3_3` | yes | — | U | U | U | U | — |
+| `rcm_native1` | yes | — | U | U | U | U | — |
+| `rcm_native2` | yes | yes | U | U | U | U | — |
+| `rcm_pearson1` | yes | yes | U | U | U | U | — |
+| `rcm_rains_fall1` | yes | — | U | U | U | U | — |
+| `rcm_sadie11` | yes | yes | U | U | U | U | — |
+| `rcm_strauss11` | yes | — | U | U | U | U | — |
+| `rcm_strauss21` | yes | — | U | U | U | U | — |
+| `rcm_strauss31` | yes | — | U | U | U | U | — |
+| `rcm_strauss33` | yes | — | U | U | U | U | — |
+
+### Early campaign and scheduled replay actions
+
+Each row pairs a concrete test action with a label present in the corresponding mission script. Labels identify where to investigate. For a result, capture the host objective and entity before and after the guest acts while the host remains idle. For the start pillar, also record the actual offered marker, host confirmation, mission thread and both positions. For cutscenes, use independent guest images and control checks after the scene and after retry. [Scheduled rounds](../tools/playtest.py) · [Historical replay exceptions](../tools/story_sweeper.py)
+
+| Script | Guest action to exercise | Script evidence |
+|---|---|---|
+| `winter1` | Ride to the hitch point, stop and hitch the horse. | `WNT1_HITCH`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/winter1.c) |
+| `winter2` | Fall behind Javier until the host gets a return marker. Verify the guest gets the same target and it clears on regroup. On the return ride, protect the riders from wolves. | The script stores the active catch-up blip in mission context field 5303 and clears it after release. [Marker handling](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter2.c#L88085-L88192) · [Return condition](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter2.c#L72331-L72345) |
+| `winter4` | Kill the target, then perform the search or loot step. | `WNT4_OBJ_KILL`, `WNT4_OBJ_LOOT`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/winter4.c) |
+| `odriscolls1` | Hogtie the target, then carry them. | `DST1_HOGTIE`, `DST1_CARRY`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/odriscolls1.c) |
+| `train_robbery1` | Mount and deal with the chase targets. | `TRN1_GET_MOUNT`, `TRN1_KILL_CHASE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/train_robbery1.c) |
+| `mudtown1` | Pick up Javier with the wagon. | `MUD1_PICKUPJAVIER`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown1.c) |
+| `mudtown2` | Punch Tommy from above 50 health to the threshold during stages 1 and 6. Keep Arthur idle and observe the script advance to stage 2 or 7. Later grapples use Arthur's authored animation. | [First threshold](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/mudtown2.c#L53042-L53048) · [Second threshold](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/mudtown2.c#L53150-L53156) |
+| `mudtown3` | Park the wagon and start the Jimmy chase. | `MUD3_PARKWAGON`, `MUD3_JIMMYCHASE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown3.c) |
+| `mudtown3b` | Interact with the wagon and loot the target. | `MUD3B_OBJ_WAGON`, `MUD3B_LOOTC`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown3b.c) |
+| `mudtown4` | Stow the target and hitch the horse. | `MUD4_OBJ_STOW`, `MUD4_OBJ_HITCH`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown4.c) |
+| `mudtown5` | Interact with the safe and loot its contents. | `MUD5_LOOTSAFE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown5.c) |
+| `mary1` | Reach the chase target. | `MRY1_OBJ_CHASE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mary1.c) |
+| `saloon1` | Mount up for the chase. | `SAL1_MOUNTUP`, `SAL1_IG17_CHASE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/saloon1.c) |
+| `utopia1` | Engage a mounted pursuer. | `UTP1_KILLMOUTEDPURSUERS`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/utopia1.c) |
+| `utopia2` | Loot after the ambush. | `UT2P_IG5_LOOT1`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/utopia2.c) |
+| `sean1` | Make the stealth kill and shoot the rope. | `SEN1_STEALTHKILL`, `SEN1_SHOOTROPE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/sean1.c) |
+| `bounty1` | Search the area and hogtie the target. | `BOU1_SEARCH_AREA`, `BOU1_HELP_HOGTIE1`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/bounty1.c) |
+| `reverend1` | Rescue and pick up the Reverend. | `REV1_RESCUE_REV`, `REV1_PICKUP`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/reverend1.c) |
+| `hunting1` | Kill, pick up and stow the required rabbit. | `RH1_RABB_KILL`, `RH1_RABB_PICK`, `RH1_RABB_STOW`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/hunting1.c) |
+| `feud1` | Follow the pursuit and reach the train. | `feud1_pathChaseStart`, `feud1_wagonPathTotrain`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/feud1.c) |
+| `cornwall1` | Reach the wagon with the companions. | `cornwall1_UncleToWagon`, `cornwall1_CharlesToWagon`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/cornwall1.c) |

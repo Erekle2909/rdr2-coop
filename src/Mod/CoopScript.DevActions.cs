@@ -16,7 +16,7 @@ namespace RDR2Coop.Mod
     {
         const int MaxDevSpawns = 40;
         readonly List<int> _devPeds = new List<int>(), _devVehicles = new List<int>();
-        readonly Dictionary<uint, long> _devHolds = new Dictionary<uint, long>();   // control -> held until (clock ms)
+        readonly Dictionary<(int group, uint control), long> _devHolds = new Dictionary<(int, uint), long>();
         uint _devGroup;
 
         sealed class DevFire
@@ -53,7 +53,7 @@ namespace RDR2Coop.Mod
             foreach (var kv in _devHolds.ToList())
             {
                 if (now >= kv.Value) { _devHolds.Remove(kv.Key); continue; }
-                PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, kv.Key, 1f);
+                PAD.SET_CONTROL_VALUE_NEXT_FRAME(kv.Key.group, kv.Key.control, 1f);
             }
         }
 
@@ -143,8 +143,15 @@ namespace RDR2Coop.Mod
                 case "/mission/list": return MissionList(null);
                 case "/mission/launch": return MissionList(q.Q("name", ""));
                 case "/mission/story": return MissionStory();
+                case "/mission/marker":
+                    string choice = q.Q("choice", "");
+                    if (choice != "accept" && choice != "decline") return Bad("expected choice=accept or choice=decline");
+                    if (!_link.IAmHost || !_assist.Asking) return new DevBridge.Answer(409, DevHttp.Error("no guest mission marker offer"));
+                    _assist.OnKey(choice == "accept" ? System.Windows.Forms.Keys.Y : System.Windows.Forms.Keys.N);
+                    return Done("answered", 1);
                 case "/mission/replay": return MissionReplay(q);
-                case "/mission/cancel": return MissionCancel();
+                case "/mission/cancel": return ChooseFailAction(false);
+                case "/mission/retry-checkpoint": return ChooseFailAction(true);
                 case "/act/support":   // TestBridge's handler (CoopDiagnostics.DeveloperQuery), same arguments as there
                     {
                         var r = DeveloperQuery(new DevHttpRequest("POST", q.Path, q.Body ?? "", new Dictionary<string, string>(q.Query, StringComparer.Ordinal)));
@@ -270,8 +277,10 @@ namespace RDR2Coop.Mod
         {
             uint control = HashOf(q.Q("control"));
             if (control == 0) return Bad("control=<INPUT_... name or 0x hash> needed");
+            int group = q.QInt("group", 0);
+            if (group != 0 && group != 2) return Bad("group must be 0 (gameplay) or 2 (frontend)");
             int ms = Math.Max(16, Math.Min(q.QInt("ms", 150), 10000));
-            _devHolds[control] = _clock.ElapsedMilliseconds + ms;
+            _devHolds[(group, control)] = _clock.ElapsedMilliseconds + ms;
             Log($"dev bridge: hold control {control:X8} for {ms} ms");
             return Ok(new Json().Obj().Key("ok").Bool(true).Key("control").Hex(control).Key("ms").Num(ms).End());
         }
@@ -287,6 +296,12 @@ namespace RDR2Coop.Mod
             int target = int.TryParse(q.Q("target", ""), out int t) ? t : 0;
             switch (action)
             {
+                case "face":
+                    if (!Peds.Exists(target) || pos.DistanceTo(Peds.Position(target)) > 8f) return Bad("a nearby ped is required");
+                    var delta = Peds.Position(target) - pos;
+                    ENTITY.SET_ENTITY_HEADING(ped, MISC.GET_HEADING_FROM_VECTOR_2D(delta.X, delta.Y));
+                    CAM.SET_GAMEPLAY_CAM_RELATIVE_HEADING(0f, 1f);
+                    break;
                 case "mount":
                     if (target == 0) target = pick(h => h != ped && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(h)) && !ENTITY.IS_ENTITY_DEAD(h), 15f, false);
                     if (target == 0) return Bad("no horse within 15 m");
@@ -305,7 +320,7 @@ namespace RDR2Coop.Mod
                 case "menu":   // a co-op menu row (F10), as the file bridge's menu command
                     TestBridge.RunCommand("menu " + q.Q("label", ""), BridgeSnapshot, m => { }, (a, b) => { });
                     break;
-                default: return Bad("action: mount | dismount | enter | exit | menu");
+                default: return Bad("action: face | mount | dismount | enter | exit | menu");
             }
             Log($"dev bridge: interact {action}" + (target != 0 ? $" {target}" : ""));
             return Ok(new Json().Obj().Key("ok").Bool(true).Key("action").Str(action).Key("target").Num(target).End());
@@ -443,6 +458,39 @@ namespace RDR2Coop.Mod
         sealed class Replay { public string Name; public int Record; public long Since; public string State = "queued", Error; }
         Replay _replay, _lastReplay;
 
+        void AddHuntingRabbitState(Json j)
+        {
+            uint script = MISC.GET_HASH_KEY("hunting1");
+            var slots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
+            if (!ScriptMemory.Check(ScriptMemory.GameDir()) ||
+                ScriptMemory.Read(script, HuntingRabbitStow.FirstSlot, slots) <= 0 || slots[1] != 3) return;
+            int horse = (int)slots[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot];
+            bool hasHorse = Peds.Exists(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse));
+            j.Key("huntingRabbit").Obj().Key("stage").Num((int)slots[0]);
+            if (hasHorse) j.Key("horse").Vec(ToNet(Peds.Position(horse))).Key("horseHandle").Num(horse);
+            var single = new ulong[1];
+            // hunting1's tutorial step, original saddle horse and Hosea in its first companion slot.
+            if (ScriptMemory.Read(script, 1406, single) > 0) j.Key("task").Num((int)single[0]);
+            if (ScriptMemory.Read(script, 6218, single) > 0 && Peds.Exists((int)single[0])
+                && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL((int)single[0])))
+                j.Key("saddleHorse").Vec(ToNet(Peds.Position((int)single[0]))).Key("saddleHorseHandle").Num((int)single[0]);
+            int hosea = (int)slots[174 - HuntingRabbitStow.FirstSlot];
+            if (Peds.Exists(hosea) && ENTITY.GET_ENTITY_MODEL(hosea) == MISC.GET_HASH_KEY("CS_HOSEAMATTHEWS"))
+                j.Key("hosea").Vec(ToNet(Peds.Position(hosea)));
+            // The stable shop owns this tutorial step (Local_38.f_139). Observe it only during the store checkpoint.
+            if (MissionProbe.GInt(1572864 + 9) == 2 && ScriptMemory.Read(MISC.GET_HASH_KEY("shop_horse_shop_sp"), 177, single) > 0)
+                j.Key("stableTask").Num((int)single[0]).Key("keyboardOpen").Bool(MISC.UPDATE_ONSCREEN_KEYBOARD() == 0);
+            j.Key("rabbits").Arr();
+            for (int i = 0; i < 3; i++)
+            {
+                int rabbit = HuntingRabbitStow.RabbitAt(slots, i);
+                if (!Peds.Exists(rabbit) || ENTITY.GET_ENTITY_MODEL(rabbit) != HuntingRabbitStow.RabbitModel) continue;
+                j.Obj().Key("slot").Num(i).Key("worldId").Num(_owned.IdOf(rabbit)).Key("position").Vec(ToNet(Peds.Position(rabbit)))
+                    .Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(rabbit)).Key("stowed").Bool(hasHorse && HorseStow.Carries(horse, rabbit)).End();
+            }
+            j.End().End();
+        }
+
         DevBridge.Answer MissionStory()
         {
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game: no mission list"));
@@ -455,6 +503,8 @@ namespace RDR2Coop.Mod
                  .Key("replayable").Bool(m.kind == 1 && m.state == 5).Key("offered").Bool(m.offered).End();
             j.End();
             var r = _replay ?? _lastReplay;
+            if (_missionProbe.Running == "hunting1") AddHuntingRabbitState(j);
+            if (_missionProbe.Running == "mudtown2") _owned.Brawl.Describe(j, _owned);
             if (r != null)
                 j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("state").Str(r.State)
                  .Key("error").Str(r.Error).Key("launcherRunning").Bool(LauncherRunning()).End();
@@ -508,20 +558,28 @@ namespace RDR2Coop.Mod
             _replay = null;
         }
 
-        // Cancel Mission on the death/fail screen, as its button does (short_update func_3368 + func_3371): what a stuck
-        // replay needs, since synthetic keys don't reach that screen. Refused when the screen offers no cancel.
-        DevBridge.Answer MissionCancel()
+        // The two fail-screen button handlers in short_update, followed by their shared fade and dismissal.
+        // The native mission script owns the subsequent load and restoration of the checkpoint.
+        DevBridge.Answer ChooseFailAction(bool retry)
         {
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game"));
             int msg = MissionProbe.GInt(FailScreen), flags = MissionProbe.GInt(FailFlags);
             if (msg == 0) return new DevBridge.Answer(409, DevHttp.Error("no fail screen up"));
-            if ((flags & 64) != 0) return new DevBridge.Answer(409, DevHttp.Error("this fail screen offers no Cancel Mission"));
-            SetGlobal(FailFlags, (flags | 4) & ~(1 << 10));
+            if (retry)
+            {
+                if ((_link != null && Connected && !_link.IAmHost) || _missionProbe.Running == null
+                    || MissionProbe.GInt(1572864 + 9) < 0)
+                    return new DevBridge.Answer(409, DevHttp.Error("no active host story checkpoint"));
+                const int attempt = 1572864 + 12;
+                SetGlobal(attempt, MissionProbe.GInt(attempt) + 1);
+            }
+            else if ((flags & 64) != 0) return new DevBridge.Answer(409, DevHttp.Error("this fail screen offers no Cancel Mission"));
+            SetGlobal(FailFlags, (flags | (retry ? 2 : 4)) & ~(1 << 10));
             CAM.DO_SCREEN_FADE_OUT(0);
             UISTICKYFEED._UI_STICKY_FEED_CLEAR_MESSAGE(msg);
             SetGlobal(FailScreen, 0);
-            Log($"dev bridge: fail screen: Cancel Mission (flags {flags:X} -> {MissionProbe.GInt(FailFlags):X})");
-            return Ok(new Json().Obj().Key("ok").Bool(true).Key("cancelled").Str(_missionProbe.Running).End());
+            Log($"dev bridge: fail screen: {(retry ? "Retry Checkpoint" : "Cancel Mission")} (flags {flags:X} -> {MissionProbe.GInt(FailFlags):X})");
+            return Ok(new Json().Obj().Key("ok").Bool(true).Key(retry ? "retryRequested" : "cancelled").Str(_missionProbe.Running).End());
         }
 
         static unsafe void SetGlobal(int global, int value)

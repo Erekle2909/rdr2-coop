@@ -79,6 +79,8 @@ namespace RDR2Coop.Mod
         public static bool StoryMission => _storyMission;
         static bool _storyMission;
         int _lastCheckpoint = -2;
+        readonly RDR2Coop.Net.HostCheckpointRetries _retries = new RDR2Coop.Net.HostCheckpointRetries();
+        public uint CheckpointSerial => _retries.Serial;
         string _lastScene;
         const int PromptTable = 1945188, PromptSize = 18;   // [n]: .f_3 prompt, .f_4 control, .f_6 point, .f_9 radius, .f_11 ped
         long _lastPromptScan;
@@ -116,7 +118,7 @@ namespace RDR2Coop.Mod
 #endif
             }
             if (MissionObjectives.Autopilot) WatchMenus();
-            if (GlobalsOk) ReadStage();
+            if (GlobalsOk) ReadStage(now);
             if (GlobalsOk && _storyMission && now - _lastPromptScan > 2000) { _lastPromptScan = now; ReadPrompts(); }
             if (now - _lastCheckMs < 1000) return false;
             _lastCheckMs = now;
@@ -177,6 +179,39 @@ namespace RDR2Coop.Mod
             return list;
         }
 
+        internal static bool UncleOffersMission(Net.Vec3 marker)
+        {
+            const int mudtown3 = 6;
+            int row = StoryMissionTable + 1 + StoryMissionSize * mudtown3;
+            if (!GlobalsOk || GInt(StoryMissionTable) <= mudtown3 || !string.Equals(GlobalText(row + 3, 32), "mudtown3", StringComparison.OrdinalIgnoreCase)
+                || GInt(row + Net.MissionMarkers.MarkerField) == 0) return false;
+            int record = GInt(row + 1);
+            return record > 0 && record < 771 && GInt(MissionRecords + 1 + 7 * record + 1) != 5
+                && Net.Vec3.Distance(marker, CoopScript.ToNet(GVec(row + Net.MissionMarkers.StartField))) < 0.1f;
+        }
+
+        // The MUD3 intro owns one positive interaction on Uncle. Check the creator and actor before sending input.
+        internal static int UncleWakePrompt(uint intro, uint action, uint model, out int actor)
+        {
+            actor = 0;
+            if (!GlobalsOk || SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(intro) == 0) return 0;
+            int count = GInt(PromptTable);
+            if (count <= 0 || count > 64) return 0;
+            for (int i = 0; i < count; i++)
+            {
+                int row = PromptTable + 1 + PromptSize * i;
+                if ((GInt(row + 1) & 2) == 0 || (uint)GInt(row + 4) != action) continue;
+                int thread = GInt(row + 16);
+                if (thread <= 0 || !SCRIPTS.IS_THREAD_ACTIVE(thread, false) || SCRIPTS._GET_HASH_OF_THREAD(thread) != intro) continue;
+                int ped = GInt(row + 11), prompt = GInt(row + 3);
+                if (!Peds.Exists(ped) || ENTITY.GET_ENTITY_MODEL(ped) != model || ENTITY.IS_ENTITY_DEAD(ped)
+                    || prompt == 0 || !HUD._UI_PROMPT_IS_VALID(prompt)) continue;
+                actor = ped;
+                return prompt;
+            }
+            return 0;
+        }
+
         // Testing ([Testing] MissionAutopilot): the pause menu's state, logged when it changes, so a test driving the
         // menus by keys can check each step from the log.
         static readonly uint PauseMenu = MISC.GET_HASH_KEY("pause_menu"), ReplayLauncher = MISC.GET_HASH_KEY("pause_menu_replay_launcher");
@@ -192,7 +227,7 @@ namespace RDR2Coop.Mod
         // Story cutscenes are anim scenes (not the game's "cutscene" system, so
         // ScriptHookRDR2DotNet's cutscene check misses them); the stage engine keeps its checkpoint in
         // globals. Read-only.
-        void ReadStage()
+        void ReadStage(long now)
         {
             int scene = TestScene != 0 ? TestScene : GInt(SceneHandle);
             InMissionScene = scene != 0 && ANIMSCENE.DOES_ANIM_SCENE_EXIST(scene) && ANIMSCENE.IS_ANIM_SCENE_RUNNING(scene, false);
@@ -206,9 +241,20 @@ namespace RDR2Coop.Mod
                 _lastScene = label;
             }
             int checkpoint = GInt(StageInfo + 9);
+            // short_update's fail menu increments .f_12 for Retry Checkpoint and sets bit 2.
+            // Skip also sets bit 2 but resets the count. Restart and Cancel use different bits.
+            int record = GInt(StageInfo + 8);
+            int attempt = GInt(StageInfo + 12);
+            bool selected = (GInt(1347343 + 11) & 2) != 0 && attempt > 0 && checkpoint >= 0;
+            bool playable = _retries.Pending && !selected && _storyMission && !InMissionScene
+                && GInt(1935630 + 3) == 0 && CAM.IS_SCREEN_FADED_IN() && PLAYER.IS_PLAYER_CONTROL_ON(Game.Player.Handle);
+            uint previous = _retries.Serial;
+            _retries.Observe(record, attempt, selected, playable, now);
+            if (previous != _retries.Serial)
+                CoopScript.Log($"mission checkpoint resumed: record {record}, checkpoint {checkpoint}, serial {_retries.Serial}");
             if (checkpoint != _lastCheckpoint && checkpoint >= -1 && checkpoint < 64)
             {
-                CoopScript.Log($"mission stage: record {GInt(StageInfo + 8)}, checkpoint {checkpoint}, next {GInt(StageInfo + 10)}");
+                CoopScript.Log($"mission stage: record {record}, checkpoint {checkpoint}, next {GInt(StageInfo + 10)}");
                 _lastCheckpoint = checkpoint;
             }
         }

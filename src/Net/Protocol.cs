@@ -211,6 +211,7 @@ namespace RDR2Coop.Net
         public byte RidingWith;   // the player whose horse they sit behind, 0 = none
         // Sent after RidingWith (0.9.0-beta.9, bubbles); older versions stop before it, theirs read as 0.
         public byte VehicleOwner; // whose world VehicleId is in (bubbles: every game has its own vehicles), 0 = the area owner's as before
+        public uint CheckpointSerial; // host's last playable checkpoint retry, zero when unavailable
 
         public bool Mounted => (Flags & StateFlags.Mounted) != 0;
         public bool Dead => (Flags & StateFlags.Dead) != 0;
@@ -604,6 +605,7 @@ namespace RDR2Coop.Net
             w.Write(s.Health);
             w.Write(s.RidingWith);
             w.Write(s.VehicleOwner);
+            if (s.CheckpointSerial != 0) w.Write(s.CheckpointSerial);
         }
 
         static PlayerState ReadState(BinaryReader r)
@@ -638,6 +640,7 @@ namespace RDR2Coop.Net
                 s.Health = r.ReadByte();
                 s.RidingWith = r.ReadByte();
                 if (r.BaseStream.Length - r.BaseStream.Position >= 1) s.VehicleOwner = r.ReadByte();   // absent before 0.9.0-beta.9
+                if (r.BaseStream.Length - r.BaseStream.Position >= sizeof(uint)) s.CheckpointSerial = r.ReadUInt32();
             }
             return s;
         }

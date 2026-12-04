@@ -3,9 +3,8 @@
 // the story scripts' mission table: src/Net/MissionMarkers.cs); guests see them
 // on their map ([Gameplay] Markers). A guest in the mission party who gets to
 // one first can ask the host over ([Gameplay] MissionSteps): the host sees a
-// prompt and only moves if they press Y. Guests can't do a mission step (talk,
-// open, pick up) for the host: the prompt only answers the host's own buttons
-// where the host stands, and the scene after it moves the host's character.
+// prompt and only moves if they press Y. At Uncle's offered MUD3 marker the
+// same confirmation also allows the host to use his authored Wake interaction.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,8 +18,7 @@ namespace RDR2Coop.Mod
     sealed class MissionAssist
     {
         public const float DefaultRadius = 8f;   // map points don't say how big their area is
-        const float HostFarAway = 30f;
-        const int AskEveryMs = 15000, OfferMs = 12000, SendEveryMs = 3000, ReadEveryMs = 2000, RepeatChangeMs = 10000;
+        const int SendEveryMs = 3000, ReadEveryMs = 2000, RepeatChangeMs = 10000;
 
         // Host: our mission markers as last shared.
         List<Objective> _sent = new List<Objective>();
@@ -30,17 +28,27 @@ namespace RDR2Coop.Mod
         List<Objective> _theirs = new List<Objective>();
         byte _theirsFrom;
         readonly List<int> _marks = new List<int>();
-        long _lastAskMs = -AskEveryMs;
-        bool _wasAtOne, _sayNoWaypoints;
+        readonly MarkerArrival _arrival = new MarkerArrival();
+        uint _guestParty;
+        bool _sayNoWaypoints;
 
         // Host: a guest asked us over.
-        byte _askedBy;
-        public bool Asking => _askedBy != 0;
-        long _offerUntil, _lastSay;
-        bool _goPending, _moving;
+        readonly MarkerOffer _offer = new MarkerOffer();
+        uint _offerParty;
+        public bool Asking => _offer.Guest != 0;
+        long _lastSay;
+        bool _moving, _uncleOffer;
+        readonly WakeConsent _wake = new WakeConsent();
+        readonly ulong[] _introActor = new ulong[1];
+        Vec3 _wakeSite;
+        bool _approached, _faced;
+        long _lastActorCheck;
+        int _wakeActor, _wakePrompt;
+        static readonly uint Uncle = MISC.GET_HASH_KEY("CS_UNCLE"), MudIntro = MISC.GET_HASH_KEY("mudtown3_intro"),
+            Focus = MISC.GET_HASH_KEY("INPUT_INTERACT_LOCKON"), Wake = MISC.GET_HASH_KEY("INPUT_INTERACT_LOCKON_POS");
 
         // Host side, every tick.
-        public void HostTick(ServerLink link, Func<byte, PlayerState?> stateOf, long now)
+        public void HostTick(ServerLink link, uint partyId, Func<byte, Vec3?> memberPosition, long now)
         {
             if (_theirsFrom != 0) { ClearMarks(); _sayNoWaypoints = false; }   // we host now: the old host's markers go
             if (now - _lastReadMs >= ReadEveryMs)
@@ -67,30 +75,45 @@ namespace RDR2Coop.Mod
                 _lastSendMs = now;
             }
 
-            if (_askedBy == 0) return;
-            // A mission of ours started meanwhile (the markers were where missions start), or an activity
-            // of ours did (Y isn't ours then): the offer is over.
-            if (now > _offerUntil || MissionProbe.StoryMission || Activities.Busy) { _askedBy = 0; _goPending = false; return; }
-            if (_goPending)
+            if (_wake.Guest != 0) TickWake(partyId, memberPosition(_wake.Guest), now);
+            if (!Asking) return;
+            if (partyId != _offerParty || !CanOffer) { _offer.Clear(); return; }
+            if (!_offer.Validate(memberPosition(_offer.Guest), _sent, CoopScript.ToNet(Game.Player.Character.Position), now)) return;
+            string guest = link.NameOf(_offer.Guest);
+            if (_offer.Accepted)
             {
-                _goPending = false;
-                var st = stateOf(_askedBy);
-                if (st.HasValue) GoTo(CoopScript.ToGame(st.Value.Position), link.NameOf(_askedBy));
-                _askedBy = 0;
+                var marker = _offer.Marker;
+                byte guestId = _offer.Guest;
+                if (_uncleOffer && !MissionProbe.UncleOffersMission(marker)) { _offer.Clear(); return; }
+                _offer.Clear();
+                if (_uncleOffer)
+                {
+                    _wake.Begin(guestId, partyId, now);
+                    _wakeSite = marker;
+                    _approached = _faced = false;
+                    _wakePrompt = _wakeActor = 0;
+                    _lastActorCheck = now - 200;
+                }
+                GoTo(CoopScript.ToGame(marker), guest);
                 return;
             }
             if (now - _lastSay > 2500)
             {
                 _lastSay = now;
-                Say($"Co-op: {link.NameOf(_askedBy)} is at one of your mission markers - press Y to join them");
+                Say(_uncleOffer
+                    ? $"Co-op: {guest} is waiting at Uncle. Y to join them and wake Uncle for Polite Society, N to stay"
+                    : $"Co-op: {guest} is at one of your mission markers - Y to join them, N to stay");
             }
         }
 
         // Guest side, every tick.
-        public void GuestTick(ServerLink link, bool partyMember, PlayerState? host, long now)
+        public void GuestTick(ServerLink link, uint partyId, PlayerState? host, long now)
         {
+            _offer.Clear();
+            _wake.Clear();
+            if (_guestParty != partyId) { _arrival.Clear(); _guestParty = partyId; }
             if (_theirsFrom != 0 && _theirsFrom != link.HostId) { ClearMarks(); _sayNoWaypoints = false; }   // that host left
-            if (_sayNoWaypoints && partyMember && host.HasValue && !Cutscenes.Playing
+            if (_sayNoWaypoints && partyId != 0 && host.HasValue && !Cutscenes.Playing
                 && (host.Value.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) == 0)
             {
                 _sayNoWaypoints = false;
@@ -100,18 +123,12 @@ namespace RDR2Coop.Mod
                     : $"Co-op: {hostName}'s mission started - objective waypoints stay on their map, follow {hostName}");
                 CoopScript.Log($"mission waypoints notice shown for {link.NameOf(link.HostId)}'s mission");
             }
-            if (!Sync.MissionSteps || !partyMember || !host.HasValue || _theirs.Count == 0) return;
-            var me = Game.Player.Character.Position;
-            bool atOne = _theirs.Any(o => me.DistanceTo2D(CoopScript.ToGame(o.Position)) <= o.Radius + 4f);
-            // Once per arrival: many missions start in camp, and a guest waiting there mustn't keep asking.
-            bool arrived = atOne && !_wasAtOne;
-            _wasAtOne = atOne;
-            var h = host.Value;
-            if (!arrived || (h.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0) return;
-            if (me.DistanceTo(CoopScript.ToGame(h.Position)) < HostFarAway || now - _lastAskMs < AskEveryMs) return;
-            _lastAskMs = now;
-            link.SendParty(new PartyMsg { Kind = PartyKind.AtObjective });
-            Say($"Co-op: you're at {link.NameOf(link.HostId)}'s mission marker - {link.NameOf(link.HostId)} can press Y to join you");
+            if (!Sync.MissionSteps || partyId == 0 || !host.HasValue || _theirs.Count == 0) return;
+            var request = _arrival.Tick(_theirs, CoopScript.ToNet(Game.Player.Character.Position), host.Value, now);
+            if (request == MarkerRequest.None) return;
+            link.SendParty(new PartyMsg { Kind = PartyKind.AtObjective, PartyId = partyId });
+            if (request == MarkerRequest.First)
+                Say($"Co-op: you're at {link.NameOf(link.HostId)}'s mission marker - {link.NameOf(link.HostId)} can press Y to join you");
         }
 
         public void OnObjectives(byte from, List<Objective> list, ServerLink link)
@@ -120,6 +137,7 @@ namespace RDR2Coop.Mod
             list = list ?? new List<Objective>();
             if (from == _theirsFrom && MissionMarkers.Same(list, _theirs)) return;   // the host repeats its list every few seconds
             bool had = from == _theirsFrom && _theirs.Count > 0;
+            if (from != _theirsFrom || list.Count == 0) _arrival.Clear();
             ClearMarks();
             _theirs = list;
             _theirsFrom = from;
@@ -136,21 +154,89 @@ namespace RDR2Coop.Mod
             CoopScript.Log($"{link.NameOf(from)}'s mission markers: {_theirs.Count}");
         }
 
-        public void OnAtObjective(byte from, ServerLink link, long now)
+        static bool CanOffer => Sync.Markers && Sync.MissionSteps && !MissionProbe.InMissionScene && !MissionProbe.StoryMission
+            && !Activities.Busy && !TableGames.Busy && !HostWorld.Swapping;
+
+        public void OnAtObjective(byte from, uint requestParty, ServerLink link, uint partyId, Vec3? guestPosition, long now)
         {
-            if (!Sync.MissionSteps || !link.IAmHost || MissionProbe.InMissionScene || MissionProbe.StoryMission) return;
-            _askedBy = from;
-            _offerUntil = now + OfferMs;
-            _lastSay = 0;
+            // Older guests send zero. Their current membership and position are checked in exactly the same way.
+            if (!link.IAmHost || !CanOffer || _wake.Guest != 0 || partyId == 0 || (requestParty != 0 && requestParty != partyId)) return;
+            if (!_offer.Open(from, guestPosition, _sent, CoopScript.ToNet(Game.Player.Character.Position), now)) return;
+            _offerParty = partyId;
+            _uncleOffer = MissionProbe.UncleOffersMission(_offer.Marker);
+            _lastSay = now - 2501;
             CoopScript.Log($"{link.NameOf(from)} asked us to the mission marker");
         }
 
         // True when the key was ours.
         public bool OnKey(System.Windows.Forms.Keys key)
         {
-            if (key != System.Windows.Forms.Keys.Y || _askedBy == 0) return false;
-            _goPending = true;   // moved from the tick, not inside the key handler
-            return true;
+            if (key == System.Windows.Forms.Keys.N)
+            {
+                if (_wake.Guest != 0) { _wake.Clear(); return true; }
+                return _offer.Decline();
+            }
+            return key == System.Windows.Forms.Keys.Y && _offer.Accept();   // moved from the tick, not inside the key handler
+        }
+
+        unsafe void TickWake(uint partyId, Vec3? guest, long now)
+        {
+            bool nearby = guest.HasValue && Vec3.Distance(guest.Value, _wakeSite) <= DefaultRadius + 4f;
+            if (_wake.Expired(now) && nearby && CanOffer && MissionProbe.UncleOffersMission(_wakeSite))
+                Say("Co-op: focus on Uncle and choose Wake when his prompt appears.");
+            if (!_wake.Valid(partyId, nearby, now) || !CanOffer || HUD.IS_PAUSE_MENU_ACTIVE()
+                || !MissionProbe.UncleOffersMission(_wakeSite))
+            {
+                _wake.Clear();
+                return;
+            }
+            int me = PLAYER.PLAYER_PED_ID();
+            if (!Peds.Exists(me) || ENTITY.IS_ENTITY_DEAD(me) || WEAPON.IS_PED_ARMED(me, 7)
+                || PED.IS_PED_ON_MOUNT(me) || PED.IS_PED_IN_ANY_VEHICLE(me, false)
+                || !PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()) || !CAM.IS_SCREEN_FADED_IN()) return;
+            if (now - _lastActorCheck >= 200)
+            {
+                _lastActorCheck = now;
+                _wakePrompt = MissionProbe.UncleWakePrompt(MudIntro, Wake, Uncle, out _wakeActor);
+                // The intro may create its prompt only after its own actor enters interaction range.
+                if (_wakeActor == 0 && ScriptMemory.Check(ScriptMemory.GameDir()) && ScriptMemory.Read(MudIntro, 20, _introActor) > 0)
+                    _wakeActor = MissionMap.Handle(_introActor[0]); // mudtown3_intro's uLocal_19[0]
+            }
+            if (!Peds.Exists(_wakeActor) || ENTITY.IS_ENTITY_DEAD(_wakeActor) || ENTITY.GET_ENTITY_MODEL(_wakeActor) != Uncle) return;
+            var target = Peds.Position(_wakeActor);
+            var here = Peds.Position(me);
+            float distance = here.DistanceTo(target);
+            if (distance > 8f || target.DistanceTo(CoopScript.ToGame(_wakeSite)) > 8f) return;
+            bool wakeActive = _wakePrompt != 0 && HUD._UI_PROMPT_IS_VALID(_wakePrompt) && HUD._UI_PROMPT_IS_ACTIVE(_wakePrompt);
+            if (distance > 2.1f && !wakeActive)
+            {
+                if (!_approached && !_wake.Pressed)
+                {
+                    TASK.TASK_GO_TO_ENTITY(me, _wakeActor, 1800, 1.7f, 1f, 0f, 0);
+                    _approached = true;
+                }
+                return;
+            }
+            if (!_faced)
+            {
+                ENTITY.SET_ENTITY_HEADING(me, MISC.GET_HEADING_FROM_VECTOR_2D(target.X - here.X, target.Y - here.Y));
+                CAM.SET_GAMEPLAY_CAM_RELATIVE_HEADING(0f, 1f);
+                _faced = true;
+            }
+            int focused = 0;
+            bool hasTarget = PLAYER.GET_PLAYER_INTERACTION_TARGET_ENTITY(PLAYER.PLAYER_ID(), &focused, false, false);
+            if (hasTarget && focused != _wakeActor) { _wake.Clear(); return; }
+            PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, Focus, 1f);
+            if (!hasTarget || !wakeActive) return;
+            // The prompt handle could have been recycled since the last scan. Prove both its owner and actor on this frame.
+            int prompt = MissionProbe.UncleWakePrompt(MudIntro, Wake, Uncle, out int actor);
+            if (_wake.Press(actor == focused && prompt == _wakePrompt && HUD._UI_PROMPT_IS_ENABLED(prompt)))
+            {
+                PAD.SET_CONTROL_VALUE_NEXT_FRAME(0, Wake, 1f);
+                _wake.Clear();
+                CoopScript.Log("mission marker: pressed Uncle's active Wake prompt");
+            }
+
         }
 
         // Session over or the mod stopping: our markers go, and a move cut off half way doesn't leave the screen black.
@@ -158,8 +244,12 @@ namespace RDR2Coop.Mod
         {
             ClearMarks();
             _sayNoWaypoints = false;
-            _askedBy = 0;
-            _goPending = false;
+            _offer.Clear();
+            _wake.Clear();
+            _arrival.Clear();
+            _sent.Clear();
+            _lastReadMs = -ReadEveryMs;
+            _guestParty = _offerParty = 0;
             if (_moving) { _moving = false; CAM.DO_SCREEN_FADE_IN(0); }
         }
 
@@ -171,7 +261,7 @@ namespace RDR2Coop.Mod
             _theirsFrom = 0;
         }
 
-        // Next to the player who asked, horse and all, behind a fade.
+        // Land at the agreed mission marker, horse and all, behind a fade.
         void GoTo(Vector3 near, string name)
         {
             var me = Game.Player.Character;

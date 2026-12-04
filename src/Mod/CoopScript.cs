@@ -532,7 +532,8 @@ namespace RDR2Coop.Mod
                 {
                     int mp = PLAYER.PLAYER_PED_ID();
                     int mm = PED.IS_PED_ON_MOUNT(mp) && RideDouble.With == 0 ? PED.GET_MOUNT(mp) : 0;
-                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null, mp, mm, _clock.ElapsedMilliseconds);
+                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null,
+                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running);
                     return;
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
@@ -629,7 +630,11 @@ namespace RDR2Coop.Mod
             };
             _link.PartyReceived += (from, m) =>
             {
-                if (m.Kind == PartyKind.AtObjective) { if (!Activities.Busy) _assist.OnAtObjective(from, _link, _clock.ElapsedMilliseconds); return; }   // no moves mid-activity
+                if (m.Kind == PartyKind.AtObjective)
+                {
+                    _assist.OnAtObjective(from, m.PartyId, _link, _party.Id, MissionMarkerGuest(from), _clock.ElapsedMilliseconds);
+                    return;
+                }
                 if (m.Kind == PartyKind.Revive)
                 {
                     if (m.Members != null && m.Members.Contains(_link.MyId) && _down.IsDown)
@@ -657,8 +662,7 @@ namespace RDR2Coop.Mod
             _chat.Clear();
             if (_down.IsDown) _down.GetUp(null, "disconnected");
             _down.Guard(false);
-            _hostWasDeadOrFaded = false;
-            _lastHostPos = null;
+            _hostRetries.Observe(0, 0, 0);
             _ffChecks.Clear();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _remotes.Clear();
@@ -1358,7 +1362,7 @@ namespace RDR2Coop.Mod
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             _campfires.Tick(_link, me, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            _horseStow.Tick(_link, puppets, now);
+            _horseStow.Tick(_link, puppets, now, StowedCopyId);
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");
@@ -1388,24 +1392,18 @@ namespace RDR2Coop.Mod
             _posseTravel.Tick(_link, TravelBlocked, now);
             Trace("tick: mission assist");
             if (_link.IAmHost) _env.HostTick(_link, now);
-            if (_link.IAmHost) _assist.HostTick(_link, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            else _assist.GuestTick(_link, _party.IsMember, hostState, now);
+            if (_link.IAmHost) _assist.HostTick(_link, _party.Id, MissionMarkerGuest, now);
+            else _assist.GuestTick(_link, _party.IsMember ? _party.Id : 0, hostAvailable ? hostState : null, now);
             bool hostCombat = _link.IAmHost && (PED.IS_PED_IN_COMBAT(me.Handle, 0) || _owned.CombatNear(me.Position, 60f, now));
             _companions.HostTick(_link, _party, _missionProbe.Running ?? _missionProbe.Intro, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
                                  RemotePuppet, hostCombat, now);   // no-op unless we're the host mid-mission in combat
 
             Trace("tick: down");
             // Down / revive.
-            if (!_link.IAmHost && hostState.HasValue)
-            {
-                var hs = hostState.Value;
-                bool hostDeadOrFaded = (hs.Flags & (StateFlags.Dead | StateFlags.ScreenFaded)) != 0;
-                bool hostTeleported = _lastHostPos.HasValue && Vec3.Distance(_lastHostPos.Value, hs.Position) > 30f;
-                if (_down.IsDown && _party.IsMember && ((!hostDeadOrFaded && _hostWasDeadOrFaded) || hostTeleported))
-                    _down.GetUp(hostTeleported ? ToGame(hs.Position) + new Vector3(2f, 2f, 0f) : (Vector3?)null, "mission checkpoint restarted");
-                _hostWasDeadOrFaded = hostDeadOrFaded;
-                _lastHostPos = hs.Position;
-            }
+            uint retryParty = _party.IsMember && !_link.IAmHost ? _party.Id : 0;
+            if (_hostRetries.Observe(_link.HostId, retryParty, hostState?.CheckpointSerial ?? 0)
+                && _down.IsDown && canFollow)
+                _down.GetUp(null, "mission checkpoint restarted"); // MissionParty handles following the host's new position.
             Vector3? ownerPos = owner != myId && _remotes.TryGetValue(owner, out var or) && or.HasLast ? ToGame(or.Last.Position) : (Vector3?)null;
             bool ownerHidden = owner != myId && _remotes.TryGetValue(owner, out var oh) && oh.HasLast && (oh.Last.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0;
             // Party down (26 Oct): everyone in the session can go down; the game's own death only once all are down.
@@ -1580,8 +1578,13 @@ namespace RDR2Coop.Mod
         // Half a second later we check it landed; if it missed (cover, a bone that moved), the damage goes in directly.
         struct FfCheck { public int Health, Damage, Bone, Inflictor; public long AtMs; public bool Applied; }
         readonly List<FfCheck> _ffChecks = new List<FfCheck>();
-        bool _hostWasDeadOrFaded;
-        Vec3? _lastHostPos;
+        readonly GuestCheckpointRetries _hostRetries = new GuestCheckpointRetries();
+
+        ushort StowedCopyId(byte partner, int handle)
+        {
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var mirror) ? mirror.IdOfPed(handle) : (ushort)0;
+            return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle) : (ushort)0;
+        }
 
         void CheckFriendlyFireLanded(Ped me, long now)
         {
@@ -1693,6 +1696,7 @@ namespace RDR2Coop.Mod
             if (me.IsDead) s.Flags |= StateFlags.Dead;
             if (MissionProbe.InMissionScene) s.Flags |= StateFlags.InCutscene;
             if (MissionProbe.StoryMission) s.Flags |= StateFlags.InMission;
+            if (_link.IAmHost && MissionProbe.GlobalsOk) s.CheckpointSerial = _missionProbe.CheckpointSerial;
             if (!TableGames.Busy && !me.IsDead && !_down.IsDown && !CAM.IS_DEATH_FAIL_CAMERA_RUNNING() && (CAM.IS_SCREEN_FADED_OUT() || CAM.IS_SCREEN_FADING_OUT()))
                 s.Flags |= StateFlags.ScreenFaded;   // a table game's fades aren't a mission's, nor is a death screen: partners don't black out for it
             if (_down.IsDown) s.Flags |= StateFlags.Downed;
@@ -2039,6 +2043,14 @@ namespace RDR2Coop.Mod
                 || _clock.ElapsedMilliseconds - remote.HeardMs > Authority.AwayMs) return null;
             byte peerOwner = remote.Last.Following == 0 ? id : remote.Last.Following;
             return (_bubbleMode ? _linked.Contains(id) : peerOwner == _owner) ? remote.Last : (PlayerState?)null;
+        }
+
+        Vec3? MissionMarkerGuest(byte id)
+        {
+            if (!_party.IsHosting || !_party.Members.Contains(id) || !_remotes.TryGetValue(id, out var peer)
+                || !peer.Interp.Fresh(_clock.ElapsedMilliseconds, 2000)
+                || (peer.Last.Flags & (StateFlags.Dead | StateFlags.Downed | StateFlags.InCutscene)) != 0) return null;
+            return peer.Last.Position;
         }
 
         PlayerState? JobPeer(byte id)

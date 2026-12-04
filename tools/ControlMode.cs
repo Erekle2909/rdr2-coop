@@ -272,6 +272,25 @@ static class ControlMode
                                 Emit("shot", "entity", (int)e.Id, "owner", (int)owner_, "damage", (int)dmg, "dist", Vec3.Distance(e.Position, pos), "npcHealthPct", (int)e.HealthPct);
                                 break;
                             }
+                        case "punch":
+                            {
+                                ushort id;
+                                if (world == null || other == 0 || !ushort.TryParse(S(c, "target", ""), out id) || id == 0)
+                                { Emit("error", "error", "punch needs a received NPC id"); break; }
+                                EntityState npc = world.FirstOrDefault(x => x.Id == id);
+                                float distance = Vec3.Distance(npc.Position, pos);
+                                if (npc.Id == 0 || npc.Dead || npc.ProtectedFromHits || distance > 3f || downed)
+                                { Emit("error", "error", "punch needs a nearby living, unprotected NPC"); break; }
+                                weapon = FriendlyFireRules.Unarmed;
+                                aimAt = null;
+                                aimPlayer = false;
+                                byte receiver = otherState.HasValue && otherState.Value.Following != 0 ? otherState.Value.Following : other;
+                                short amount = (short)Math.Max(1, Math.Min(N(c, "damage", 20), 30));
+                                uint serial = link.SendTrackedHit(receiver, id, amount, B(c, "head") ? Hit.HeadBone : 0, weapon);
+                                Emit("punch", "entity", (int)id, "owner", (int)receiver, "sequence", (long)serial,
+                                    "damage", (int)amount, "dist", distance);
+                                break;
+                            }
                         case "shootplayer":
                             {
                                 if (other == 0) { Emit("error", "error", "no real player seen yet"); break; }

@@ -183,6 +183,7 @@ namespace RDR2Coop.Mod
                 j.Key("player").Obj()
                  .Key("handle").Num(ped)
                  .Key("pos").Vec(ToNet(me.Position)).Key("heading").Num(ENTITY.GET_ENTITY_HEADING(ped), "0.#")
+                 .Key("visible").Bool(ENTITY.IS_ENTITY_VISIBLE(ped)).Key("control").Bool(PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()))
                  .Key("health").Num(ENTITY.GET_ENTITY_HEALTH(ped)).Key("maxHealth").Num(ENTITY.GET_ENTITY_MAX_HEALTH(ped, false))
                  .Key("cores").Obj()
                     .Key("health").Num(ATTRIBUTE._GET_ATTRIBUTE_CORE_VALUE(ped, 0))

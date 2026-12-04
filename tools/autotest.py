@@ -259,6 +259,8 @@ def tier_offline():
     if all(ok for n, ok, _, _ in results if n == "build-fakeplayer"):
         ok, dt, out = run_cmd([sys.executable, "tools/test_bot_control.py"])
         record(results, "bot-control", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
+        ok, dt, out = run_cmd([sys.executable, "tools/test_mission_relay.py"])
+        record(results, "mission-relay", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
         ok, dt, detail = run_4p_relay_sim(lossy=False)
         record(results, "sim-4p-relay", ok, dt, detail)
         ok_l, dt_l, detail_l = run_4p_relay_sim(lossy=True)

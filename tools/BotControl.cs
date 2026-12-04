@@ -11,6 +11,8 @@
 // {"cmd":"ready"} reads a travel vote; "enabled":true/false answers Y/N. A host may add "start":"rest" or "travel" with x/y/z.
 // {"cmd":"support","enabled":true} opts into timed revives and supplies. "supply" takes player and type "ammo" or "tonic".
 // {"cmd":"job"} enables job notices and reads progress. A guest can add "start":"hideout" or "bounty".
+// {"cmd":"mission"} reads party confirmation, cutscene notices and objectives. A partner accepts invites automatically.
+// {"cmd":"arrive"} reports reaching a mission start marker to the host. Use "move" separately to set the guest's position.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -53,6 +55,7 @@ sealed class BotReply
     [DataMember(Name = "position", EmitDefaultValue = false)] public float[] Position { get; set; }
     [DataMember(Name = "down", EmitDefaultValue = false)] public bool? Down { get; set; }
     [DataMember(Name = "health", EmitDefaultValue = false)] public byte? Health { get; set; }
+    [DataMember(Name = "checkpointSerial", EmitDefaultValue = false)] public uint? CheckpointSerial { get; set; }
     [DataMember(Name = "confirmedKills", EmitDefaultValue = false)] public int? ConfirmedKills { get; set; }
     [DataMember(Name = "dead", EmitDefaultValue = false)] public bool? Dead { get; set; }
     [DataMember(Name = "action", EmitDefaultValue = false)] public string Action { get; set; }
@@ -80,6 +83,18 @@ sealed class BotReply
     [DataMember(Name = "jobDrop", EmitDefaultValue = false)] public float[] JobDrop { get; set; }
     [DataMember(Name = "jobRequested", EmitDefaultValue = false)] public string JobRequested { get; set; }
     [DataMember(Name = "jobRequester", EmitDefaultValue = false)] public byte? JobRequester { get; set; }
+    [DataMember(Name = "partyId", EmitDefaultValue = false)] public uint? PartyId { get; set; }
+    [DataMember(Name = "partyConfirmed", EmitDefaultValue = false)] public bool? PartyConfirmed { get; set; }
+    [DataMember(Name = "scene", EmitDefaultValue = false)] public string Scene { get; set; }
+    [DataMember(Name = "run", EmitDefaultValue = false)] public long? Run { get; set; }
+    [DataMember(Name = "sequence", EmitDefaultValue = false)] public long? Sequence { get; set; }
+    [DataMember(Name = "sceneEnded", EmitDefaultValue = false)] public bool? SceneEnded { get; set; }
+    [DataMember(Name = "sceneStarts", EmitDefaultValue = false)] public int? SceneStarts { get; set; }
+    [DataMember(Name = "sceneEnds", EmitDefaultValue = false)] public int? SceneEnds { get; set; }
+    [DataMember(Name = "objectives", EmitDefaultValue = false)] public float[][] Objectives { get; set; }
+    [DataMember(Name = "objectiveUpdates", EmitDefaultValue = false)] public int? ObjectiveUpdates { get; set; }
+    [DataMember(Name = "objectiveText", EmitDefaultValue = false)] public string ObjectiveText { get; set; }
+    [DataMember(Name = "missionMarkers", EmitDefaultValue = false)] public float[][] MissionMarkers { get; set; }
 }
 
 sealed class BotInput
@@ -133,6 +148,22 @@ sealed class BotControl
 {
     readonly BotInput _input;
     readonly BotJobs _jobs;
+    BotMission _mission = new BotMission();
+    byte _missionHost;
+    public BotMission Mission(ServerLink link)
+    {
+        if (_missionHost != link.HostId)
+        {
+            _missionHost = link.HostId;
+            _mission = new BotMission();
+        }
+        return _mission;
+    }
+    public void MissionNotice(ServerLink link, byte from, NoticeMsg notice)
+    {
+        if (from == link.HostId && !link.IAmHost)
+            Mission(link).Notice(from, notice, _clock.ElapsedMilliseconds);
+    }
     readonly Dictionary<byte, PlayerState> _players = new Dictionary<byte, PlayerState>();
     readonly Dictionary<byte, List<EntityState>> _worlds = new Dictionary<byte, List<EntityState>>();
     readonly Dictionary<(byte owner, ushort id), ImpactShots> _pending = new Dictionary<(byte, ushort), ImpactShots>();
@@ -257,6 +288,7 @@ sealed class BotControl
     {
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
+        if (cmd.Cmd == "mission" || cmd.Cmd == "arrive") return Mission(link).Command(cmd.Cmd, r, link, _clock.ElapsedMilliseconds);
         if (cmd.Cmd == "job") return _jobs.Command(cmd, r, link, StateOf(me));
         if (cmd.Cmd == "support")
         {
@@ -327,6 +359,7 @@ sealed class BotControl
             if (cmd.Cmd == "state")
             {
                 r.Player = player; r.Position = new[] { p.Position.X, p.Position.Y, p.Position.Z }; r.Following = p.Following;
+                r.CheckpointSerial = p.CheckpointSerial;
                 r.Down = (p.Flags & StateFlags.Downed) != 0; r.Dead = p.Dead; r.Health = p.Health;
                 return null;
             }

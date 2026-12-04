@@ -7,6 +7,7 @@ namespace RDR2Coop.Net
         public static readonly string[] Lines =
         {
             "winter1|1048?",
+            "winter2|6294",
             "winter4|237,238,245",
             "mudtown1|394",
             "mudtown3|143,144?,231?,261?",
