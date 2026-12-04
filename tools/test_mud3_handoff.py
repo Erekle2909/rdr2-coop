@@ -1,5 +1,6 @@
+import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import mud3_scene_check as check
 from mud3_scene_check import handoff_status, opening_deadline
@@ -51,12 +52,13 @@ class Mud3HandoffTest(unittest.TestCase):
 
 class MarkerCleanupTest(unittest.TestCase):
     def setUp(self):
-        self.idle = dict(record=7, stageRecord=-1, flowState=1, candidateCount=4, candidateSlot=2,
+        self.idle = dict(record=7, stageRecord=-1, flowState=1, candidateCount=4, candidateSlot=2, processId=45, pauseMenu=False,
                          candidateFlags=5, candidateKind=1, candidateRow=6, launchHeld=False,
                          mainRunning=False, introRunning=True, introState=3, gameMode=-1)
         self.pending = dict(self.idle, introState=7, candidateFlags=2053)
         self.main = dict(self.idle, stageRecord=7, flowState=3, mainRunning=True, introRunning=False)
         self.calls = []
+        self.click = Mock(return_value=True)
 
     def drive(self, frames):
         frame = 0
@@ -64,20 +66,24 @@ class MarkerCleanupTest(unittest.TestCase):
             nonlocal frame
             if method == "POST":
                 self.calls.append((path, args))
-                return {"ok": True}
+                return {"ok": True, "failing": "mudtown3"}
             if path == "/mission/story":
                 frame += 1
             script, menu, handoff = frames[min(frame - 1, len(frames) - 1)]
             if path == "/mission/story":
-                return dict(running=script, failScreen=menu, finished=12)
+                return dict(running=script, failScreen=menu, finished=12,
+                            failChoices=dict(message=1234, skip=False, nextCheckpoint=1) if menu else None)
             if path == "/mission/mud3-handoff":
                 return handoff
             if path == "/state":
-                return dict(session=dict(role="host", players=1), player=dict(dead=False, down=False, visible=True, control=True),
+                return dict(session=dict(role="host", players=1, hostId=1, myId=1, partyId=9),
+                            mission=dict(running=script, checkpoint=0, checkpointSerial=2),
+                            player=dict(dead=False, down=False, visible=True, control=True),
                             screen=dict(cutscene=False, loading=False, fadedOut=False))
             self.fail(path)
 
-        with patch.object(check, "call", call), patch.object(check.time, "sleep"), patch.object(check.time, "monotonic", lambda: frame * 2):
+        with (patch.object(check, "call", call), patch.object(check.time, "sleep"),
+              patch.object(check.time, "monotonic", lambda: frame * 2), patch.object(check, "click_cancel_menu", self.click)):
             check.stop_marker(12, self.idle, lambda **kwargs: None)
         return frame
 
@@ -103,6 +109,40 @@ class MarkerCleanupTest(unittest.TestCase):
     def test_baseline_can_return_with_reordered_candidates(self):
         self.assertGreaterEqual(self.drive([(None, False, self.pending), (None, False, dict(self.idle, candidateSlot=0))]), 2)
         self.assertEqual(self.calls, [])
+
+    def test_owned_fail_survives_named_thread_exit_and_revalidates_before_native_cancel(self):
+        self.click.side_effect = lambda pid, verify: pid == 45 and verify()
+        modal = (None, True, dict(self.main, mainRunning=False))
+        self.drive([("mudtown3", False, self.main), modal, modal, (None, False, self.idle)])
+        self.assertEqual(self.calls, [("/mission/fail", {"expectedMission": "mudtown3"})])
+        self.click.assert_called_once()
+
+    def test_unowned_fail_or_replaced_record_or_process_never_clicks(self):
+        modal = dict(self.main, mainRunning=False)
+        for prefix, handoff in [([], modal), ([("mudtown3", False, self.main)], dict(modal, stageRecord=8)),
+                                ([("mudtown3", False, self.main)], dict(modal, processId=93))]:
+            with self.subTest(handoff=handoff, prefix=prefix), self.assertRaisesRegex(RuntimeError, "cleanup"):
+                self.drive(prefix + [(None, True, handoff)])
+            self.click.assert_not_called()
+
+    def test_requires_exact_fail_buttons_in_the_same_line(self):
+        def word(text, x, y=10):
+            return dict(text=text, x=x, y=y, width=40, height=14)
+        words = [word("RETRY", 10), word("CHECKPOINT", 54), word("CANCEL", 180), word("MISSION", 226)]
+        self.assertEqual(check.cancel_button(words), (223, 17))
+        self.assertIsNone(check.cancel_button(words[2:]))
+        self.assertIsNone(check.cancel_button(words[:3] + [word("MISSION", 226, 40)]))
+
+    def test_foreground_and_process_checked_before_any_capture_or_input(self):
+        for pid, focus in ((46, 81), (45, 82)):
+            window = Mock()
+            window.find.return_value = 81
+            window.user32.GetForegroundWindow.return_value = focus
+            window.user32.GetWindowThreadProcessId.side_effect = lambda hwnd, out: setattr(out._obj, "value", pid)
+            with patch.dict(sys.modules, winshot=window), self.assertRaisesRegex(RuntimeError, "foreground"):
+                check.click_cancel_menu(45, Mock(return_value=True))
+            window.capture.assert_not_called()
+            window.user32.mouse_event.assert_not_called()
 
 
 if __name__ == "__main__":

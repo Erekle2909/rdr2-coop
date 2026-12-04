@@ -10,6 +10,8 @@ import ipaddress
 import json
 import math
 from pathlib import Path
+import subprocess
+import tempfile
 import time
 
 import rdr2_mcp as bridge
@@ -175,8 +177,94 @@ def clear_marker_spawn(site, record):
     raise RuntimeError("The native spawn transition did not finish after one movement input")
 
 
+def fail_binding(handoff, state):
+    session, stage = state["session"], state["mission"]
+    return (handoff["processId"], session["hostId"], session["myId"], session["partyId"],
+            handoff["stageRecord"], stage["checkpoint"], stage["checkpointSerial"])
+
+
+def same_cancel_menu(story, handoff, state, finished, binding, choices):
+    return (binding is not None and choices and choices.get("message", 0) > 0
+            and story["finished"] == finished and story["running"] in (None, "mudtown3")
+            and state["mission"]["running"] in (None, "mudtown3")
+            and story["failScreen"] and story.get("failChoices") == choices
+            and handoff["record"] == binding[4] and not handoff["pauseMenu"]
+            and state["session"]["role"] == "host" and state["session"]["players"] == 1
+            and not state["screen"]["loading"] and fail_binding(handoff, state) == binding)
+
+
+def cancel_button(words):
+    def label(first, second):
+        for left, right in zip(words, words[1:]):
+            if (left["text"].strip().lower(), right["text"].strip().lower()) != (first, second):
+                continue
+            height = max(left["height"], right["height"])
+            gap = right["x"] - left["x"] - left["width"]
+            if abs(left["y"] - right["y"]) <= height / 2 and -2 <= gap <= height * 2:
+                return (int((left["x"] + right["x"] + right["width"]) / 2), int(left["y"] + left["height"] / 2))
+        return None
+    return label("cancel", "mission") if label("retry", "checkpoint") else None
+
+
+def click_cancel_menu(process_id, verify):
+    import ctypes
+    from ctypes import wintypes
+    import winshot
+
+    u = winshot.user32
+    hwnd = winshot.find("Red Dead Redemption 2")
+    def focused():
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not process_id or pid.value != process_id or u.GetForegroundWindow() != hwnd:
+            raise RuntimeError("MUD3 Cancel Mission requires the bridge's foreground game window")
+
+    focused()
+    frame = winshot.capture(hwnd)
+    if winshot.last_method != "dxgi":
+        raise RuntimeError("MUD3 Cancel Mission requires a fresh DXGI frame")
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp, "fail-menu.png")
+        frame.save(path)
+        words = subprocess.check_output(["powershell", "-NoProfile", "-File", str(Path(__file__).with_name("read_game_text.ps1")),
+                                         "-ImagePath", str(path)], text=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+    point = cancel_button(json.loads(words))
+    if point is None:
+        return False  # the native feed can exist before its labels have faded in
+    focused()
+    rect = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(rect))
+    x, y = point
+    if ((frame.width, frame.height) != (rect.right - rect.left, rect.bottom - rect.top)
+            or not (0 <= x < frame.width and 0 <= y < frame.height)):
+        raise RuntimeError("MUD3 fail-menu viewport changed")
+    if u.GetAsyncKeyState(1) & 0x8000:
+        raise RuntimeError("Mouse button is already held")
+    previous = wintypes.POINT()
+    u.GetCursorPos(ctypes.byref(previous))
+    try:
+        u.SetCursorPos(rect.left + x, rect.top + y)
+        time.sleep(.15)
+        if not verify():
+            raise RuntimeError("MUD3 Cancel Mission offer changed during recognition")
+        focused()
+        u.mouse_event(2, 0, 0, 0, 0)
+        try:
+            until = time.monotonic() + 1.3
+            while time.monotonic() < until:
+                focused()
+                time.sleep(.025)
+        finally:
+            u.mouse_event(4, 0, 0, 0, 0)
+    finally:
+        u.SetCursorPos(previous.x, previous.y)
+    return True
+
+
 def stop_marker(finished, baseline, record):
     cancelled = failed = False
+    binding = choices = None
     idle_since = None
     last = {}
     limit = time.monotonic() + 180
@@ -193,13 +281,32 @@ def stop_marker(finished, baseline, record):
         solo = state["session"]["role"] == "host" and state["session"]["players"] == 1
         owns_stage = running == "mudtown3" and handoff["mainRunning"] and handoff["stageRecord"] == baseline["record"]
         args = {"expectedMission": "mudtown3"}
+        if failed and story["failScreen"] and choices is None:
+            choices = story.get("failChoices")
         if solo and owns_stage and story["failScreen"] and not cancelled:
-            call("POST", "/mission/cancel", args)
-            cancelled = True
+            try:
+                call("POST", "/mission/cancel", args)
+                cancelled = True
+            except RuntimeError as exc:
+                if not failed or "MUD3 is no longer the active native mission" not in str(exc):
+                    raise
+        elif failed and not cancelled and story["failScreen"]:
+            if not same_cancel_menu(story, handoff, state, finished, binding, choices):
+                raise RuntimeError(f"MUD3 cleanup could not verify its fail screen: expected {binding}, offer={choices}, "
+                                   f"observed={story.get('failChoices')}, stage={handoff['stageRecord']}")
+            def verify():
+                return same_cancel_menu(call("GET", "/mission/story"), call("GET", "/mission/mud3-handoff"),
+                                        call("GET", "/state"), finished, binding, choices)
+            if click_cancel_menu(binding[0], verify):
+                cancelled = True
+                record(markerCleanup="selected native Cancel Mission", message=choices["message"], stageRecord=binding[4])
         elif (solo and owns_stage and not failed and not cancelled and not story["failScreen"]
               and not (screen["cutscene"] or screen["fadedOut"] or screen["loading"] or me["down"] or me["dead"])):
-            call("POST", "/mission/fail", args)
+            selected = call("POST", "/mission/fail", args)
+            if selected.get("failing") != "mudtown3":
+                raise RuntimeError(f"MUD3 cleanup fail request was not acknowledged: {selected}")
             failed = True
+            binding = fail_binding(handoff, state)
         same_flow = (all(handoff.get(k) == baseline.get(k) for k in
                          ("record", "flowState", "stageRecord", "launchHeld", "candidateKind", "candidateRow", "candidateFlags",
                           "introRunning", "introState"))
@@ -214,7 +321,9 @@ def stop_marker(finished, baseline, record):
             if idle_since is None:
                 idle_since = now
             if now - idle_since >= 3:
-                record(markerCleanup="native cancellation settled" if cancelled else "pre-consent flow restored", **last)
+                outcome = ("native cancellation settled" if cancelled else "free roam restored after requested failure"
+                           if failed else "pre-consent flow restored")
+                record(markerCleanup=outcome, **last)
                 return
         else:
             idle_since = None
