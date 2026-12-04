@@ -43,6 +43,7 @@ static class NetTests
         Run("oversized world snapshot is cut to 192", WorldCapped);
         Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
         Run("a pause pauses everyone: who, lapse, resend", PauseRules);
+        Run("shared slow motion: text, slowest partner, lapses, our own frames, the fork's quiet thresholds", SlowMoRules);
         Run("notice kinds and pose flags: no number used twice, the fork's kept", ProtocolNumbers);
         Run("48 NPCs + 16 vehicles split into packets under the budget", WorldSplitsAcrossPackets);
         Run("far-apart areas split by origin range", WorldFarApartSplits);
@@ -4945,10 +4946,41 @@ static class NetTests
         var kinds = Enum.GetValues(typeof(NoticeKind)).Cast<NoticeKind>().Select(k => (byte)k).ToArray();
         Check(kinds.Distinct().Count() == kinds.Length, "a notice kind number used twice");
         Check((byte)NoticeKind.Campfire == 27 && (byte)NoticeKind.HorseStow == 28 && (byte)NoticeKind.Conversation == 29 && (byte)NoticeKind.Objective == 30, "the fork's kinds stay where FORK.md says");
-        Check((byte)NoticeKind.Pause == 32, "pause: 32");
+        Check((byte)NoticeKind.CompanionEnd == 31 && (byte)NoticeKind.Pause == 32 && (byte)NoticeKind.SlowMo == 33, "companion end 31, pause 32, slow motion 33");
         var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
         Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
         Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
         Check(Protocol.Version == 14, "protocol stays 14");
+    }
+
+    static void SlowMoRules()
+    {
+        Check(SlowMoShare.TryParse("0.35", out var v) && Math.Abs(v - 0.35f) < 1e-4, "a pace");
+        Check(SlowMoShare.TryParse("0.01 x", out v) && v == SlowMoShare.Min, "clamped up, extra fields left");
+        Check(SlowMoShare.TryParse("5", out v) && v == 1f, "clamped down");
+        foreach (var bad in new[] { "", "x", "NaN", "Infinity", "0", "-1", "0,5" }) Check(!SlowMoShare.TryParse(bad, out _), "refused: " + bad);
+        Check(SlowMoShare.Format(0.349f) == "0.35" && SlowMoShare.Format(0f) == "0.10", "format");
+        var s = new SlowMoShare();
+        Check(s.Target(0, out var who) == 1f && who == 0, "nobody slow");
+        s.OnNotice(2, "0.50", 1000); s.OnNotice(3, "0.30", 1000);
+        Check(Math.Abs(s.Target(1100, out who) - 0.30f) < 1e-4 && who == 3, "the slowest partner wins");
+        s.OnNotice(3, "1.00", 1200);
+        Check(Math.Abs(s.Target(1300, out who) - 0.50f) < 1e-4 && who == 2, "an end notice drops that partner");
+        Check(s.Target(1000 + SlowMoShare.ExpireMs + 1, out who) == 1f && who == 0, "no refresh: it lapses");
+        var d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        d = new SlowDetector();
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");
+        // This fork's thresholds (the 2 Dec logs): ordinary play's steady x0.80-0.92 never slows partners; x0.6 does.
+        d = new SlowDetector();
+        for (int i = 0; i < 60; i++) Check(d.Frame(0.016f, 0.016f * 0.75f) == 1f, "x0.75 for a second is the clocks, not slow motion");
+        d = new SlowDetector();
+        float last = 1f;
+        for (int i = 0; i < SlowDetector.Frames; i++) last = d.Frame(0.016f, 0.016f * 0.6f);
+        Check(last < 0.7f, "x0.6 is slow motion: " + last);
+        Check(SlowDetector.InGrace(0) && SlowDetector.InGrace(SlowDetector.StartGraceMs - 1) && !SlowDetector.InGrace(SlowDetector.StartGraceMs), "the first 15 s after start say nothing");
     }
 }
