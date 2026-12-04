@@ -128,6 +128,22 @@ namespace RDR2Coop.Mod
 
         public MirrorWorld(int smoothingMs) { _buffer = new WorldBuffer(smoothingMs); }
 
+        // Dev bridge and watchdog (Mod/DevBridge.cs): what this mirror holds, read on the main tick.
+        public int MirrorCount => _mirrors.Count;
+        public int VehicleCount => _vehicles.Count;
+        public int TrainCount => _trains.Count;
+        public int HiddenCount => _hidden.Count;
+        public int BoundCount => _bound.Count;
+
+        /// <summary>Our copies by game handle: the owner's id for each and, for people, their last health share (0-100).</summary>
+        public void Index(Dictionary<int, (ushort id, int hpPct, bool vehicle)> into)
+        {
+            foreach (var kv in _mirrors) if (kv.Value.Ped != 0) into[kv.Value.Ped] = (kv.Key, kv.Value.HealthPct, false);
+            foreach (var kv in _vehicles) if (kv.Value.Veh != 0) into[kv.Value.Veh] = (kv.Key, -1, true);
+        }
+
+        public bool IsHidden(int ped) => _hidden.Contains(ped);
+
         public void Push(WorldSnapshot w, long at) => _buffer.Push(w, at);
 
         public void ConfirmKill(byte owner, string text, long now)
@@ -1657,7 +1673,6 @@ namespace RDR2Coop.Mod
         }
 
         public int Count => _mirrors.Count;
-        internal int HiddenCount => _hidden.Count;
         internal int AdvertisedCount => _lastStates.Count;
         public bool Empty => _mirrors.Count == 0 && _vehicles.Count == 0 && _trains.Count == 0 && _hidden.Count == 0;
 

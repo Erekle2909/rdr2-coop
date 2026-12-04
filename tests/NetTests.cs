@@ -53,6 +53,9 @@ static partial class NetTests
         Run("NPC restraints: scoped protocol, ordered requests and authoritative tie lifecycle", () => RestraintTests.Run(Check));
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
+        Run("dev bridge: requests parsed, only local test tools let in, shipped settings leave it off", DevBridgeRules);
+        Run("dev bridge: JSON writer nesting, escapes, numbers", DevJson);
+        Run("watchdog: black screen, climbing pools, puppet drift, stuck save guard, tick errors", WatchdogRules);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 192", WorldCapped);
         Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
@@ -2611,6 +2614,90 @@ static partial class NetTests
     }
 
     // ---- settings ----
+
+    static void DevBridgeRules()
+    {
+        const string ok = "GET /nearby/?radius=25&limit=3&name=a%20b HTTP/1.1\r\nHost: 127.0.0.1:27469\r\nX-RDR2Coop-Dev: 1";
+        Check(DevHttp.TryParseHead(ok, out var r), "a good request parses");
+        Check(r.Method == "GET" && r.Path == "/nearby", "method and path (trailing slash dropped): " + r.Path);
+        Check(r.QFloat("radius", 0) == 25f && r.QInt("limit", 0) == 3 && r.Q("name") == "a b", "query values");
+        Check(r.QInt("missing", 7) == 7 && r.QFloat("name", 1f) == 1f, "missing or bad numbers fall back");
+        Check(DevHttp.Refusal(r, 27469) == null, "a local tool is let in");
+        Check(DevHttp.BodyLength(r) == 0, "no body");
+
+        DevHttp.TryParseHead(ok.Replace("\r\nX-RDR2Coop-Dev: 1", ""), out r);
+        Check(DevHttp.Refusal(r, 27469) != null, "no key header: refused");
+        DevHttp.TryParseHead(ok + "\r\nOrigin: http://evil.example", out r);
+        Check(DevHttp.Refusal(r, 27469) != null, "a browser page: refused");
+        DevHttp.TryParseHead(ok.Replace("127.0.0.1:27469", "evil.example:27469"), out r);
+        Check(DevHttp.Refusal(r, 27469) != null, "another host name (DNS rebinding): refused");
+        DevHttp.TryParseHead(ok.Replace("127.0.0.1:27469", "localhost:27469"), out r);
+        Check(DevHttp.Refusal(r, 27469) == null, "localhost is fine");
+
+        Check(!DevHttp.TryParseHead("DELETE / HTTP/1.1\r\nHost: localhost", out _), "other methods refused");
+        Check(!DevHttp.TryParseHead("GET nope HTTP/1.1", out _), "a target that isn't a path");
+        Check(!DevHttp.TryParseHead("GET / SPDY/3", out _), "not HTTP/1.x");
+        Check(!DevHttp.TryParseHead("GET / HTTP/1.1\r\nno colon here", out _), "a broken header line");
+        DevHttp.TryParseHead("POST /cmd HTTP/1.1\r\nContent-Length: 999999", out r);
+        Check(DevHttp.BodyLength(r) == -1, "oversized body refused");
+        DevHttp.TryParseHead("POST /cmd HTTP/1.1\r\nContent-Length: 12", out r);
+        Check(DevHttp.BodyLength(r) == 12, "body length");
+
+        string resp = System.Text.Encoding.UTF8.GetString(DevHttp.Response(200, "{\"a\":\"ü\"}"));
+        Check(resp.StartsWith("HTTP/1.1 200 OK\r\n") && resp.Contains("Content-Length: 10\r\n") && resp.EndsWith("\r\n\r\n{\"a\":\"ü\"}"), "response bytes: " + resp);
+
+        // Release safety: the settings file we ship never turns the bridge or the watchdog on.
+        var shipped = Ini.Parse(System.IO.File.ReadAllText("RDR2Coop.ini"));
+        Check(!shipped.Get("Testing", "DevBridge", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase), "shipped ini: DevBridge off");
+        Check(!shipped.Get("Testing", "Watchdog", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase), "shipped ini: Watchdog off");
+    }
+
+    static void DevJson()
+    {
+        string s = new Json().Obj().Key("a").Num(1).Key("b").Arr().Num(1.5).Str("x\"y\n").Null().Obj().End().Arr().End().End()
+                             .Key("c").Bool(true).Key("d").Num(double.NaN).Key("e").Hex(0xA1u).Key("v").Vec(new Vec3(1, 2.25f, -3)).End().ToString();
+        Check(s == "{\"a\":1,\"b\":[1.5,\"x\\\"y\\n\",null,{},[]],\"c\":true,\"d\":null,\"e\":\"0x000000A1\",\"v\":[1,2.25,-3]}", s);
+        Check(DevHttp.Error("no").Contains("\"ok\":false") && DevHttp.Error("no").Contains("\"error\":\"no\""), "error body");
+    }
+
+    static void WatchdogRules()
+    {
+        var w = new Watchdog();
+        WatchSample S(long t) => new WatchSample { NowMs = t, Puppets = new System.Collections.Generic.List<PuppetSample>() };
+        var said = new System.Collections.Generic.List<WatchViolation>();
+        long t0 = 0;
+        // Black: fine in a cutscene, said once after 12 s otherwise, again only after it cleared.
+        for (long t = 0; t <= 20000; t += 1000) { var s = S(t); s.ScreenFaded = true; s.SceneExpected = true; said.AddRange(w.Feed(s)); }
+        Check(said.Count == 0, "black in a cutscene is fine");
+        for (long t = 21000; t <= 40000; t += 1000) { var s = S(t); s.ScreenFaded = true; said.AddRange(w.Feed(s)); }
+        Check(said.Count == 1 && said[0].Rule == "black_screen", "black outside a cutscene, said once: " + string.Join("; ", said));
+        Check(w.BlackForMs == 19000, "black for: " + w.BlackForMs);
+        said.Clear();
+
+        // A leak that only climbs is caught; a busy town that rises and falls is not.
+        w = new Watchdog();
+        for (long t = 0; t <= 130000; t += 1000) { var s = S(t); s.Hidden = 20 + (int)(t / 1000); s.Mirrors = 30 + (int)(t / 1000) % 20; said.AddRange(w.Feed(s)); }
+        Check(said.Count == 1 && said[0].Rule == "hidden_pool_climb", "climbing hidden pool: " + string.Join("; ", said));
+        said.Clear();
+
+        // Drift: only while positions are fresh, only after 3 s.
+        w = new Watchdog();
+        for (long t = 0; t <= 10000; t += 1000)
+        {
+            var s = S(t);
+            s.Puppets.Add(new PuppetSample { Id = 2, Drift = 30f, HeardAgeMs = 5000 });   // stale: they're away, not drifting
+            s.Puppets.Add(new PuppetSample { Id = 3, Drift = t < 2000 ? 1f : 25f, HeardAgeMs = 50 });
+            said.AddRange(w.Feed(s));
+        }
+        Check(said.Count == 1 && said[0].Rule == "puppet_drift" && said[0].Detail.Contains("player 3"), "drift: " + string.Join("; ", said));
+        said.Clear();
+
+        // A save guard with no host story, and tick errors.
+        w = new Watchdog();
+        for (long t = t0; t <= 70000; t += 1000) { var s = S(t); s.SaveGuardStuck = true; s.TickErrors = t >= 5000 ? 2 : 0; said.AddRange(w.Feed(s)); }
+        Check(said.Count(v => v.Rule == "saveguard_stuck") == 1 && said.Count(v => v.Rule == "tick_error") == 1, "guard and errors: " + string.Join("; ", said));
+        Check(w.Total == 2 && w.Recent.Count == 2, "kept for /watchdog");
+    }
 
     static void IniShippedFile()
     {

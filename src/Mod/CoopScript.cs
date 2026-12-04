@@ -173,8 +173,10 @@ namespace RDR2Coop.Mod
             var ini = Ini.Load(iniPath);
             PosseHudSettings.Load(ini);
             _watchdogEnabled = ini.Get("Testing", "Watchdog", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-            _testBridge.Configure(ini.Get("Testing", "DevBridge", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase));
+            // [Testing] DevBridge: one listener on 127.0.0.1:27469, CoopScript.Dev.cs's (it also serves the paths TestBridge's handlers
+            // answer, /act/support through DeveloperQuery); TestBridge's own HttpListener isn't started so the two never fight for the port.
             _iniPath = iniPath;
+            DevInit(ini);   // testing: the dev bridge and watchdog (CoopScript.Dev.cs), off unless asked for
             string name = ini.Get("Coop", "Name", Environment.UserName);
             string server = ini.Get("Coop", "Server", "127.0.0.1");
             int port = ini.Get("Coop", "Port", ServerLink.DefaultPort);
@@ -480,6 +482,7 @@ namespace RDR2Coop.Mod
             _link.ObjectivesReceived += (from, list) => _assist.OnObjectives(from, list, _link);   // a 0.7.x host's; ours come as a MissionStep notice
             _link.NoticeReceived += (from, n) =>
             {
+                DevNotice(from, n);
                 if (n.Kind == NoticeKind.Chat) { _chat.OnNotice(from, n, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Clock) { if (from == _link.HostId && !_link.IAmHost) _env.OnClock(n.Text, _owner == _link.HostId); return; }
                 if (n.Kind == NoticeKind.Waypoint) { _waypoints.OnNotice(from, n.Text, _link); return; }
@@ -815,6 +818,7 @@ namespace RDR2Coop.Mod
         {
             long now = _clock.ElapsedMilliseconds;
             string key = ex.GetType().Name + ": " + ex.Message;
+            TickErrors++;
             if (key == _lastError && now - _lastErrorMs < 60000) return;   // the same error every tick: once a minute
             _lastError = key;
             _lastErrorMs = now;
@@ -844,27 +848,8 @@ namespace RDR2Coop.Mod
             _missionProbe.Tick(now);
             if (_watchdogEnabled && now >= _nextWatchdogMs) SampleWatchdog(now);
             if (_goToMission.Length > 0) GoToMission();
-            _testBridge.Tick(now,
-                () => new TestBridge.Snapshot
-                {
-                    Mission = _missionProbe.Running,
-                    DialogueRoot = _dialogue.ActiveRoot,
-                    DialogueLine = _dialogue.ActiveLine,
-                    Objectives = _objectives.ActiveGoals,
-                    ObjectiveText = _objectives.ActiveText,
-                    CutsceneActive = MissionProbe.InMissionScene || Cutscenes.Active,
-                    CutsceneName = Cutscenes.ActiveName,
-                    PlayerCount = _link != null && _link.State == LinkState.Connected ? _link.Roster.Count : 0,
-                    Role = _link == null || _link.State != LinkState.Connected ? "offline" : _link.IAmHost ? "host" : "guest",
-                    HostWorldState = _hostWorld?.StateName ?? "Off",
-                    Companions = _companions,
-                    Support = _support,
-                    Jobs = _jobs,
-                    Owned = _owned,
-                    IsDown = _down.IsDown,
-                },
-                m => { _goToMission = m; GoToMission(); },
-                TravelTo, DeveloperQuery);
+            _testBridge.Tick(now, BridgeSnapshot, m => { _goToMission = m; GoToMission(); }, TravelTo, DeveloperQuery);
+            DevTick(now, gap);   // the dev bridge (CoopScript.Dev.cs): requests, actions, watchdog
             _missionRoles.Tick(now);
             _missionRec?.Tick(now, h => _remotes.Values.Any(r => r.Puppet != null && r.Puppet.Handle == h) ? "partner" : null);
             _missionBlock.Tick(!Sync.OwnMissionsAsGuest && _link != null && _link.State == LinkState.Connected && !_link.IAmHost, now);
@@ -1843,6 +1828,7 @@ namespace RDR2Coop.Mod
             _companions.Clear();
             _testBridge.Close();
             _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
+            DevStop();   // the dev bridge lets go of its port: the reloaded mod listens on it again
             PickList.Close();
             _logs?.OnStop();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
@@ -2041,6 +2027,7 @@ namespace RDR2Coop.Mod
                     File.AppendAllText(Path.Combine("scripts", "RDR2Coop.log"),
                         DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine);
                 MissionRecorder.OnLog(line);
+                DevBridge.OnLog(line);
             }
             catch (Exception) { }
         }

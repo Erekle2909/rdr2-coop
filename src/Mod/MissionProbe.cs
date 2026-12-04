@@ -159,6 +159,24 @@ namespace RDR2Coop.Mod
             return list;
         }
 
+        /// <summary>Testing (dev bridge /mission/story): every story mission in the table: its script name, its flow record
+        /// (what the pause menu's replay launcher takes as its argument), the record's state (5: done) and kind (1: a
+        /// story mission the launcher can replay), and whether its start marker is up.</summary>
+        internal static List<(string name, int record, int state, int kind, bool offered)> Story()
+        {
+            var list = new List<(string, int, int, int, bool)>();
+            if (!GlobalsOk) return list;
+            int entries = Math.Max(0, Math.Min(GInt(StoryMissionTable), 128));
+            for (int i = 0; i < entries; i++)
+            {
+                int b = StoryMissionTable + 1 + StoryMissionSize * i, rec = GInt(b + 1);
+                if (rec <= 0 || rec >= 771) continue;
+                int r = MissionRecords + 1 + 7 * rec;
+                list.Add((GlobalText(b + 3, 32), rec, GInt(r + 1), GInt(r) & 31, GInt(b + Net.MissionMarkers.MarkerField) != 0));
+            }
+            return list;
+        }
+
         // Testing ([Testing] MissionAutopilot): the pause menu's state, logged when it changes, so a test driving the
         // menus by keys can check each step from the log.
         static readonly uint PauseMenu = MISC.GET_HASH_KEY("pause_menu"), ReplayLauncher = MISC.GET_HASH_KEY("pause_menu_replay_launcher");

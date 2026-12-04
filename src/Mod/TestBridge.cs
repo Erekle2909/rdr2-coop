@@ -97,7 +97,7 @@ namespace RDR2Coop.Mod
             }
         }
 
-        static void RunCommand(string line, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo)
+        internal static void RunCommand(string line, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo)
         {
             var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0) return;

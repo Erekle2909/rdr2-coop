@@ -182,12 +182,30 @@ static class FakePlayer
     static int Main(string[] rawArgs)
     {
         var lifetime = Stopwatch.StartNew();
+        if (rawArgs.Contains("--live")) return RunLive(rawArgs);   // tools/ControlMode.cs (bots_live.py, story_sweeper.py)
         if (!rawArgs.Contains("--control-stdin")) return Run(rawArgs, null, lifetime);
         var input = new BotInput();
         var jobs = new BotJobs();
         int result;
         do { result = Run(rawArgs.Where(a => a != "--control-stdin").ToArray(), input, lifetime, jobs); } while (result == Reconnect);
         return result;
+    }
+
+    // --live: driven by JSON lines with game-side events (joined, notice, hit, shot, down/up, disconnect/reconnect):
+    //   FakePlayer <server> <port> <password> partner|owner --live [--name Bot1] [--model cs_charlessmith]
+    static int RunLive(string[] rawArgs)
+    {
+        string name = "Bot", model = "cs_charlessmith";
+        var pos = new List<string>();
+        for (int i = 0; i < rawArgs.Length; i++)
+        {
+            if (rawArgs[i] == "--live") continue;
+            if (rawArgs[i] == "--name" && i + 1 < rawArgs.Length) { name = rawArgs[++i]; continue; }
+            if (rawArgs[i] == "--model" && i + 1 < rawArgs.Length) { model = rawArgs[++i]; continue; }
+            pos.Add(rawArgs[i]);
+        }
+        if (pos.Count < 4) { Console.WriteLine("usage: FakePlayer <server> <port> <password> partner|owner --live [--name <n>] [--model <m>]"); return 1; }
+        return ControlMode.Run(pos[0], int.Parse(pos[1]), pos[2], pos[3] == "owner", name, ToolUtil.Joaat(model));
     }
 
     const int Reconnect = 2;

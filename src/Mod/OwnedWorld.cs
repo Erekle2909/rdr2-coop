@@ -59,6 +59,10 @@ namespace RDR2Coop.Mod
 
         public void ForceNext() => _forceNext = true;
 
+        public int LastCandidates { get; private set; }
+        public int LastSentPeds { get; private set; }
+        public int LastSentVehicles { get; private set; }
+
         // followers: the players showing our area, with their puppets here; everyone: every player's puppet here.
         public void Tick(ServerLink link, IDictionary<byte, Puppet> followers, IEnumerable<Puppet> everyone, IList<Vec3> followerPositions, long now, Func<byte, PoseFlags> poseOf = null)
         {
@@ -170,6 +174,7 @@ namespace RDR2Coop.Mod
             _sentPosture.Clear();
             foreach (int h in picked) _sentPosture[h] = (byHandle[h].Dead, byHandle[h].Ragdoll);
             var vehicles = pickedVehicles.Select(v => DescribeVehicle(v, now)).ToList();
+            LastCandidates = candidates.Count; LastSentPeds = picked.Count; LastSentVehicles = pickedVehicles.Count;   // the dev bridge's /state
             if (now - _lastCountLogMs > 30000)
             {
                 _lastCountLogMs = now;
