@@ -31,6 +31,7 @@ namespace RDR2Coop.Net
         Hogtied = 5,
         Fighting = 6,     // unarmed or melee brawling with the player Aim names (0.9.0-beta.8.7)
         Lassoed = 7,      // on the rope Lassoer holds (0.9.0-beta.8.7)
+        MissionCarcass = 8, // the dead rabbit required by the owner's current hunting1 objective
     }
 
     public struct EntityState
@@ -54,6 +55,7 @@ namespace RDR2Coop.Net
         public byte Lassoer;        // Action Lassoed: player id holding the rope, 255 = an NPC, 0 = none (0.9.0-beta.8.7)
 
         public bool Dead => (Flags & EntityFlags.Dead) != 0;
+        public bool MissionRabbit => Dead && Model == HuntingRabbitStow.RabbitModel && Action == EntityAction.MissionCarcass;
         public bool ProtectedFromHits => !Dead && (Flags & (EntityFlags.Protected | EntityFlags.PlayerHorse)) != 0;
 
         // The active saddle horse and the last mount can be different horses of the same breed.

@@ -1641,10 +1641,10 @@ namespace RDR2Coop.Mod
         readonly List<FfCheck> _ffChecks = new List<FfCheck>();
         readonly GuestCheckpointRetries _hostRetries = new GuestCheckpointRetries();
 
-        ushort StowedCopyId(byte partner, int handle)
+        ushort StowedCopyId(byte partner, int handle, bool includeOrdinary)
         {
-            if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var mirror) ? mirror.IdOfPed(handle) : (ushort)0;
-            return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle) : (ushort)0;
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var mirror) ? mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
+            return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
         }
 
         void CheckFriendlyFireLanded(Ped me, long now)

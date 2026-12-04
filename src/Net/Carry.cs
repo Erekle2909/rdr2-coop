@@ -77,6 +77,11 @@ namespace RDR2Coop.Net
         public static bool MatchesDestination(int? scriptedHorse, int actualHorse) =>
             actualHorse != 0 && scriptedHorse == actualHorse;
 
+        public static bool RequiredCargo(int phase, int? scriptedHorse, bool partyMember) =>
+            partyMember && phase == 3 && scriptedHorse.GetValueOrDefault() != 0;
+
+        public static bool AllowTransfer(bool carryingEnabled, bool missionRabbit) => carryingEnabled || missionRabbit;
+
         // The guest's stand-in stays where the owner dismounted. A nearby active/saddle horse can be a different animal.
         public static int StandInMount(int current, int lastRidden, int published)
         {
@@ -99,6 +104,13 @@ namespace RDR2Coop.Net
 
         public bool CanUseWaitingHorse(byte horseOwner, float distance) =>
             Handle != 0 && RabbitId != 0 && Owner != 0 && Owner == horseOwner && distance >= 0 && distance <= 5f;
+
+        // The general horse scan already sends native attachments on the stand-in when carrying is enabled.
+        public static bool TryHorseId(int horse, int waitingHorse, ushort worldId, bool generalScan, out ushort id)
+        {
+            id = horse == waitingHorse ? (ushort)0 : worldId;
+            return horse != 0 && (horse == waitingHorse ? !generalScan : id != 0);
+        }
     }
 
     public sealed class HuntingRabbitPins

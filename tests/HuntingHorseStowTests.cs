@@ -4,6 +4,42 @@ using RDR2Coop.Net;
 
 static partial class NetTests
 {
+    static void HuntingRabbitWithVisualsOff()
+    {
+        const uint rabbit = HuntingRabbitStow.RabbitModel;
+        var dead = new EntityState { Id = 45, Model = rabbit, Flags = EntityFlags.Dead | EntityFlags.Animal,
+                                     Action = EntityAction.MissionCarcass };
+        var chunk = Protocol.World(new WorldSnapshot { Seq = 1, Entities = new List<EntityState> { dead } }).Single();
+        var received = Protocol.Read(chunk, chunk.Length).World.Entities.Single();
+        Check(received.MissionRabbit, "the party can recognize the pinned native rabbit on its normal world stream");
+        received.Action = EntityAction.None;
+        Check(!received.MissionRabbit, "an ordinary corpse and an older owner's untagged rabbit do not use the exception");
+        received = dead; received.Flags = EntityFlags.Animal;
+        Check(!received.MissionRabbit, "the live animal is never a carcass target");
+        received = dead; received.Model = 123;
+        Check(!received.MissionRabbit, "a matching action cannot mark another model as the mission rabbit");
+        foreach (bool guestVisuals in new[] { false, true })
+        foreach (bool hostVisuals in new[] { false, true })
+        {
+            Check(HuntingRabbitStow.AllowTransfer(guestVisuals, dead.MissionRabbit)
+                && HuntingRabbitStow.AllowTransfer(hostVisuals, HuntingRabbitStow.RequiredCargo(3, 91, true)),
+                "the exact mission transfer is independent of both presentation settings");
+        }
+        Check(!HuntingRabbitStow.RequiredCargo(5, 91, true) && !HuntingRabbitStow.RequiredCargo(3, 0, true)
+            && !HuntingRabbitStow.RequiredCargo(3, null, true) && !HuntingRabbitStow.RequiredCargo(3, 91, false),
+            "late phase, different rabbit, unavailable horse or nonmember cannot bypass disabled carrying");
+        Check(!HuntingRabbitStow.AllowTransfer(false, false) && HuntingRabbitStow.AllowTransfer(true, false),
+            "ambient horse cargo still obeys the display setting");
+        Check(GuestRabbitPickup.TryHorseId(101, 101, 0, false, out var waiting) && waiting == 0
+            && !GuestRabbitPickup.TryHorseId(101, 101, 0, true, out _),
+            "a native waiting-horse attachment sends the stand-in form exactly once with either setting");
+        foreach (bool generalScan in new[] { false, true })
+            Check(GuestRabbitPickup.TryHorseId(202, 101, 19, generalScan, out var world) && world == 19
+                && !GuestRabbitPickup.TryHorseId(303, 101, 0, generalScan, out _)
+                && !GuestRabbitPickup.TryHorseId(0, 0, 0, generalScan, out _),
+                "only the actual waiting horse or an identified mirror can receive a picked-up mission rabbit");
+    }
+
     static void DisplayedHorseCargoPrompt()
     {
         var locked = new HashSet<int>();

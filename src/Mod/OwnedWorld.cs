@@ -392,7 +392,7 @@ namespace RDR2Coop.Mod
             }
 
             int tetherHolder = !c.Dead && Sync.Lasso ? PhysicsTether.HolderOf(h) : 0;
-            if (c.Dead) { }
+            if (c.Dead) e.Action = c.MissionCarcass ? EntityAction.MissionCarcass : EntityAction.None;
             else if (Sync.Lasso && (tetherHolder != 0 || PED.IS_PED_LASSOED(h)) && !PED.IS_PED_HOGTIED(h))
             {
                 // On someone's rope: who holds it (a player id, 255 = an NPC), so the copies

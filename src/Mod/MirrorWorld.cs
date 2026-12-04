@@ -34,6 +34,7 @@ namespace RDR2Coop.Mod
             public uint LookSig;
             public bool? Guarded;        // can't be hurt here (the owner's horse, a mission ally); null: not set yet
             public EntityAction Action;
+            public bool MissionRabbit;
             public uint Scenario;
             public bool Bound;           // migration: our own real ped, driven after the stream's copy — never deleted here
             public int OldMaxHealth;     // ... its real health pool, back on it when the loan ends
@@ -434,6 +435,7 @@ namespace RDR2Coop.Mod
                 if (!bound && PED.IS_PED_HUMAN(ped)) WEAPON.REMOVE_ALL_PED_WEAPONS(ped, true, true);   // animals keep their bite
             }
             if (Cutscenes.Scripted.Contains(m.Ped)) return;   // playing the host's cutscene here
+            m.MissionRabbit = e.MissionRabbit;
 
             // The owner's horse and a story mission's allies: shown, never hurt here, since the owner's game ignores
             // our hits on them (a copy we could kill only dropped and came back). Anyone else is damage-trapped.
@@ -939,11 +941,11 @@ namespace RDR2Coop.Mod
         // For the state we broadcast (which copy we sit in) and for seating
         // other players' puppets in the copies.
         public int HandleOf(ushort id) => _mirrors.TryGetValue(id, out var m) && Peds.Exists(m.Ped) && !ENTITY.IS_ENTITY_DEAD(m.Ped) ? m.Ped : 0;
-        public ushort IdOfPed(int handle)
+        public ushort IdOfPed(int handle, bool includeOrdinary = true)
         {
             if (!Peds.Exists(handle)) return 0;
             foreach (var entry in _mirrors)
-                if (entry.Value.Ped == handle) return entry.Key;
+                if (entry.Value.Ped == handle && HuntingRabbitStow.AllowTransfer(includeOrdinary, entry.Value.MissionRabbit)) return entry.Key;
             return 0;
         }
 
