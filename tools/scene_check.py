@@ -44,7 +44,7 @@ class Log:
 def pause_words(bot, secs):
     end = time.time() + secs
     while time.time() < end:
-        bot.send({"cmd": "pause", "enabled": True})
+        bot.send({"cmd": "notice", "kind": "Pause", "text": "1"})
         time.sleep(0.8)
 
 
@@ -75,7 +75,7 @@ def main():
         log = Log()
         pause_words(bot, 3)
         check("bot's pause pauses us outside scenes", log.wait("SceneBot paused the game, ours pauses too", 2))
-        bot.send({"cmd": "pause", "enabled": False})
+        bot.send({"cmd": "notice", "kind": "Pause", "text": "0"})
         check("bot's pause over: ours runs again", log.wait("ours runs again", 4))
         time.sleep(1)
 
@@ -84,7 +84,7 @@ def main():
         time.sleep(1.5)
         pause_words(bot, 4)
         held = "SceneBot paused the game, ours pauses too" in log.new()
-        bot.send({"cmd": "pause", "enabled": False})
+        bot.send({"cmd": "notice", "kind": "Pause", "text": "0"})
         b.call("POST", "/world/fade", {"out": "0"})
         check("no pause during a screen fade", not held, "the time scale was held at 0" if held else "")
         time.sleep(2)
