@@ -13,6 +13,9 @@ namespace RDR2Coop.Mod
 
         public static void Observe(Json j, uint intro, int introThreads, uint main, int mainThreads)
         {
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+                j.Key("processId").Num(process.Id);
+            j.Key("pauseMenu").Bool(HUD.IS_PAUSE_MENU_ACTIVE());
             var locals = ReadLocals(j, "intro", intro, introThreads, IntroWagon, IntroState, out string status);
             j.Key("introLocalsStatus").Str(status);
             if (locals != null)

@@ -190,6 +190,10 @@ namespace RDR2Coop.Mod
             return record > 0 && record < 771;
         }
 
+        // short_update.func_20/135 hold Story starts until respawn_dump_body finishes its movement exit.
+        internal static bool UncleSpawnPending => (GInt(1572864 + 3) & 4096) != 0
+            || SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("RESPAWN_DUMP_BODY")) > 0;
+
         internal static bool UncleOffersMission(Net.Vec3 marker)
         {
             return TryMud3Record(out int row, out int record) && GInt(row + Net.MissionMarkers.MarkerField) != 0

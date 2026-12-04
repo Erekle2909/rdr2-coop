@@ -156,6 +156,8 @@ namespace RDR2Coop.Mod
                     string choice = q.Q("choice", "");
                     if (choice != "accept" && choice != "decline") return Bad("expected choice=accept or choice=decline");
                     if (!_link.IAmHost || !_assist.Asking) return new DevBridge.Answer(409, DevHttp.Error("no guest mission marker offer"));
+                    if (choice == "accept" && _assist.WaitingForUncleSpawn)
+                        return new DevBridge.Answer(409, DevHttp.Error("finish the current spawn transition before waking Uncle"));
                     _assist.OnKey(choice == "accept" ? System.Windows.Forms.Keys.Y : System.Windows.Forms.Keys.N);
                     return Done("answered", 1);
                 case "/mission/replay": return MissionReplay(q);

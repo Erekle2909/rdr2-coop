@@ -36,6 +36,7 @@ namespace RDR2Coop.Mod
         readonly MarkerOffer _offer = new MarkerOffer();
         uint _offerParty;
         public bool Asking => _offer.Guest != 0;
+        public bool WaitingForUncleSpawn => Asking && _uncleOffer && MissionProbe.UncleSpawnPending;
         long _lastSay;
         bool _moving, _uncleOffer;
         readonly WakeConsent _wake = new WakeConsent();
@@ -80,6 +81,16 @@ namespace RDR2Coop.Mod
             if (partyId != _offerParty || !CanOffer) { _offer.Clear(); return; }
             if (!_offer.Validate(memberPosition(_offer.Guest), _sent, CoopScript.ToNet(Game.Player.Character.Position), now)) return;
             string guest = link.NameOf(_offer.Guest);
+            if (WaitingForUncleSpawn)
+            {
+                _offer.Defer();
+                if (now - _lastSay > 2500)
+                {
+                    _lastSay = now;
+                    Say($"Co-op: {guest} is waiting at Uncle. Walk a few steps to finish spawning first.");
+                }
+                return;
+            }
             if (_offer.Accepted)
             {
                 var marker = _offer.Marker;
@@ -176,11 +187,17 @@ namespace RDR2Coop.Mod
                 if (_wake.Guest != 0) { _wake.Clear(); return true; }
                 return _offer.Decline();
             }
-            return key == System.Windows.Forms.Keys.Y && _offer.Accept();   // moved from the tick, not inside the key handler
+            return key == System.Windows.Forms.Keys.Y && (WaitingForUncleSpawn || _offer.Accept());
         }
 
         unsafe void TickWake(uint partyId, Vec3? guest, long now)
         {
+            if (MissionProbe.UncleSpawnPending)
+            {
+                _wake.Clear();
+                Say("Co-op: finish spawning before waking Uncle.");
+                return;
+            }
             bool nearby = guest.HasValue && Vec3.Distance(guest.Value, _wakeSite) <= DefaultRadius + 4f;
             if (_wake.Expired(now) && nearby && CanOffer && MissionProbe.UncleOffersMission(_wakeSite))
                 Say("Co-op: focus on Uncle and choose Wake when his prompt appears.");

@@ -109,6 +109,72 @@ def marker_idle(sample):
             and not (sample.get("candidateFlags", 0) & 2048))
 
 
+def walk_focused_game(process_id):
+    import ctypes
+    from ctypes import wintypes
+    import winshot
+
+    u = winshot.user32
+    hwnd = winshot.find("Red Dead Redemption 2")
+    pid = wintypes.DWORD()
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value != process_id or u.GetForegroundWindow() != hwnd:
+        raise RuntimeError("The foreground window does not belong to the Story host that answered the bridge")
+    vk = ord("W")
+    if u.GetAsyncKeyState(vk) & 0x8000:
+        raise RuntimeError("The movement key is already held")
+    scan = u.MapVirtualKeyW(vk, 0)
+    u.keybd_event(vk, scan, 0, 0)
+    try:
+        until = time.monotonic() + .85
+        while time.monotonic() < until:
+            if u.GetForegroundWindow() != hwnd:
+                raise RuntimeError("The game lost focus during its spawn walk")
+            time.sleep(.025)
+    finally:
+        u.keybd_event(vk, scan, 2, 0)
+
+
+def clear_marker_spawn(site, record):
+    def snapshot():
+        handoff = call("GET", "/mission/mud3-handoff")
+        story = call("GET", "/mission/story")
+        offered = call("GET", "/mission/list")["offered"]
+        state = call("GET", "/state")
+        session, player, screen = state["session"], state["player"], state["screen"]
+        if (session["role"] != "host" or session["players"] != 1 or story["running"] or story["failScreen"]
+                or not marker_idle(handoff) or handoff["pauseMenu"] or not player["control"] or not player["visible"]
+                or player["dead"] or player["down"] or any(screen.get(k) for k in ("cutscene", "fadedOut", "fadingIn", "fadingOut", "loading"))):
+            raise RuntimeError("Uncle's spawn preflight requires the idle, playable solo Story host")
+        if not any(m["name"].lower() == "mudtown3" and math.dist(m["at"], site) < 1 for m in offered):
+            raise RuntimeError("Uncle's original mission marker is no longer offered")
+        if math.dist(player["pos"], site) <= 30:
+            raise RuntimeError("The host must stay more than 30 metres from Uncle until the guest arrives")
+        return handoff
+
+    initial = snapshot()
+    def gates(sample):
+        return sample["respawnRunning"], bool(sample["stageFlags"] & 4096)
+    before = gates(initial)
+    record(markerSpawnBefore=dict(respawnRunning=before[0], stageBit=before[1]))
+    if before == (False, False):
+        return
+    if before != (True, True):
+        raise RuntimeError("Spawn transition is only partially observed. Check it before starting the marker trial")
+    walk_focused_game(initial["processId"])
+    until = time.monotonic() + 12
+    while time.monotonic() < until:
+        sample = snapshot()
+        if sample["processId"] != initial["processId"]:
+            raise RuntimeError("The Story host process changed during spawn preflight")
+        if gates(sample) == (False, False):
+            record(markerSpawnAfter=dict(respawnRunning=False, stageBit=False, movementSeconds=.85))
+            return
+        time.sleep(.25)
+    raise RuntimeError("The native spawn transition did not finish after one movement input")
+
+
 def stop_marker(finished, baseline, record):
     cancelled = failed = False
     idle_since = None
@@ -182,6 +248,8 @@ def trial(seats, trace, entry):
     host, port, secret = server_args()
     if not ipaddress.ip_address(host).is_loopback:
         raise RuntimeError("Only the local test host is supported")
+    if entry == "marker":
+        clear_marker_spawn(site, record)
     queued = False
     try:
         with ExitStack() as stack:

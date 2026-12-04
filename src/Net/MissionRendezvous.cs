@@ -97,6 +97,8 @@ namespace RDR2Coop.Net
             return true;
         }
 
+        public void Defer() { Accepted = false; }  // keep the invitation, require a fresh answer once ready
+
         public bool Decline()
         {
             if (Guest == 0) return false;

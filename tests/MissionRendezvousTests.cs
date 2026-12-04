@@ -42,6 +42,9 @@ static class MissionRendezvousTests
                 check(!offer.Open(id, second, markers, away, 100) && offer.Guest == 2, "another marker cannot replace the first guest");
             check(offer.Accept() && !offer.Open(2, second, markers, away, 510)
                 && offer.Validate(nearby, markers, away, 520) && offer.Marker.Equals(site), "consent stays bound to the original marker");
+            offer.Defer();
+            check(!offer.Accepted && offer.Guest == 2 && offer.Validate(nearby, markers, away, 525) && offer.Accept(),
+                "a blocked spawn keeps the same guest invitation and requires fresh host consent");
             check(!offer.Validate(second, markers, away, 530) && !offer.Accepted && !offer.Accept(),
                 "walking off the marker cancels queued consent");
             check(offer.Open(2, nearby, markers, away, 540) && !offer.Validate(null, markers, away, 550), "disconnect cancels the prompt");
