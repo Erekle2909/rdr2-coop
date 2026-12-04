@@ -19,6 +19,18 @@ the server's relay.py together with the mod.
   use the same panel, and the party list no longer hides under the menu.
 - Note for anyone reading the code: the game's own player tags (HUD._CREATE_MP_GAMER_TAG_ON_ENTITY)
   look perfect and crash Story Mode (two crashes, 3 Dec), so the mod draws its own markers.
+- Fixes from the native UI audit:
+  - Long co-op notes stay readable: the game keeps a notification's text for the whole session now,
+    instead of it being freed 5 s after it was posted.
+  - A contest's countdown stays on one line in the notes box again; joins, call-offs and GO still
+    go by as the game's own notification.
+  - The question about bringing back your money, horse and items after leaving a host's story
+    without saving stays on screen and shows its Y / N (it was cut off before).
+  - Shared slow motion ignores the clocks' jitter: it starts only under x0.7 for 20 frames and ends
+    after three normal frames in a row, so a busy fight no longer slows every game.
+  - Name, room name, UPnP and PreferHost apply at your next host or join instead of after a restart,
+    and changing a setting in F10 updates the same setting on another tab.
+  - A crash while saving a setting can no longer leave a half-written RDR2Coop.ini.
 
 ## 0.9.0-beta.21.1 (beta, 3 Dec 2026) - protocol 14
 - Shared slow motion (off by default): one player's Dead Eye and weapon wheel slow every game;
