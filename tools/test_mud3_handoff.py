@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from unittest.mock import Mock, patch
@@ -50,6 +51,62 @@ class Mud3HandoffTest(unittest.TestCase):
         self.assertEqual(opening_deadline(275, True), "missed")
 
 
+class HostReleaseTest(unittest.TestCase):
+    def setUp(self):
+        self.guests = [Mock(id=i) for i in (2, 3, 4)]
+        self.record = Mock()
+
+    def rows(self, distances, sequence):
+        return [dict(id=g.id, hasState=True, stateSeq=sequence, heardAgeMs=15,
+                     pos=[distance, 0, 0], puppet=g.id + 100, puppetPos=[distance, 0, 0],
+                     puppetVisible=True, puppetAlpha=255, puppetFrozen=False, puppetDead=False,
+                     sceneStaged=False, puppetDist=distance) for g, distance in zip(self.guests, distances)]
+
+    def drive(self, frames, seats):
+        with patch.object(check.time, "sleep"):
+            check.check_host_release(self.guests[:seats - 1], 1, [0, 0, 0], Mock(side_effect=frames), self.record)
+        return [call.kwargs["hostStandInRelease"] for call in self.record.call_args_list]
+
+    def test_duo_trio_quad_inside_inclusive_boundary_need_no_bot_input(self):
+        for seats in (2, 3, 4):
+            with self.subTest(seats=seats):
+                self.record.reset_mock()
+                distances = [15, 4, 2][:seats - 1]
+                frames = [self.rows(distances, seq) for seq in (65535, 65535, 0)]
+                evidence = self.drive(frames, seats)
+                self.assertEqual([e["phase"] for e in evidence], ["beforeBotMove"])
+                self.assertTrue(evidence[0]["grouped"])
+                self.assertEqual([p["stateSeq"] for p in evidence[0]["peers"]], [0] * (seats - 1))
+                for guest in self.guests:
+                    guest.ask.assert_not_called()
+
+    def test_only_missing_seat_is_assisted_and_both_measurements_are_kept(self):
+        before = self.rows([15, 16, 3], 4)
+        before[1]["puppetFrozen"] = True
+        after = self.rows([15, 5, 3], 5)
+        after[1]["pos"] = [3, 3, 0]
+        frames = [self.rows([15, 16, 3], 3), before, after]
+        evidence = self.drive(frames, 4)
+        self.assertEqual([e["phase"] for e in evidence], ["beforeBotMove", "botMoveIssued", "afterBotMove"])
+        self.assertFalse(evidence[0]["grouped"])
+        self.assertTrue(evidence[0]["peers"][1]["puppetFrozen"])
+        self.assertEqual(evidence[0]["peers"][1]["puppetPos"], [16, 0, 0])
+        self.assertEqual(evidence[2]["assistedGuests"], [3])
+        self.assertTrue(evidence[2]["grouped"])
+        self.guests[1].ask.assert_called_once()
+        self.guests[0].ask.assert_not_called()
+        self.guests[2].ask.assert_not_called()
+
+    def test_stale_incomplete_and_foreign_samples_never_authorize_a_move(self):
+        start = self.rows([8], 4)
+        for changed in (dict(stateSeq=4), dict(heardAgeMs=8000), dict(id=4), dict(puppet=0),
+                        dict(puppetFrozen=None), dict(puppetPos=None)):
+            sample = dict(self.rows([8], 5)[0], **changed)
+            with self.subTest(changed=changed), patch.object(check.time, "monotonic", side_effect=[0, 0, 20]), self.assertRaises(RuntimeError):
+                self.drive([start, [sample]], 2)
+            self.guests[0].ask.assert_not_called()
+
+
 class MarkerCleanupTest(unittest.TestCase):
     def setUp(self):
         self.idle = dict(record=7, stageRecord=-1, flowState=1, candidateCount=4, candidateSlot=2, processId=45, pauseMenu=False,
@@ -58,7 +115,8 @@ class MarkerCleanupTest(unittest.TestCase):
         self.pending = dict(self.idle, introState=7, candidateFlags=2053)
         self.main = dict(self.idle, stageRecord=7, flowState=3, mainRunning=True, introRunning=False)
         self.calls = []
-        self.click = Mock(return_value=True)
+        self.cancel = Mock(return_value=True)
+        self.record = Mock()
 
     def drive(self, frames):
         frame = 0
@@ -83,8 +141,8 @@ class MarkerCleanupTest(unittest.TestCase):
             self.fail(path)
 
         with (patch.object(check, "call", call), patch.object(check.time, "sleep"),
-              patch.object(check.time, "monotonic", lambda: frame * 2), patch.object(check, "click_cancel_menu", self.click)):
-            check.stop_marker(12, self.idle, lambda **kwargs: None)
+              patch.object(check.time, "monotonic", lambda: frame * 2), patch.object(check, "request_cancel_menu", self.cancel)):
+            check.stop_marker(12, self.idle, self.record)
         return frame
 
     def test_delayed_main_after_guest_exit_is_cancelled_and_settled(self):
@@ -111,19 +169,30 @@ class MarkerCleanupTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_owned_fail_survives_named_thread_exit_and_revalidates_before_native_cancel(self):
-        self.click.side_effect = lambda pid, verify: pid == 45 and verify()
+        self.cancel.side_effect = lambda pid, verify: pid == 45 and verify()
         modal = (None, True, dict(self.main, mainRunning=False))
         self.drive([("mudtown3", False, self.main), modal, modal, (None, False, self.idle)])
         self.assertEqual(self.calls, [("/mission/fail", {"expectedMission": "mudtown3"})])
-        self.click.assert_called_once()
+        self.cancel.assert_called_once()
+        self.assertEqual([row.kwargs["markerCleanup"] for row in self.record.call_args_list],
+                         ["requested native Cancel Mission", "native cancellation settled"])
 
-    def test_unowned_fail_or_replaced_record_or_process_never_clicks(self):
+    def test_request_does_not_count_as_cleanup_while_the_menu_remains_open(self):
+        modal = (None, True, dict(self.main, mainRunning=False))
+        with self.assertRaisesRegex(RuntimeError, "marker cleanup unverified"):
+            self.drive([("mudtown3", False, self.main), modal])
+        self.cancel.assert_called_once()
+        last = self.record.call_args.kwargs
+        self.assertEqual(last["markerCleanup"], "unverified")
+        self.assertTrue(last["cancelRequested"] and last["failScreen"])
+
+    def test_unowned_fail_or_replaced_record_or_process_never_sends_cancel(self):
         modal = dict(self.main, mainRunning=False)
         for prefix, handoff in [([], modal), ([("mudtown3", False, self.main)], dict(modal, stageRecord=8)),
                                 ([("mudtown3", False, self.main)], dict(modal, processId=93))]:
             with self.subTest(handoff=handoff, prefix=prefix), self.assertRaisesRegex(RuntimeError, "cleanup"):
                 self.drive(prefix + [(None, True, handoff)])
-            self.click.assert_not_called()
+            self.cancel.assert_not_called()
 
     def test_requires_exact_fail_buttons_in_the_same_line(self):
         def word(text, x, y=10):
@@ -140,9 +209,59 @@ class MarkerCleanupTest(unittest.TestCase):
             window.user32.GetForegroundWindow.return_value = focus
             window.user32.GetWindowThreadProcessId.side_effect = lambda hwnd, out: setattr(out._obj, "value", pid)
             with patch.dict(sys.modules, winshot=window), self.assertRaisesRegex(RuntimeError, "foreground"):
-                check.click_cancel_menu(45, Mock(return_value=True))
+                check.request_cancel_menu(45, Mock(return_value=True))
             window.capture.assert_not_called()
             window.user32.mouse_event.assert_not_called()
+            window.user32.keybd_event.assert_not_called()
+
+    def test_cancel_holds_bound_control_and_releases_on_focus_loss(self):
+        words = [dict(text=word, x=x, y=10, width=40, height=14)
+                 for word, x in zip(("Retry", "Checkpoint", "Cancel", "Mission"), (10, 54, 180, 226))]
+        for case in ("normal", "lost focus", "changed offer", "held key", "no label"):
+            with self.subTest(case=case):
+                elapsed = 0
+                def sleep(duration):
+                    nonlocal elapsed
+                    elapsed += duration
+                window = Mock(last_method="dxgi")
+                window.find.return_value = 81
+                window.capture.return_value.width = 800
+                window.capture.return_value.height = 600
+                u = window.user32
+                u.GetForegroundWindow.side_effect = lambda: 99 if case == "lost focus" and elapsed >= .1 else 81
+                u.GetWindowThreadProcessId.side_effect = lambda hwnd, out: setattr(out._obj, "value", 45)
+                def rect(hwnd, out):
+                    out._obj.right, out._obj.bottom = 800, 600
+                    return 1
+                u.GetWindowRect.side_effect = rect
+                u.GetAsyncKeyState.return_value = 0x8000 if case == "held key" else 0
+                u.MapVirtualKeyW.return_value = 14
+                verify = Mock(return_value=case != "changed offer")
+                events = []
+                u.keybd_event.side_effect = lambda *args: events.append((args, elapsed))
+                with (patch.dict(sys.modules, winshot=window),
+                      patch.object(check.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                      patch.object(check.subprocess, "check_output", return_value=json.dumps(words if case != "no label" else [])),
+                      patch.object(check.time, "monotonic", lambda: elapsed), patch.object(check.time, "sleep", sleep)):
+                    if case in ("lost focus", "changed offer", "held key"):
+                        error = {"lost focus": "foreground", "changed offer": "offer changed", "held key": "already held"}[case]
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            check.request_cancel_menu(45, verify)
+                    else:
+                        self.assertEqual(check.request_cancel_menu(45, verify), case == "normal")
+                if case in ("normal", "lost focus"):
+                    verify.assert_called_once_with()
+                    u.GetAsyncKeyState.assert_called_once_with(0x08)
+                    self.assertEqual([args for args, _ in events], [(0x08, 14, 0, 0), (0x08, 14, 2, 0)])
+                    held = events[1][1] - events[0][1]
+                    if case == "normal":
+                        self.assertAlmostEqual(held, 1.6, delta=.026)
+                    else:
+                        self.assertLess(held, 1.6)
+                else:
+                    self.assertEqual(events, [])
+                u.mouse_event.assert_not_called()
+                u.SetCursorPos.assert_not_called()
 
 
 if __name__ == "__main__":

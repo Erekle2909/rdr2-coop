@@ -17,6 +17,7 @@ import time
 import rdr2_mcp as bridge
 from bots_live import server_args
 from observe_mud3_guest import opening_wagon_goal, same_goals
+from observe_mud3_standins import visible
 from test_bot_control import Bot
 
 UNCLE = (-99.075, -26.204, 96.044)
@@ -82,6 +83,55 @@ def opening_deadline(elapsed, ready):
     if elapsed >= 200:
         return "missed"
     return None
+
+
+def check_host_release(guests, host_id, host_pos, roster, record):
+    """Measure the native host stand-ins before issuing any relay guest movement."""
+    fields = ("id", "stateSeq", "heardAgeMs", "pos", "puppet", "puppetPos", "puppetDist",
+              "puppetVisible", "puppetAlpha", "puppetFrozen", "puppetDead", "sceneStaged")
+    previous = {row["id"]: row.get("stateSeq") for row in roster()}
+    targets = {}
+
+    def measure():
+        rows = {p["id"]: p for p in roster()}
+        peers = []
+        for guest in guests:
+            p = rows.get(guest.id, {})
+            if not (p.get("hasState") and isinstance(p.get("stateSeq"), int) and p.get("puppet", 0) > 0
+                    and 0 <= p.get("heardAgeMs", -1) <= 1000 and all(p.get(k) is not None for k in fields)
+                    and all(len(p[k]) == 3 and all(math.isfinite(n) for n in p[k]) for k in ("pos", "puppetPos"))
+                    and math.isfinite(p["puppetDist"]) and p["puppetDist"] >= 0):
+                return None
+            if p["stateSeq"] == previous.setdefault(guest.id, p["stateSeq"]):
+                return None
+            peer = {key: p[key] for key in fields}
+            peer["grouped"] = (visible(p) and p["puppetFrozen"] is False and p["sceneStaged"] is False
+                               and p["puppetDist"] <= 15)
+            peers.append(peer)
+        return dict(peers=peers, grouped=all(p["grouped"] for p in peers))
+
+    before = wait(measure, 6, "No fresh post-intro host observation for every relay guest before movement")
+    record(hostStandInRelease=dict(phase="beforeBotMove", **before))
+    if before["grouped"]:
+        return
+    previous.update({p["id"]: p["stateSeq"] for p in before["peers"]})
+    for index, (g, peer) in enumerate(zip(guests, before["peers"])):
+        if not peer["grouped"]:
+            x, y, z = host_pos
+            target = (x + 2 + index, y + 3, z)
+            if not g.ask("move", owner=host_id, x=target[0], y=target[1], z=target[2]).get("ok"):
+                raise RuntimeError(f"Relay guest {g.id} rejected the grouping move")
+            targets[g.id] = target
+
+    def assisted():
+        sample = measure()
+        if sample and sample["grouped"] and all(math.dist(p["pos"], targets[p["id"]]) <= 1
+                for p in sample["peers"] if p["id"] in targets):
+            return sample
+
+    record(hostStandInRelease=dict(phase="botMoveIssued", targets=targets))
+    after = wait(assisted, 12, "Host stand-ins failed to group after the relay guests' movement")
+    record(hostStandInRelease=dict(phase="afterBotMove", assistedGuests=list(targets), **after))
 
 
 def stop_replay(finished, mission="mudtown3"):
@@ -206,7 +256,7 @@ def cancel_button(words):
     return label("cancel", "mission") if label("retry", "checkpoint") else None
 
 
-def click_cancel_menu(process_id, verify):
+def request_cancel_menu(process_id, verify):
     import ctypes
     from ctypes import wintypes
     import winshot
@@ -239,26 +289,21 @@ def click_cancel_menu(process_id, verify):
     if ((frame.width, frame.height) != (rect.right - rect.left, rect.bottom - rect.top)
             or not (0 <= x < frame.width and 0 <= y < frame.height)):
         raise RuntimeError("MUD3 fail-menu viewport changed")
-    if u.GetAsyncKeyState(1) & 0x8000:
-        raise RuntimeError("Mouse button is already held")
-    previous = wintypes.POINT()
-    u.GetCursorPos(ctypes.byref(previous))
+    if not verify():
+        raise RuntimeError("MUD3 Cancel Mission offer changed during recognition")
+    focused()
+    backspace = 0x08
+    if u.GetAsyncKeyState(backspace) & 0x8000:
+        raise RuntimeError("Backspace is already held")
+    scan = u.MapVirtualKeyW(backspace, 0)
+    u.keybd_event(backspace, scan, 0, 0)
     try:
-        u.SetCursorPos(rect.left + x, rect.top + y)
-        time.sleep(.15)
-        if not verify():
-            raise RuntimeError("MUD3 Cancel Mission offer changed during recognition")
-        focused()
-        u.mouse_event(2, 0, 0, 0, 0)
-        try:
-            until = time.monotonic() + 1.3
-            while time.monotonic() < until:
-                focused()
-                time.sleep(.025)
-        finally:
-            u.mouse_event(4, 0, 0, 0, 0)
+        until = time.monotonic() + 1.6
+        while time.monotonic() < until:
+            focused()
+            time.sleep(.025)
     finally:
-        u.SetCursorPos(previous.x, previous.y)
+        u.keybd_event(backspace, scan, 2, 0)
     return True
 
 
@@ -297,9 +342,9 @@ def stop_marker(finished, baseline, record):
             def verify():
                 return same_cancel_menu(call("GET", "/mission/story"), call("GET", "/mission/mud3-handoff"),
                                         call("GET", "/state"), finished, binding, choices)
-            if click_cancel_menu(binding[0], verify):
+            if request_cancel_menu(binding[0], verify):
                 cancelled = True
-                record(markerCleanup="selected native Cancel Mission", message=choices["message"], stageRecord=binding[4])
+                record(markerCleanup="requested native Cancel Mission", message=choices["message"], stageRecord=binding[4])
         elif (solo and owns_stage and not failed and not cancelled and not story["failScreen"]
               and not (screen["cutscene"] or screen["fadedOut"] or screen["loading"] or me["down"] or me["dead"])):
             selected = call("POST", "/mission/fail", args)
@@ -315,7 +360,7 @@ def stop_marker(finished, baseline, record):
                    and (same_flow or cancelled) and not (screen["cutscene"] or screen["loading"] or screen["fadedOut"]
                                                          or me["down"] or me["dead"]) and me["control"] and me["visible"])
         last = dict(running=running, failScreen=story["failScreen"], solo=solo, handoff=handoff,
-                    sameFlow=same_flow, cancelAcknowledged=cancelled, hostControl=me["control"])
+                    sameFlow=same_flow, cancelRequested=cancelled, hostControl=me["control"])
         now = time.monotonic()
         if settled:
             if idle_since is None:
@@ -469,15 +514,7 @@ def trial(seats, trace, entry):
                 record(openingFailure=str(exc), **detail)
                 raise RuntimeError(f"{exc}. Last observations: {json.dumps(detail)}") from exc
             wagon_goals = after["mission"]["objectives"]
-            x,y,z = after["player"]["pos"]
-            for index,g in enumerate(guests):
-                g.ask("move", owner=session["hostId"], x=x+2+index, y=y+3, z=z)
-
-            def beside_host():
-                other = roster()
-                return len(other) == len(guests) and all(p.get("puppetVisible") and p.get("puppetDist", 100) < 15 for p in other)
-
-            wait(beside_host, 12, "A guest failed to reappear beside the host after the intro")
+            check_host_release(guests, session["hostId"], after["player"]["pos"], roster, record)
             # All party members go down so the game can present its own fail menu.
             for g in guests:
                 g.ask("down")
