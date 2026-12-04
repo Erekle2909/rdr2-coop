@@ -15,6 +15,7 @@ static partial class NetTests
     {
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("world gate: no spawning while the story swaps or a loading screen is up", () => WorldGateTests.Run(Check));
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
         Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));

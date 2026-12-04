@@ -966,6 +966,11 @@ namespace RDR2Coop.Mod
                 // without it would keep the companion's look in the guest's story.
                 _hostWorld.ChangingStory || !_hostWorld.InHostStory, now);
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
+            // The world being rebuilt (story swap, loading screen): nothing of ours is made or steered until it settles.
+            int gate = Peds.Gate.Update(now, HostWorld.Swapping || DLC.GET_IS_LOADING_SCREEN_ACTIVE());
+            if (gate != 0 && _link.State == LinkState.Connected)
+                Log(gate < 0 ? $"world gate: closed ({(HostWorld.Swapping ? "story swap" : "loading screen")}): no copies or stand-ins made until the world settles"
+                             : "world gate: open again");
             SceneQuiet.Update(_party.Blacked, hostInScene);   // before PauseAll and SlowMo: no time scale of ours between scenes
             PauseAll.Tick(_link, now);   // first: a partner's pause holds the time scale at 0, and nothing after it sets one
             NoSlowMo.Tick();   // only with SharedSlowMotion=No
@@ -974,6 +979,7 @@ namespace RDR2Coop.Mod
             EnrageGuest.Tick(_link.State == LinkState.Connected && !_link.IAmHost && _link.Roster.Count > 1, now);
 #endif
             if (_link.State != LinkState.Connected) return;
+            if (!Peds.Gate.Open) return;   // see the gate above: a CREATE_PED mid-restore aborted the script (4 Dec)
 
             var me = Game.Player.Character;
             if (me == null || !me.Exists()) return;
