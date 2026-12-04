@@ -6,6 +6,8 @@ The baseline is fork main `294c1a9` (beta.26). PR #25 at `f9218f6` supplies the 
 
 ## What was observed
 
+One continuous duo playthrough can supply evidence for many rows. At each objective, record the guest action, the host's native objective change, and the result on both screens. Run automated regressions for shared behaviors such as guest damage, carrying, cutscene exit and checkpoint restoration. Use a separate replay when a mission introduces a new objective rule, a party-size issue appears, or an existing check fails. A deliberate party wipe belongs in a checkpoint or failure test. Mission completion and cutscene visibility can be observed during ordinary play.
+
 | ID | Environment and outcome | Limits of the observation |
 |---|---|---|
 | A | Beta.25, native host and one bot. `mudtown2` ended after 358 s with 3 scene transitions, 900 guest cutscene notices and 0 watchdog alerts. The host's first sample after each scene showed the partner visible at alpha 255, 1.0–1.1 s after the preceding sample. The first `hunting1` run lost the bridge at 391 s with the game still running. | Failure to maintain telemetry interrupted the first hunting run. The successful brawl replay establishes host progression. Guest hit attribution, guest visuals and who advanced each objective remain open. |
@@ -76,7 +78,7 @@ The entity and goal columns record the presence of script-specific entries on th
 | `sean1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
 | `bounty1` | yes | yes | U | U | U | U | One test save had no replayable record for this script. |
 | `reverend1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
-| `hunting1` | yes | yes | U | Partial B/J/L, pending C/M | Partial A/B | U | Arthur's earlier bow kill and carry completed the objective. The waiting horse now permits a guest carrying the replicated rabbit to use Stow even when another carcass is displayed. Guest credit requires the host to confirm the guest's fatal hit and the same carcass to enter the tracked horse's cargo as the rabbit objective advances from stage 3 to 5. [Guest stow check](../tools/guest_stow_check.py) · [Cargo prompt regression](../tests/HuntingHorseStowTests.cs) |
+| `hunting1` | yes | yes | U | Partial B/J/L, pending C/M/O | Partial A/B | U | Arthur's earlier bow kill and carry completed the objective. The guest can use the waiting horse's Stow prompt while another carcass is displayed. The host and guest can track required cargo with carry visuals disabled. A guest who takes the same rabbit back can make a fresh stow attempt. These fixes passed regression tests. Live proof still requires the guest's fatal hit and the same carcass entering the tracked horse's cargo as the script advances from stage 3 to 5. [Guest stow check](../tools/guest_stow_check.py) · [Cargo regressions](../tests/HuntingHorseStowTests.cs) |
 | `feud1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
 | `grays1` | yes | yes | U | U | U | U | — |
 | `grays2` | yes | yes | U | U | U | U | — |
