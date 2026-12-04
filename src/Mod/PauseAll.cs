@@ -45,7 +45,7 @@ namespace RDR2Coop.Mod
         {
             bool connected = link.State == LinkState.Connected && link.Roster.Count > 1;
             bool ourMenu = HUD.IS_PAUSE_MENU_ACTIVE();
-            BeaconTick(link, connected && On && !DLC.GET_IS_LOADING_SCREEN_ACTIVE() && !Cutscenes.Playing, ourMenu);
+            BeaconTick(link, connected && On && !DLC.GET_IS_LOADING_SCREEN_ACTIVE() && !Cutscenes.Playing && !SceneQuiet.Now, ourMenu);   // a stall in a scene or a fade is a load, not our menu
             if (!On)
             {
                 if (_sent && connected) link.SendNotice(Protocol.Broadcast, NoticeKind.Pause, PauseShare.Format(false));
@@ -71,7 +71,7 @@ namespace RDR2Coop.Mod
             else { _sent = false; _share.Clear(); }
 
             if (_share.Expire(now) > 0) CoopScript.Log("pause: no word from a pausing player for 3 s, ours runs on");
-            bool hold = connected && _share.Any && !ourMenu && !Cutscenes.Playing && !DLC.GET_IS_LOADING_SCREEN_ACTIVE();
+            bool hold = connected && _share.Any && !ourMenu && !Cutscenes.Playing && !DLC.GET_IS_LOADING_SCREEN_ACTIVE() && !SceneQuiet.Now;
             if (hold)
             {
                 if (!Paused)
@@ -83,7 +83,7 @@ namespace RDR2Coop.Mod
                 MISC.SET_TIME_SCALE(0f);
                 Ui.Text(_line, 0.5f - _line.Length * 0.00875f * 0.55f, 0.45f, 0.55f, Color.FromArgb(255, 235, 225, 200));
             }
-            else Resume(_share.Any ? "held back (our menu, a cutscene or a loading screen)" : "everyone's back");
+            else Resume(_share.Any ? "held back (our menu, a cutscene, a fade or a loading screen)" : "everyone's back");
         }
 
         // On the game's tick: the beacon's view of us, and the "0" after a stall it covered.

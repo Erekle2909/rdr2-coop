@@ -52,6 +52,9 @@ namespace RDR2Coop.Mod
             public uint AppliedMountLook;
             public int AppliedMountHorse;
             public bool CutsceneHid;
+            public long ShownCheckMs;      // ShowStandIn: when we last looked whether their stand-in is still on screen
+            public int ReShown;            // ...and how often in a row it had to be shown again
+            public int Rebuilds, ShownLogs;
         }
 
         const int WeaponSlowRetryMs = 10000;   // a weapon the stand-in won't take (#7): retried this often after 5 s of misses
@@ -963,6 +966,7 @@ namespace RDR2Coop.Mod
                 // without it would keep the companion's look in the guest's story.
                 _hostWorld.ChangingStory || !_hostWorld.InHostStory, now);
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
+            SceneQuiet.Update(_party.Blacked, hostInScene);   // before PauseAll and SlowMo: no time scale of ours between scenes
             PauseAll.Tick(_link, now);   // first: a partner's pause holds the time scale at 0, and nothing after it sets one
             NoSlowMo.Tick();   // only with SharedSlowMotion=No
             SlowMo.Tick(_link, now);
@@ -1276,6 +1280,8 @@ namespace RDR2Coop.Mod
                         st.MountHeading, !VEHICLE.IS_THIS_MODEL_A_BOAT(ENTITY.GET_ENTITY_MODEL(vehicle)),
                         VEHICLE.IS_DRAFT_VEHICLE(vehicle), r.Puppet.Handle, ref r.LastDriveMs, now);
                 }
+                if (now - r.ShownCheckMs > 1000) { r.ShownCheckMs = now; ShowStandIn(r, kv.Key); }
+                if (r.Puppet == null) continue;   // rebuilt: a new stand-in next tick
                 Trace($"puppet {kv.Key}: catch hits");
                 puppets[kv.Key] = r.Puppet;
             }
@@ -1974,6 +1980,37 @@ namespace RDR2Coop.Mod
                 ENTITY.SET_ENTITY_COORDS(mover, new Vector3(at.X, at.Y, z + 0.5f), false, false, false, false);
             CAM.DO_SCREEN_FADE_IN(600);
             Say("Co-op: travelled to " + name);
+        }
+
+        // A partner's stand-in that something else hid stays hidden for good: a tester's guest was gone from the host's
+        // screen after mudtown2's last cutscene (4 Dec), fast travel didn't bring them back and only a restart of the
+        // guest's game did (a new stand-in). Nothing of ours hides it there (only a guest hides its partners for a
+        // cutscene, and a companion the guest plays hides it on purpose), so the mission or the game's cutscene did.
+        // Checked once a second outside scenes, fades and loading: shown again; hidden again three times in a row, rebuilt.
+        void ShowStandIn(Remote r, byte id)
+        {
+            if (r.Puppet == null || !r.Puppet.Exists || SceneQuiet.Now || r.CutsceneHid || MissionCompanion.Playing.Contains(id)) return;
+            int ped = r.Puppet.Handle, horse = r.Puppet.HorseHandle;
+            bool pedHidden = !ENTITY.IS_ENTITY_VISIBLE(ped) || ENTITY.GET_ENTITY_ALPHA(ped) < 255;
+            bool horseHidden = Peds.Exists(horse) && (!ENTITY.IS_ENTITY_VISIBLE(horse) || ENTITY.GET_ENTITY_ALPHA(horse) < 255);
+            if (!pedHidden && !horseHidden) { r.ReShown = 0; return; }
+            if (++r.ReShown > 3 && r.Rebuilds < 3)   // something keeps hiding it: a new one (three times at most)
+            {
+                r.Rebuilds++;
+                Log($"{_link.NameOf(id)}'s stand-in keeps going out of sight: rebuilt ({r.Rebuilds} of 3)");
+                r.Puppet.Delete();
+                r.Puppet = null;
+                r.ReShown = 0;
+                return;
+            }
+            if (r.ShownLogs++ < 20) Log($"{_link.NameOf(id)}'s stand-in was out of sight (stand-in hidden {pedHidden}, its horse hidden {horseHidden}): shown again");
+            foreach (int h in new[] { ped, horse })
+            {
+                if (!Peds.Exists(h)) continue;
+                ENTITY.RESET_ENTITY_ALPHA(h);
+                ENTITY.SET_ENTITY_VISIBLE(h, true);
+                ENTITY.SET_ENTITY_COLLISION(h, true, true);
+            }
         }
 
         static void SetPuppetHidden(Puppet p, bool hidden)
