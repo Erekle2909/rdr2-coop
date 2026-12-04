@@ -149,7 +149,7 @@ namespace RDR2Coop.Mod
             KeyDown += OnKeyDown;
             Aborted += OnAborted;
 
-            Log($"RDR2 Co-op (Erekle fork) {BuildInfo.Version} (protocol {Protocol.Version}), ScriptHookRDR2DotNet {typeof(Script).Assembly.GetName().Version}, {Environment.OSVersion}");
+            Log($"RDR2 Co-op (enzoCayetano fork) {BuildInfo.Version} (protocol {Protocol.Version}), ScriptHookRDR2DotNet {typeof(Script).Assembly.GetName().Version}, {Environment.OSVersion}");
             try { Start(); }
             catch (Exception e) { Log("start failed: " + e); _status = "Co-op couldn't start: " + e.Message + " (details in scripts\\RDR2Coop.log)"; }
         }
@@ -239,7 +239,7 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.RollbackLabel, () => { if (_hostWorld?.InHostStory != true) { if (_browser.IsOpen) _browser.Toggle(); _updater?.Rollback(); } }, MenuExtra.More, () => _updater?.RollbackHelp));
 #endif
             ServerBrowser.Extras.Add(new MenuExtra(() => _logs?.MenuLabel, () => _logs?.Toggle(), MenuExtra.More, () => "Sends your co-op logs to the developer so bugs get found and fixed sooner. Addresses and folders are removed first. Enter switches it on or off."));
-            ServerBrowser.Extras.Add(new MenuExtra(() => "Save logs to the Desktop", SaveLogs, MenuExtra.More, () => "Puts the co-op logs in a zip on your Desktop, to attach when you report a problem (github.com/Erekle2909/rdr2-coop/issues). Addresses and folders are removed first; your settings and password aren't included."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => "Save logs to the Desktop", SaveLogs, MenuExtra.More, () => "Puts the co-op logs in a zip on your Desktop, to attach when you report a problem (github.com/enzoCayetano/rdr2-coop/issues). Addresses and folders are removed first; your settings and password aren't included."));
             Contests.Register("race", () => new Race(), Races.Setup, Races.View);
             Contests.Register("hunting", () => new Hunting(), Hunts.Setup, Hunts.View);
             Contests.Register("shooting", () => new Shooting(), Shootings.Setup, Shootings.View);
@@ -270,9 +270,8 @@ namespace RDR2Coop.Mod
                 _updatedNotice = upNotice;
                 Log(upNotice);
             }
-            _updater = new Updater(dll,
-                                   !ini.Get("Coop", "UpdateCheck", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase),
-                                   !ini.Get("Coop", "AutoUpdate", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase));
+            // Updates are installed by hand in this fork, so the updater never checks or installs.
+            _updater = new Updater(dll, false, false);
             var to = ini.Get("Testing", "TravelTo", "-283,790,118").Split(',');
             _travelTo = to.Length == 3 && float.TryParse(to[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tx)
                 && float.TryParse(to[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ty)
@@ -371,7 +370,7 @@ namespace RDR2Coop.Mod
                 if (!desktop) dir = Path.Combine(game, "scripts");
                 string zip = Path.Combine(dir, LogBundle.FileName(DateTime.Now));
                 Log("saving the logs to " + zip);
-                int n = LogBundle.Write(game, zip, $"RDR2 Co-op (Erekle fork) {BuildInfo.Version} ({LogSender.Build}), saved {DateTime.Now:yyyy-MM-dd HH:mm}");
+                int n = LogBundle.Write(game, zip, $"RDR2 Co-op (enzoCayetano fork) {BuildInfo.Version} ({LogSender.Build}), saved {DateTime.Now:yyyy-MM-dd HH:mm}");
                 Log(n == 0 ? "no logs to save" : $"saved {n} log(s)");
                 Say(n == 0 ? "Co-op: no logs to save yet"
                     : "Co-op: logs saved to " + (desktop ? "your Desktop" : "the game's scripts folder") + " as " + Path.GetFileName(zip));

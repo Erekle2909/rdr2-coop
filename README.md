@@ -1,5 +1,7 @@
 # RDR2 Co-op (Erekle fork)
 
+This fork is based on [Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21.
+
 **Play Red Dead Redemption 2's story mode with up to 3 friends.** Join the host's world and
 story missions: ride together, fight side by side, join mission parties and revive each other.
 Unofficial mod, early beta. Built on ScriptHookRDR2DotNet V2, so it runs alongside other

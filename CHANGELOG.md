@@ -3,6 +3,10 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.21.1 (beta, 3 Dec 2026) - protocol 14
+- This fork installs updates and keeps logs by hand: no update check, no automatic install
+  and no default log upload address.
+
 ## 0.9.0-beta.21 (beta, 4 Dec 2026) - protocol 14
 - Dropped connections: a guest now waits 10 s of silence before leaving the session (was
   5 s) and the server 15 s (was 10 s), so a link that goes quiet for a few seconds rides it
