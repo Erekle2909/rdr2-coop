@@ -120,7 +120,7 @@ def main():
         step("a rabbit near the guest", True, id=target["id"], dist=target["dist"], flags=target["flags"])
         say(f"the guest shoots a rabbit ({target['dist']:.0f} m).")
         n = len(bot.events)
-        bot.send({"cmd": "shoot", "target": str(target["id"]), "damage": 1000, "head": True})
+        bot.send({"cmd": "shoot", "target": str(target["id"]), "damage": 1000})
         dead = False
         for _ in range(20):
             time.sleep(1)
