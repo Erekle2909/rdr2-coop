@@ -134,6 +134,19 @@ namespace RDR2Coop.Mod
             }) { IsBackground = true, Name = "RDR2Coop.Browser" }.Start();
         }
 
+        // Every feature row's label now, once after a setting changes: the same setting can sit on another tab
+        // (friendly fire is in Settings and on Session), whose row kept the text copied when the menu opened.
+        // Not read while drawing: the contest row also records what it said, so a stale one can't quit a contest.
+        void RefreshLabels()
+        {
+            var rooms = _rooms;
+            if (rooms == null) return;
+            int errors = 0;
+            foreach (var r in rooms)
+                if (r.Extra >= 0 && r.Extra < Extras.Count)
+                    r.Name = SafeLabel(Extras[r.Extra].Label, $"extra {r.Extra}", ref errors) ?? r.Name;
+        }
+
         // True when the key was for the browser (the game shouldn't act on it).
         public bool OnKey(Keys key)
         {
@@ -159,10 +172,9 @@ namespace RDR2Coop.Mod
                     if (room.Party) { Close(); RunAction(_toggleParty, "party"); return true; }
                     if (room.Extra >= 0 && room.Extra < Extras.Count && Extras[room.Extra].KeepOpen)
                     {
-                        // A setting: it changes in place, so the menu stays open and the row reads the new value.
-                        var extra = Extras[room.Extra];
-                        RunAction(extra.Act, $"extra {room.Extra}");
-                        room.Name = extra.Label();
+                        // A setting: it changes in place, so the menu stays open and the rows read the new value.
+                        RunAction(Extras[room.Extra].Act, $"extra {room.Extra}");
+                        RefreshLabels();
                         return true;
                     }
                     if (room.Extra >= 0) { Close(); if (room.Extra < Extras.Count) RunAction(Extras[room.Extra].Act, $"extra {room.Extra}"); return true; }

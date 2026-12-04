@@ -122,6 +122,7 @@ static class NetTests
         Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
+        Run("ini: saved through a spare file, and still saved while another program reads it", IniSetFile);
         Run("built-in server answers padded browser queries only", BrowserQuery);
         Run("law: crime and lawmen hashes are the game's own names", LawHashes);
         Run("law: who gets charged with what", LawCharges);
@@ -2029,6 +2030,29 @@ static class NetTests
         string w = Ini.Apply(k, "Convenience", new System.Collections.Generic.Dictionary<string, string> { { "Chat", "No" }, { "Ping", "No" } });
         Check(Ini.Parse(w).Get("Keys", "Chat", "") == "T" && Ini.Parse(w).Get("Keys", "Ping", "") == "P", "a [Keys] line of the same name stays");
         Check(Ini.Parse(w).Get("Convenience", "Chat", "") == "No" && Ini.Parse(w).Get("Convenience", "Ping", "") == "No", "both set in [Convenience]");
+    }
+
+    static void IniSetFile()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-ini-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string path = System.IO.Path.Combine(dir, "RDR2Coop.ini");
+            var name = new System.Collections.Generic.Dictionary<string, string> { { "Name", "Arthur" } };
+            Ini.Set(path, "Coop", name);
+            Check(Ini.Load(path).Get("Coop", "Name", "") == "Arthur", "a missing file is made");
+            System.IO.File.WriteAllText(path, "; mine\r\n[Coop]\r\nName=Bob\r\n");
+            System.IO.File.WriteAllText(path + ".tmp", "left by a crash");
+            Ini.Set(path, "Coop", name);
+            Check(System.IO.File.ReadAllText(path) == "; mine\r\n[Coop]\r\nName=Arthur\r\n", "replaced, comments kept");
+            Check(!System.IO.File.Exists(path + ".tmp"), "no spare file left");
+            name["Name"] = "John";
+            using (new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite))
+                Ini.Set(path, "Coop", name);
+            Check(Ini.Load(path).Get("Coop", "Name", "") == "John" && !System.IO.File.Exists(path + ".tmp"), "saved while open elsewhere");
+        }
+        finally { System.IO.Directory.Delete(dir, true); }
     }
 
     static void UpdateSignature()

@@ -155,6 +155,15 @@ namespace RDR2Coop.Mod
             catch (Exception e) { Log("start failed: " + e); _status = "Co-op couldn't start: " + e.Message + " (details in scripts\\RDR2Coop.log)"; }
         }
 
+        // Read at start and after each change in F10 > Settings; a running session keeps what it joined with.
+        void LoadHosting(Ini ini)
+        {
+            _name = ini.Get("Coop", "Name", Environment.UserName);
+            _roomName = ini.Get("Coop", "RoomName", _name + "'s game");
+            _upnpOn = !ini.Get("Coop", "UPnP", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
+            _preferHost = ini.Get("Coop", "PreferHost", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
+        }
+
         void Start()
         {
             // The game runs .NET with SSL 3 and TLS 1.0 only (seen under Proton; Windows without strong
@@ -167,20 +176,17 @@ namespace RDR2Coop.Mod
             if (!File.Exists(iniPath)) Log("settings file not found next to the game or in scripts\\; using defaults");
             var ini = Ini.Load(iniPath);
             _iniPath = iniPath;
-            string name = ini.Get("Coop", "Name", Environment.UserName);
+            LoadHosting(ini);
             string server = ini.Get("Coop", "Server", "127.0.0.1");
             int port = ini.Get("Coop", "Port", ServerLink.DefaultPort);
             if (ServerLink.ValidPort(port) != port) { Log($"Port={port} isn't a port (1-65535): using {ServerLink.DefaultPort}"); port = ServerLink.DefaultPort; }
             string password = ini.Get("Coop", "Password", "");
-            bool preferHost = ini.Get("Coop", "PreferHost", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
             string appearAs = ini.Get("Coop", "AppearAs", "");
             string listServer = RoomList.ListServerFrom(ini.Get("Coop", "ListServer", ""), DefaultListServer, out string listNote);
             if (listNote != null) Log(listNote);
             _listServer = listServer;
             _public = ini.Get("Coop", "Public", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
-            _upnpOn = !ini.Get("Coop", "UPnP", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
             Punch.Enabled = !ini.Get("Coop", "HolePunch", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
-            _roomName = ini.Get("Coop", "RoomName", name + "'s game");
             bool runServer = ini.Get("Coop", "RunServer", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
             _shareAddress = ini.Get("Coop", "ShareAddress", "").Trim();
             // Server= may carry its port (Playit's name.ply.gg:12345): that port wins over Port=.
@@ -282,6 +288,7 @@ namespace RDR2Coop.Mod
                 () => "The character your partners see. You still see yourself as usual. Outfits are only copied for your own character."));
             SettingsTab.Register(_iniPath, fresh =>
             {
+                LoadHosting(fresh);   // Name, RoomName, UPnP and PreferHost: the next host or join
                 Visuals.Load(fresh);
                 Sync.Load(fresh);
                 Extras.Load(fresh);
@@ -322,8 +329,8 @@ namespace RDR2Coop.Mod
             MirrorWorld.DriveMode = ini.Get("Net", "DriveMode", MirrorWorld.DriveMode);
             MirrorWorld.VehicleMode = ini.Get("Net", "VehicleMode", MirrorWorld.VehicleMode).ToLowerInvariant();
             _sendEveryMs = 1000 / sendHz;
-            Log($"settings {iniPath} (exists {File.Exists(iniPath)}): name {name}, server {server}:{port}, " +
-                $"prefer host {preferHost}, send {sendHz} Hz, world {worldHz} Hz, smoothing {_smoothingMs} ms, retask {Peds.RetaskEveryMs} ms");
+            Log($"settings {iniPath} (exists {File.Exists(iniPath)}): name {_name}, server {server}:{port}, " +
+                $"prefer host {_preferHost}, send {sendHz} Hz, world {worldHz} Hz, smoothing {_smoothingMs} ms, retask {Peds.RetaskEveryMs} ms");
             if (password.Length == 0) Log("no Password set in RDR2Coop.ini; the server will refuse us");
             _installNote = InstallCheck.Problem(ScriptMemory.GameDir(), File.Exists(iniPath), password, runServer, (_statusKey == Keys.None ? Keys.F10 : _statusKey).ToString());
             if (_installNote != null) { Log("install check: " + _installNote); _installNoteLeft = 2; }
@@ -350,12 +357,10 @@ namespace RDR2Coop.Mod
             _mirror = new MirrorWorld(_smoothingMs);
             TestBridge.GoDown = why => _down.GoDown(why);
             TestBridge.BumpCopies = dmg => string.Join("; ", new[] { _mirror.Bump(dmg) }.Concat(_bubbleMirrors.Values.Select(b => b.Bump(dmg))));
-            _name = name;
-            _logs = new LogSender(iniPath, ini, name, BuildInfo.Version, _clock.ElapsedMilliseconds, () => _clock.ElapsedMilliseconds);
+            _logs = new LogSender(iniPath, ini, _name, BuildInfo.Version, _clock.ElapsedMilliseconds, () => _clock.ElapsedMilliseconds);
             _missionRec = new MissionRecorder(_logs.On && !ini.Get("Testing", "RecordMissions", "Yes").Trim().Equals("No", StringComparison.OrdinalIgnoreCase),
                                               ini.Get("Testing", "KeepRecordings", "No").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase),
                                               ini.Get("Testing", "RecordAllScripts", "No").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase));
-            _preferHost = preferHost;
             _password = password;
             if (!runServer && !Resolves(server))
             {
