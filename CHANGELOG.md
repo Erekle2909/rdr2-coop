@@ -3,6 +3,14 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+
+- A guest's stow can now count for a story mission: when a guest puts their copy of one of the host's animals or
+  bodies on the host's horse, the host's game puts that same animal or body on its horse, not a new one. Missions
+  check their own carcass (Hosea's hunting mission: "Stow the rabbit on your horse"), so the guest's rabbit counts.
+  Older versions still get a new one.
+- Testing tools: tools/guest_stow_check.py has the bot guest kill and stow hunting1's rabbit in the host's game.
+
 ## 0.9.0-beta.26 (beta, 4 Dec 2026) - protocol 14
 
 - Story cutscenes no longer stop the mod: in a busy mission scene (Hosea's hunting mission, the talk before the

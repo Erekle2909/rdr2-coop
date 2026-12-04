@@ -532,7 +532,8 @@ namespace RDR2Coop.Mod
                 {
                     int mp = PLAYER.PLAYER_PED_ID();
                     int mm = PED.IS_PED_ON_MOUNT(mp) && RideDouble.With == 0 ? PED.GET_MOUNT(mp) : 0;
-                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null, mp, mm, _clock.ElapsedMilliseconds);
+                    _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null, mp, mm, _clock.ElapsedMilliseconds,
+                                        id => _owned.PedOf(id));
                     return;
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
@@ -1358,7 +1359,7 @@ namespace RDR2Coop.Mod
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             _campfires.Tick(_link, me, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            _horseStow.Tick(_link, puppets, now);
+            _horseStow.Tick(_link, puppets, now, CopyOf);
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");
@@ -1582,6 +1583,13 @@ namespace RDR2Coop.Mod
         readonly List<FfCheck> _ffChecks = new List<FfCheck>();
         bool _hostWasDeadOrFaded;
         Vec3? _lastHostPos;
+
+        // Our copy (handle) of one of that partner's own NPCs or animals: its id in their world; 0 when it isn't one.
+        ushort CopyOf(byte partner, int handle)
+        {
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var bm) ? bm.IdOfPed(handle) : (ushort)0;
+            return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle) : (ushort)0;
+        }
 
         void CheckFriendlyFireLanded(Ped me, long now)
         {

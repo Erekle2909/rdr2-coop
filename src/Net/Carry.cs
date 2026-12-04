@@ -9,28 +9,37 @@ namespace RDR2Coop.Net
     public enum HorseStowKind : byte { Pelt = 1, Dead = 2, Hogtied = 3, Object = 4 }
 
     // Sent directly to a horse's owner when a partner stows a pelt, carcass, or NPC on their
-    // stand-in horse ("stow <seq> <hashHex> <kind>"). Pure .NET so it can be unit-tested.
+    // stand-in horse ("stow <seq> <hashHex> <kind>[ <ownerId>]"). ownerId: when the thing stowed is the
+    // sender's copy of one of the horse owner's own NPCs or animals, that NPC's id in the owner's world, so
+    // the owner puts the real one on the horse (a story mission checks its own carcass: hunting1's rabbit),
+    // not a new one. Pure .NET so it can be unit-tested.
     public struct HorseStowMsg
     {
         public uint Seq;
         public uint Hash;
         public HorseStowKind Kind;
+        public ushort OwnerId;   // 0: not one of the owner's own
 
         public const float MaxFromHorse = 25f;   // sender must be near the recipient's horse
 
-        public static string Write(uint seq, uint hash, HorseStowKind kind) =>
-            string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2}", seq, hash, (byte)kind);
+        public static string Write(uint seq, uint hash, HorseStowKind kind, ushort ownerId = 0) =>
+            ownerId == 0
+                ? string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2}", seq, hash, (byte)kind)
+                : string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2} {3}", seq, hash, (byte)kind, ownerId);
 
         public static bool Read(string text, out HorseStowMsg msg)
         {
             msg = default(HorseStowMsg);
             var f = (text ?? "").Trim().Split(' ');
-            if (f.Length != 4 || f[0] != "stow") return false;
+            if ((f.Length != 4 && f.Length != 5) || f[0] != "stow") return false;
             if (!uint.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint seq) || seq == 0) return false;
             if (!uint.TryParse(f[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hash) || hash == 0) return false;
             if (!byte.TryParse(f[3], NumberStyles.None, CultureInfo.InvariantCulture, out byte k)) return false;
             if (k < (byte)HorseStowKind.Pelt || k > (byte)HorseStowKind.Object) return false;
-            msg = new HorseStowMsg { Seq = seq, Hash = hash, Kind = (HorseStowKind)k };
+            ushort ownerId = 0;
+            if (f.Length == 5 && (!ushort.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out ownerId) || ownerId == 0)) return false;
+            if (ownerId != 0 && k == (byte)HorseStowKind.Pelt) return false;   // a pelt is an item, not one of anyone's NPCs
+            msg = new HorseStowMsg { Seq = seq, Hash = hash, Kind = (HorseStowKind)k, OwnerId = ownerId };
             return true;
         }
 

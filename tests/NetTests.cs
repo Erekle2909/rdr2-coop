@@ -2356,6 +2356,13 @@ static partial class NetTests
         Check(!HorseStowMsg.Read("stow 0 12345678 1", out _), "zero seq refused");
         Check(!HorseStowMsg.Read("stow 1 00000000 1", out _), "zero hash refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 0", out _), "zero kind refused");
+        Check(HorseStowMsg.Read(HorseStowMsg.Write(9, 0xDFB55C81, HorseStowKind.Dead, 412), out var own) && own.OwnerId == 412
+              && own.Kind == HorseStowKind.Dead && own.Hash == 0xDFB55C81, "owner's own carcass keeps its id");
+        Check(HorseStowMsg.Write(9, 0xDFB55C81, HorseStowKind.Dead) == "stow 9 DFB55C81 2", "no id: old 4-field line");
+        Check(HorseStowMsg.Read("stow 9 DFB55C81 2", out var old) && old.OwnerId == 0, "old line: no owner id");
+        Check(!HorseStowMsg.Read("stow 9 DFB55C81 2 0", out _), "zero owner id refused");
+        Check(!HorseStowMsg.Read("stow 9 DFB55C81 2 70000", out _), "owner id out of range refused");
+        Check(!HorseStowMsg.Read("stow 9 DFB55C81 1 5", out _), "pelt with owner id refused");
         Check(!HorseStowMsg.Read("stow 1 12345678 5", out _), "unknown kind refused");
         Check(!HorseStowMsg.Read("stow 1 ZZZZZZZZ 1", out _), "bad hex refused");
         Check(!HorseStowMsg.Read("drop 1 12345678 1", out _), "wrong verb refused");
