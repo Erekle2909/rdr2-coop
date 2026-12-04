@@ -94,9 +94,7 @@ def main():
         model = joaat(RABBIT)
         deadline = time.time() + a.wait
         if a.free:
-            time.sleep(3)
-            r = b.call("POST", "/world/spawn", {"kind": "rabbit", "model": RABBIT, "dist": 8})
-            step("spawned a rabbit (free roam)", bool(r.get("ok")), answer=r)
+            time.sleep(3)   # free roam: an ambient rabbit near by (the bridge's spawned ones don't take a guest's hit)
         else:
             # Only the mission's own rabbits count: wait until hunting1 runs (an ambient rabbit in free roam won't do).
             while time.time() < deadline and (b.call("GET", "/mission/story", timeout=5).get("running") or "") != "hunting1":
