@@ -141,10 +141,19 @@ namespace RDR2Coop.Mod
         {
             var rooms = _rooms;
             if (rooms == null) return;
-            int errors = 0;
-            foreach (var r in rooms)
-                if (r.Extra >= 0 && r.Extra < Extras.Count)
-                    r.Name = SafeLabel(Extras[r.Extra].Label, $"extra {r.Extra}", ref errors) ?? r.Name;
+            int errors = 0, before = 0;
+            for (int i = rooms.Count - 1; i >= 0; i--)
+            {
+                var r = rooms[i];
+                if (r.Extra < 0 || r.Extra >= Extras.Count) continue;
+                string label = SafeLabel(Extras[r.Extra].Label, $"extra {r.Extra}", ref errors);
+                if (label != null) { r.Name = label; continue; }
+                // Its feature is gone for now (disconnected, nothing to act on): a row keeping the old words could
+                // run something else, so take it out like a reopened menu would.
+                rooms.RemoveAt(i);
+                if (i < _selected) before++;
+            }
+            _selected = rooms.Count == 0 || _selected < 0 ? -1 : Math.Min(_selected - before, rooms.Count - 1);
         }
 
         // True when the key was for the browser (the game shouldn't act on it).

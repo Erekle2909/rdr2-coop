@@ -195,7 +195,7 @@ namespace RDR2Coop.Mod
         static void Say(string text, bool standing = false)   // waits while we play at a card table; names come from strangers: no ~ < >
         {
             text = new string(text.Where(c => c != '~' && c != '<' && c != '>').ToArray());
-            if (!TableGames.Hold(text)) Feed.Say(text, standing);
+            if (!TableGames.Hold(text, standing)) Feed.Say(text, standing);
         }
     }
 }

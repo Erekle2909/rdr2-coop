@@ -50,7 +50,8 @@ namespace RDR2Coop.Mod
 
         // Strings the game's own UI keeps: never freed. A notification can be queued behind others or held while
         // a cutscene or a menu is up, so no time limit is safe, and text drawn on screen is freed here too.
-        // The cost is bounded: notes are cut at FeedLines.MaxChars (90) and the rest are the game's UI labels.
+        // GameString is the only caller, so every kept string is a note: each at most FeedLines.MaxChars (90),
+        // one per distinct note in a session. Evicting any would bring back the freed-pointer bug, so they stay.
         static readonly Dictionary<string, IntPtr> Kept = new Dictionary<string, IntPtr>();
 
         static IntPtr Keep(string s)

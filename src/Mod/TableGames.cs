@@ -57,10 +57,11 @@ namespace RDR2Coop.Mod
             if (send != null) link.SendNotice(Protocol.Broadcast, NoticeKind.Activity, send);
         }
 
-        // Our subtitles: true = it waits while we play (the last one shows when we're up).
-        public static bool Hold(string text)
+        // Our subtitles: true = it waits while we play (the last one shows when we're up). A standing note
+        // (a countdown, a question) is never held: it belongs in the notes box, where a table can't delay it.
+        public static bool Hold(string text, bool standing = false)
         {
-            if (!Busy || Answering) return false;
+            if (!Busy || Answering || standing) return false;
             _held = text;
             return true;
         }

@@ -55,8 +55,8 @@ namespace RDR2Coop.Net
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PlatformNotSupportedException)
             {
-                File.WriteAllText(path, updated);
-                try { File.Delete(tmp); } catch (Exception) { }
+                try { File.WriteAllText(path, updated); }
+                finally { try { File.Delete(tmp); } catch (Exception) { } }
             }
         }
 

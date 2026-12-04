@@ -428,6 +428,9 @@ static class NetTests
         Check(counting.Tick(0) == "Co-op: Race in 10" && counting.Counting, "the countdown is counting");
         counting.Tick(10000);
         Check(!counting.Counting, "called off: not counting");
+        counting = ContestRun.Open(1, 10, new Race(), "0 0 0 -", 0);
+        counting.Cancel();
+        Check(!counting.Counting && counting.Done, "cancelled by us: not counting");
     }
 
     static void ContestPlayerRun()
@@ -2008,6 +2011,12 @@ static class NetTests
         Check(d.Frame(0.016f, 0.005f) < 0.5f, "slow again: the end starts over");
         for (int i = 0; i < SlowDetector.EndFrames - 1; i++) d.Frame(0.016f, 0.016f);
         Check(d.Frame(0.016f, 0.016f) == 1f, "several normal frames in a row end it");
+        d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames; i++) d.Frame(0.016f, 0.005f);
+        Check(d.Frame(0.016f, 0.016f) < 0.5f, "the end starts");
+        Check(d.Frame(0.016f, 0f) < 0.5f, "a frozen frame in the end says nothing");
+        Check(d.Frame(0.016f, 0.016f) < 0.5f, "still ending");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "the normal frames either side of it count");
         d = new SlowDetector();
         for (int i = 0; i < 100; i++) Check(d.Frame(0.020f, 0.0156f) == 1f, "x0.78 is ordinary play");
         for (int i = 0; i < SlowDetector.Frames - 1; i++) d.Frame(0.016f, 0.005f);

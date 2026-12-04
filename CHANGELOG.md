@@ -30,7 +30,8 @@ the server's relay.py together with the mod.
     after three normal frames in a row, so a busy fight no longer slows every game.
   - Name, room name, UPnP and PreferHost apply at your next host or join instead of after a restart,
     and changing a setting in F10 updates the same setting on another tab.
-  - A crash while saving a setting can no longer leave a half-written RDR2Coop.ini.
+  - A crash while saving a setting is much less likely to leave a half-written RDR2Coop.ini: the file is
+    written beside the old one and swapped in.
 
 ## 0.9.0-beta.21.1 (beta, 3 Dec 2026) - protocol 14
 - Shared slow motion (off by default): one player's Dead Eye and weapon wheel slow every game;
