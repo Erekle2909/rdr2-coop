@@ -143,15 +143,16 @@ namespace RDR2Coop.Net
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
         CompanionEnd = 31,
+        // 32 and 33 are Pause and SlowMo ([Gameplay] HostPauseForAll, SharedSlowMotion): never reuse them here.
         // Localized short objective text, separate from objective marker coordinates.
-        ObjectiveText = 32,
-        ConfirmedKill = 33,
-        PosseLoot = 34,
-        SharedLaw = 35,
-        TeamSupport = 36,
-        CompanionAppearance = 37,
-        ReadyCheck = 38,
-        PosseJob = 39 }
+        ObjectiveText = 34,
+        ConfirmedKill = 35,
+        PosseLoot = 36,
+        SharedLaw = 37,
+        TeamSupport = 38,
+        CompanionAppearance = 39,
+        ReadyCheck = 40,
+        PosseJob = 41 }
 
     public struct NoticeMsg
     {

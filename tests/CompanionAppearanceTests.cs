@@ -12,8 +12,8 @@ static class CompanionAppearanceTests
         var role = new CompanionLook { Party = party, Sequence = 1, Model = charles, Outfit = 0x13 };
         var encoded = Protocol.NoticePacket(new NoticeMsg { Kind = NoticeKind.CompanionAppearance, Text = role.Format() }, 2);
         var packet = Protocol.Read(encoded, encoded.Length);
-        check(packet.To == 2 && (byte)packet.Notice.Kind == 37 && Protocol.Version == 14
-            && CompanionLook.TryRead(packet.Notice.Text, out var decoded) && decoded.Outfit == 0x13 && CompanionLook.Name(decoded.Model) == "Charles", "native role and outfit travel in optional notice 37");
+        check(packet.To == 2 && (byte)packet.Notice.Kind == 39 && Protocol.Version == 14
+            && CompanionLook.TryRead(packet.Notice.Text, out var decoded) && decoded.Outfit == 0x13 && CompanionLook.Name(decoded.Model) == "Charles", "native role and outfit travel in optional notice 39");
         check(!CompanionLook.TryRead("v1 17 2 DEADBEEF 0", out _) && !CompanionLook.TryRead("v1 17 2 0 2", out _)
             && !CompanionLook.TryRead("v1 17 0 53DD98DF 0", out _), "unknown models and malformed messages rejected");
         check(!lease.Receive(3, host, party, role.Format(), 10) && !lease.Receive(host, host, 9, role.Format(), 20)

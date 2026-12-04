@@ -178,9 +178,9 @@ static class PosseJobTests
         int local = 0;
         var legacyPackets = legacyHost.Outgoing(300, cents => { local += cents; return true; });
         check(local == 3500 && legacyPackets.All(p => p.Text.StartsWith("J1 H ")), "an unmodified peer sees an optional handshake and cannot block host pay");
-        var notice = Protocol.NoticePacket(new NoticeMsg { Kind = (NoticeKind)39, Text = good }, 2);
+        var notice = Protocol.NoticePacket(new NoticeMsg { Kind = (NoticeKind)41, Text = good }, 2);
         var read = Protocol.Read(notice, notice.Length);
-        check(read.To == 2 && (byte)read.Notice.Kind == 39 && read.Notice.Text == good, "the complete targeted snapshot fits the existing protocol-14 notice");
+        check(read.To == 2 && (byte)read.Notice.Kind == 41 && read.Notice.Text == good, "the complete targeted snapshot fits the existing protocol-14 notice");
         legacyHost.Context(1, 1, new byte[] { 1, 2 }, false, 300 + PosseJobBook.TerminalMs);
         check(legacyHost.Stage == PosseJobStage.Idle, "an older client never delays the next job past the bounded result window");
         Journey(check);

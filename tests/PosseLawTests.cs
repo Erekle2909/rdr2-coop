@@ -11,7 +11,7 @@ static class PosseLawTests
         var boundary = new PlayerState { Position = new Vec3(92, -5, 19) };
         var far = new PlayerState { Position = new Vec3(93, -5, 19) };
         var e = new PosseLawEvent { Id = 42, Crime = LawRules.Murder, Culprit = culprit, At = at };
-        check((byte)NoticeKind.SharedLaw == 35 && Protocol.Version == 14, "optional law notice keeps protocol 14");
+        check((byte)NoticeKind.SharedLaw == 37 && Protocol.Version == 14, "optional law notice keeps protocol 14");
         var bytes = Protocol.NoticePacket(new NoticeMsg { Kind = NoticeKind.SharedLaw, Text = e.Format() }, self);
         var packet = Protocol.Read(bytes, bytes.Length);
         check(packet.To == self && packet.Notice.Kind == NoticeKind.SharedLaw && PosseLawEvent.TryParse(packet.Notice.Text, out var parsed)
