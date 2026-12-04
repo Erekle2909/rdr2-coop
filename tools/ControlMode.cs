@@ -329,7 +329,7 @@ static class ControlMode
                     Vec3 goal = behaviour == "move" ? target : behaviour == "follow" ? mySpot : pos;
                     float d = Vec3.Distance(goal, pos);
                     float keep = 0.3f;
-                    float sp = behaviour == "follow" ? Math.Min(d > 20f ? 7f : 4f, (d - keep) * 2f) : speed;
+                    float sp = behaviour == "follow" ? Math.Min(d > 40f ? 12f : d > 20f ? 7f : 4f, (d - keep) * 2f) : speed;   // 12: a horse's pace, so a riding host isn't left behind
                     if (d > 200f && behaviour == "follow") { pos = mySpot; }   // fell far behind: catch up at once
                     else if (d > keep && sp > 0.05f)
                     {
