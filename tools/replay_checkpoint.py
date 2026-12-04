@@ -46,9 +46,71 @@ def button_words(words, action="Skip"):
     return None
 
 
+def matches_keycap(image, word, action):
+    """Recognize the keyboard glyph immediately following the OCR'd 'Checkpoint'."""
+    from PIL import Image, ImageDraw
+    if action not in ("Retry", "Skip"):
+        return False
+    height = round(word["height"])
+    x, y = round(word["x"] + word["width"]), round(word["y"])
+    if height < 5 or x < 0 or y < height:
+        return False
+    region = image.crop((x, y - height, x + 4 * height, y + 2 * height)).convert("L")
+    white = region.point(lambda v: 255 if v >= 170 else 0)
+    mid = height + height // 2
+    start = next((i for i in range(height + 1) if white.getpixel((i, mid))), None)
+    if start is None:
+        return False
+    ImageDraw.floodfill(white, (start, mid), 128)
+    box = white.point(lambda v: 255 if v == 128 else 0).getbbox()
+    w, h = box[2] - box[0], box[3] - box[1]
+    reference_width = 30 if action == "Retry" else 45
+    if not (height < h < 2.4 * height) or abs(w / h - reference_width / 29) > .15:
+        return False
+    normalized = region.crop(box).resize((reference_width, 29), Image.Resampling.BILINEAR)
+    ink = normalized.point(lambda v: 255 if v < 125 else 0)
+
+    def glyph(left, right, pattern, minimum_overlap):
+        area = ink.crop((left, 0, right, 29))
+        bounds = area.getbbox()
+        if not bounds:
+            return False
+        shape = area.crop(bounds)
+        size = len(pattern[0]), len(pattern)
+        if any(abs(a - b) > 2 for a, b in zip(shape.size, size)):
+            return False
+        pixels = shape.resize(size, Image.Resampling.NEAREST).tobytes()
+        expected = "".join(pattern)
+        overlap = sum(bool(v) and p == "#" for v, p in zip(pixels, expected))
+        union = sum(bool(v) or p == "#" for v, p in zip(pixels, expected))
+        return overlap >= minimum_overlap * union
+
+    if action == "Retry":
+        enter = ("...................##",) * 7 + (".....#.............##", "...###.............##",
+                 "..####.............##", "#####################", ".####################", "..####...............",
+                 "....##...............")
+        return glyph(0, 30, enter, .70)
+    # The small side letter distinguishes Right Shift from the same arrow beside L.
+    side_r = ("#####", "##.##", "##..#", "##..#", "##.##", "#####", "####.", "##.#.", "##.##", "##.##")
+    shift = (".....###.....", "....##.##....", "...##...##...", "..##.....##..", ".##.......##.", "##.........##",
+             "####.....####", ".###.....###.") + ("..##.....#...",) * 4 + ("..########...",)
+    return glyph(0, 20, side_r, .80) and glyph(20, 45, shift, .65)
+
+
 def press_button(action, out, checkpoint, verify_offer, deadline):
     import winshot
     hwnd = winshot.find("Red Dead Redemption 2")
+    u = winshot.user32
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    def window_pid():
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+    original_pid = window_pid()
+    def focused():
+        if not original_pid or window_pid() != original_pid or u.GetForegroundWindow() != hwnd:
+            raise RuntimeError(f"Game focus or process changed before completing {action} Checkpoint")
+    focused()
     image = winshot.capture(hwnd)
     if winshot.last_method != "dxgi":
         raise RuntimeError("A current DXGI game frame is required to locate Skip Checkpoint; install dxcam for winshot")
@@ -63,36 +125,30 @@ def press_button(action, out, checkpoint, verify_offer, deadline):
     match = button_words(json.loads(rows), action)
     if match is None:
         raise RuntimeError(f"{action} Checkpoint label was not identified in {path.name}")
-    left, right = match
-    x = int((left["x"] + right["x"] + right["width"]) / 2)
-    y = int(left["y"] + left["height"] / 2)
-    u = winshot.user32
-    previous = u.GetForegroundWindow()
-    mouse = wintypes.POINT()
-    u.GetCursorPos(ctypes.byref(mouse))
+    if not matches_keycap(image, match[1], action):
+        raise RuntimeError(f"{action} Checkpoint keycap does not show the expected keyboard binding in {path.name}")
+    focused()
+    rect = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(rect))
+    if image.size != (rect.right - rect.left, rect.bottom - rect.top):
+        raise RuntimeError("Game viewport changed after reading the checkpoint keycap")
+    verify_offer()
+    focused()
+    vk = 0x0D if action == "Retry" else 0xA1  # Enter or Right Shift, as verified above.
+    if u.GetAsyncKeyState(vk) & 0x8000:
+        raise RuntimeError(f"The key for {action} Checkpoint is already held")
+    hold = 1.6
+    if remaining(deadline, hold) < hold:
+        raise RuntimeError("Insufficient time to hold the offered checkpoint key")
+    scan = u.MapVirtualKeyW(vk, 0)
+    u.keybd_event(vk, scan, 0, 0)
     try:
-        winshot.raise_window(hwnd)
-        time.sleep(.25)
-        rect = wintypes.RECT()
-        u.GetWindowRect(hwnd, ctypes.byref(rect))
-        if (image.width, image.height) != (rect.right - rect.left, rect.bottom - rect.top):
-            raise RuntimeError("Game viewport changed after reading the button")
-        u.SetCursorPos(rect.left + x, rect.top + y)
-        time.sleep(.25)
-        verify_offer()
-        if u.GetForegroundWindow() != hwnd:
-            raise RuntimeError(f"Game focus changed before pressing {action} Checkpoint")
-        if remaining(deadline, 2) < 1.3:
-            raise RuntimeError("Insufficient time to press the offered checkpoint button")
-        u.mouse_event(2, 0, 0, 0, 0)
-        try:
-            time.sleep(1.3)
-        finally:
-            u.mouse_event(4, 0, 0, 0, 0)
+        end = time.monotonic() + hold
+        while time.monotonic() < end:
+            focused()
+            time.sleep(min(.025, max(0, end - time.monotonic())))
     finally:
-        u.SetCursorPos(mouse.x, mouse.y)
-        if previous and previous != hwnd:
-            winshot.raise_window(previous)
+        u.keybd_event(vk, scan, 2, 0)
 
 
 def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None):

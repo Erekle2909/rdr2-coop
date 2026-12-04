@@ -1,7 +1,12 @@
-"""Offline checks for the native replay fixture's source, destination and click guards."""
+"""Offline checks for the native replay fixture's source, destination and input guards."""
+import json
 from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+
+from PIL import Image, ImageDraw
 
 import replay_checkpoint as fixture
 import hunting_replay as hunt
@@ -152,6 +157,94 @@ class SkipCheckpointTest(unittest.TestCase):
         self.assertEqual(fixture.button_words([first, second]), (first, second))
         self.assertIsNone(fixture.button_words([first, {**second, "y": 55}]))
         self.assertIsNone(fixture.button_words([first, {**second, "x": 255}]))
+
+class CheckpointKeyTest(unittest.TestCase):
+    def menu(self, hint):
+        image = Image.new("L", (240, 100))
+        draw = ImageDraw.Draw(image)
+        x, y = 130, 28
+        width = 45 if hint in ("right shift", "left shift", "shift", "P shift", "backspace") else 30
+        draw.rectangle((x, y, x + width - 1, y + 28), fill=255)
+        def line(points, thickness=2):
+            draw.line([(x + a, y + b) for a, b in points], fill=0, width=thickness)
+        if hint == "enter":
+            draw.rectangle((x + 24, y + 8, x + 25, y + 19), fill=0)
+            draw.rectangle((x + 6, y + 18, x + 25, y + 19), fill=0)
+            draw.polygon([(x + 5, y + 18), (x + 10, y + 14), (x + 10, y + 21)], fill=0)
+        elif hint == "backspace":
+            line([(5, 15), (39, 15)])
+            line([(11, 12), (5, 15), (11, 18)])
+        elif hint.endswith("shift"):
+            line([(25, 13), (31, 7), (37, 13), (34, 13), (34, 19), (27, 19), (27, 13), (25, 13)], 1)
+            line([(25, 12), (30, 7), (32, 7), (37, 12)], 1)
+            line([(28, 13), (28, 19)], 1)
+            if hint == "left shift":
+                line([(10, 8), (10, 17), (14, 17)])
+            elif hint in ("right shift", "P shift"):
+                draw.rectangle((x + 10, y + 8, x + 11, y + 17), fill=0)
+                line([(10, 8), (14, 8), (14, 13), (10, 13)], 1)
+                if hint == "right shift":
+                    line([(11, 13), (14, 17)], 1)
+        return image
+
+    def words(self, action):
+        return [dict(text=action, x=7, y=33, width=30, height=18),
+                dict(text="Checkpoint", x=42, y=33, width=78, height=18)]
+
+    def test_only_the_adjacent_displayed_binding_qualifies(self):
+        for action in ("Retry", "Skip"):
+            for hint in ("enter", "right shift", "left shift", "shift", "P shift", "backspace", "blank"):
+                with self.subTest(action=action, hint=hint):
+                    valid = (action, hint) in (("Retry", "enter"), ("Skip", "right shift"))
+                    self.assertEqual(fixture.matches_keycap(self.menu(hint), self.words(action)[1], action), valid)
+            distant = dict(self.words(action)[1], x=3)
+            self.assertFalse(fixture.matches_keycap(self.menu("enter" if action == "Retry" else "right shift"), distant, action))
+
+    def test_guarded_keypress_releases_the_same_key_and_never_clicks(self):
+        for case in ("retry", "skip", "changed offer", "focus lost", "held", "remapped", "deadline"):
+            with self.subTest(case=case), TemporaryDirectory() as output:
+                action = "Retry" if case == "retry" else "Skip"
+                vk, scan = (0x0D, 0x1C) if action == "Retry" else (0xA1, 0x36)
+                window = Mock(last_method="dxgi")
+                window.find.return_value = 81
+                image = self.menu("left shift" if case == "remapped" else "enter" if action == "Retry" else "right shift")
+                window.capture.return_value = image
+                u = window.user32
+                elapsed = 0
+                def sleep(duration):
+                    nonlocal elapsed
+                    elapsed += duration
+                events = []
+                u.GetForegroundWindow.side_effect = lambda: 92 if case == "focus lost" and events and elapsed > .1 else 81
+                u.GetWindowThreadProcessId.side_effect = lambda hwnd, out: setattr(out._obj, "value", 45)
+                def rect(hwnd, out):
+                    out._obj.right, out._obj.bottom = image.size
+                    return 1
+                u.GetWindowRect.side_effect = rect
+                u.MapVirtualKeyW.return_value = scan
+                u.GetAsyncKeyState.return_value = 0x8000 if case == "held" else 0
+                u.keybd_event.side_effect = lambda *args: events.append((args, elapsed))
+                verify = Mock(side_effect=RuntimeError("changed offer") if case == "changed offer" else None)
+                with (patch.dict(sys.modules, winshot=window), patch.object(fixture.time, "monotonic", lambda: elapsed),
+                      patch.object(fixture.time, "sleep", sleep), patch.object(fixture.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                      patch.object(fixture.subprocess, "check_output", return_value=json.dumps(self.words(action)))):
+                    errors = {"changed offer": "changed offer", "focus lost": "focus", "held": "held",
+                              "remapped": "keycap", "deadline": "time"}
+                    if case in errors:
+                        with self.assertRaisesRegex(RuntimeError, errors[case]):
+                            fixture.press_button(action, Path(output), 1, verify, 1 if case == "deadline" else 20)
+                    else:
+                        fixture.press_button(action, Path(output), 1, verify, 20)
+                if case in ("retry", "skip", "focus lost"):
+                    verify.assert_called_once_with()
+                    self.assertEqual([args for args, _ in events], [(vk, scan, 0, 0), (vk, scan, 2, 0)])
+                    if case != "focus lost":
+                        self.assertGreaterEqual(events[1][1] - events[0][1], 1.6)
+                else:
+                    self.assertEqual(events, [])
+                u.mouse_event.assert_not_called()
+                u.SetCursorPos.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
