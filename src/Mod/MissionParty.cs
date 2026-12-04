@@ -240,7 +240,7 @@ namespace RDR2Coop.Mod
                 if (_prompt.Asking && now - _lastSay > 2500)   // keep the question on screen: other subtitles would replace it
                 {
                     _lastSay = now;
-                    Say($"Co-op: going to {link.NameOf(_host)} in {_prompt.SecondsLeft(now)} s - press N to stay here, Y to go now");
+                    Say($"Co-op: going to {link.NameOf(_host)} in {_prompt.SecondsLeft(now)} s - press N to stay here, Y to go now", true);
                 }
                 return;
             }
@@ -250,7 +250,7 @@ namespace RDR2Coop.Mod
                 Hide();
                 if (Cutscenes.Playing) return;   // the host's cutscene plays here too (Cutscenes.cs): no black screen
                 DrawWaiting(link.NameOf(_host), (host.Flags & StateFlags.InCutscene) != 0);
-                if (now - _lastSay > 4000) { _lastSay = now; Say($"Co-op: {link.NameOf(_host)} is in a cutscene"); }
+                if (now - _lastSay > 4000) { _lastSay = now; Say($"Co-op: {link.NameOf(_host)} is in a cutscene", true); }
                 return;
             }
             if (_hidden)
@@ -371,6 +371,6 @@ namespace RDR2Coop.Mod
             }
         }
 
-        static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
+        static void Say(string text, bool standing = false) { if (!TableGames.Hold(text)) Feed.Say(text, standing); }
     }
 }

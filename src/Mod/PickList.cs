@@ -9,15 +9,14 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using RDR2.Native;
+using RDR2Coop.Net;
 using Keys = System.Windows.Forms.Keys;
 
 namespace RDR2Coop.Mod
 {
     sealed class PickList
     {
-        const int Rows = 10;
         const int KeyboardText = 0, KeyboardNumeric = 3;   // KTEXTTYPE_DEFAULT, KTEXTTYPE_NUMERIC
-        static readonly Color Title = Color.FromArgb(255, 200, 40, 40);
 
         public static PickList Current { get; private set; }
         public static bool IsOpen => Current != null || _ask != null;
@@ -52,10 +51,11 @@ namespace RDR2Coop.Mod
             if (p.SecondsLeft > 0) return true;   // still to be read
             switch (key)
             {
-                case Keys.Up: p._selected = (p._selected + p._rows.Count - 1) % p._rows.Count; return true;
-                case Keys.Down: p._selected = (p._selected + 1) % p._rows.Count; return true;
-                case Keys.Escape: Current = null; try { p._cancel?.Invoke(); } catch (Exception e) { CoopScript.Log("pick-list cancel: " + e.Message); } return true;
+                case Keys.Up: p._selected = (p._selected + p._rows.Count - 1) % p._rows.Count; SidePanel.Play(SidePanel.Sound.Up); return true;
+                case Keys.Down: p._selected = (p._selected + 1) % p._rows.Count; SidePanel.Play(SidePanel.Sound.Down); return true;
+                case Keys.Escape: SidePanel.Play(SidePanel.Sound.Back); Current = null; try { p._cancel?.Invoke(); } catch (Exception e) { CoopScript.Log("pick-list cancel: " + e.Message); } return true;
                 case Keys.Enter:
+                    SidePanel.Play(SidePanel.Sound.Select);
                     Current = null;
                     try { p._rows[p._selected].act?.Invoke(); } catch (Exception e) { CoopScript.Log("pick-list: " + e.Message); }
                     return true;
@@ -70,13 +70,20 @@ namespace RDR2Coop.Mod
             var p = Current;
             if (p == null) return;
             PAD.DISABLE_ALL_CONTROL_ACTIONS(0);
-            int first = Math.Max(0, Math.Min(p._selected - Rows / 2, p._rows.Count - Rows));
             int left = p.SecondsLeft;
-            var lines = new List<(string, Color)> { (p._title + (left > 0 ? $"   (please read: Enter in {left} s)" : "   (Up/Down pick, Enter choose, Esc close)"), Title) };
-            for (int i = first; i < Math.Min(p._rows.Count, first + Rows); i++)
-                lines.Add(((i == p._selected ? "> " : "   ") + p._rows[i].label, i == p._selected ? Color.Gold : Color.White));
-            if (p._hint != null) lines.Add((p._hint, Color.LightGray));
-            Ui.Panel(lines);
+            SidePanel.Begin();
+            try
+            {
+                SidePanel.Header(p._title.Length <= 18 ? p._title : "Co-op");
+                SidePanel.Status(left > 0 ? $"Please read: Enter in {left} s" : "Up/Down pick, Enter choose, Esc close");
+                if (p._title.Length > 18) SidePanel.Note(p._title);   // a question too long for the plaque
+                var (first, last) = MenuLayout.Window(p._selected, p._rows.Count, SidePanel.MaxRows);
+                for (int i = first; i < last; i++)
+                    SidePanel.Row(p._rows[i].label, null, i == p._selected ? SidePanel.RowState.Chosen : SidePanel.RowState.Normal);
+                if (p._hint != null) SidePanel.Details("", p._hint);
+                SidePanel.Footer(new[] { ("Select", "ENTER"), ("Close", "ESC") }, "");
+            }
+            finally { SidePanel.End(); }
         }
 
         // ---- a number or short text from the game's keyboard ----
@@ -96,7 +103,15 @@ namespace RDR2Coop.Mod
         static void TickAsk()
         {
             var a = _ask;
-            Ui.Panel(new List<(string, Color)> { (a.Title, Title), (a.Hint ?? "Type it, then Enter (Esc goes back)", Color.White) });
+            SidePanel.Begin();
+            try
+            {
+                SidePanel.Header(a.Title.Length <= 18 ? a.Title : "Co-op");
+                SidePanel.Status(a.Hint ?? "Type it, then Enter (Esc goes back)");
+                if (a.Title.Length > 18) SidePanel.Note(a.Title);
+                SidePanel.Footer(new[] { ("Type", "KEYBOARD"), ("Back", "ESC") }, "");
+            }
+            finally { SidePanel.End(); }
             int status = MISC.UPDATE_ONSCREEN_KEYBOARD();
             if (status == 0) { a.Shown = true; return; }
             string result = null;

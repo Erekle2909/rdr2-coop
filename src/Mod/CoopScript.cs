@@ -761,7 +761,7 @@ namespace RDR2Coop.Mod
             try
             {
                 _logs?.Tick(_clock.ElapsedMilliseconds);
-                Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen);   // the co-op notes box: hidden under the co-op menu
+                Feed.Tick();   // the co-op notes: the game's notification, or the box on the right
                 HitMarker.Draw();
                 TickBody();
             }
@@ -860,7 +860,7 @@ namespace RDR2Coop.Mod
                 var room = _browser.Tick(_password, out string pw);
                 if (room != null) SwitchTo(room, pw);
             }
-            _chat.Tick(_link, now);
+            _chat.Tick(_link, now, _browser.IsOpen || PickList.IsOpen);
             PokerWatch.Tick(now);
             _cutsceneTest.Tick(now);
             _conversationTest.Tick(now);
@@ -1267,7 +1267,9 @@ namespace RDR2Coop.Mod
             _enrage.Tick(_link, _down.IsDown, now);
             if (bubble) { if (_linked.Contains(_link.HostId) && !TableGames.Busy) _enrage.DrawNames(_link.HostId, BubbleMirror(_link.HostId).HandleOf); }
             else if (owner != myId && !TableGames.Busy) _enrage.DrawNames(owner, _mirror.HandleOf);
-            if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked) NameTags.Draw(puppets, _link.NameOf, me.Position);   // off the card game's view, cutscenes and the black waiting screen
+            if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked)   // off the card game's view, cutscenes and the black waiting screen
+                NameTags.Draw(puppets, _link.NameOf, id => _remotes.TryGetValue(id, out var nr) && nr.HasLast && (nr.Last.Flags & StateFlags.Downed) != 0,
+                              me.Position, _browser.IsOpen || PickList.IsOpen);
             Trace("tick: waypoints");
             _waypoints.Tick(_link, now);
             Trace("tick: mission assist");
@@ -1310,10 +1312,10 @@ namespace RDR2Coop.Mod
             if (downed != 0 && now - _lastRevivePrompt > 2000)
             {
                 _lastRevivePrompt = now;
-                Say($"Co-op: press {_reviveKey} to revive {_link.NameOf(downed)}");
+                Say($"Co-op: press {_reviveKey} to revive {_link.NameOf(downed)}", true);
             }
             Trace("tick: party list");
-            if (!_browser.IsOpen) _partyList.Tick(_link, id =>   // hidden while the co-op menu is open: it sat over the menu's corner
+            _partyList.Tick(_link, id =>   // the co-op menu is a side panel on the left: the party list keeps its corner
                  _remotes.TryGetValue(id, out var pl) && pl.HasLast ? pl.Last : (PlayerState?)null, me, _down.IsDown, now);
             Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, now);
             _scoreboard.Tick(_link, now, _contests.Showing);   // the contest panel has the slot while it shows
@@ -1872,7 +1874,7 @@ namespace RDR2Coop.Mod
         internal static Vec3 ToNet(Vector3 v) => new Vec3(v.X, v.Y, v.Z);
         internal static Vector3 ToGame(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
 
-        internal static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
+        internal static void Say(string text, bool standing = false) { if (!TableGames.Hold(text)) Feed.Say(text, standing); }
 
         // [Testing] TraceJoins=Yes: for 20 s after anyone joins or leaves, or a
         // story cutscene starts or ends, log a marker before each step of the

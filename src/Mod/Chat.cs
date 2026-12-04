@@ -14,10 +14,10 @@ namespace RDR2Coop.Mod
 {
     sealed class Chat
     {
-        // Where the panel's first line sits on Ui.Panel's 1280x720 layout. Left column, top to bottom: the
-        // co-op menu and enRage's lists (y 50 to ~380 at their longest), chat (380 to 510: a header and
-        // ChatLog.MaxLines lines), the game's radar (from ~515). While typing it moves up to the co-op menu's
-        // place (closed then), clear of the game's keyboard in the middle of the screen.
+        // Where the panel's first line sits on Ui.Panel's 1280x720 layout. Left column, top to bottom: the co-op
+        // menu (a side panel now: chat waits while it is open), enRage's lists (y 50 to ~380 at their longest),
+        // chat (380 to 510: a header and ChatLog.MaxLines lines), the game's radar (from ~515). While typing it moves
+        // up to the co-op menu's place (closed then), clear of the game's keyboard in the middle of the screen.
         public const float Top = 390f, TypingTop = 60f;
         const int KeyboardDefault = 0;   // KTEXTTYPE_DEFAULT
 
@@ -46,7 +46,7 @@ namespace RDR2Coop.Mod
         }
 
         // Every tick: our keyboard while it's open, and the panel while there's something to show.
-        public void Tick(ServerLink link, long now)
+        public void Tick(ServerLink link, long now, bool menuOpen = false)
         {
             if (!Extras.Chat) return;
             if (_typing)
@@ -63,7 +63,7 @@ namespace RDR2Coop.Mod
                 }
             }
             var lines = _log.Visible(now, _typing);
-            if (!_typing && lines.Count == 0) return;
+            if (!_typing && (lines.Count == 0 || menuOpen)) return;   // the side panel has the left edge: chat waits under it
             var panel = new List<(string, Color)>
             {
                 (_typing ? "Chat to everyone: type, then Enter (Esc cancels)" : $"Chat   ({Key} to talk)", Color.FromArgb(255, 200, 40, 40))

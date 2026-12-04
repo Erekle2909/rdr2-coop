@@ -21,6 +21,9 @@ static class NetTests
         Run("long names are cut to 32 bytes", LongNames);
         Run("party list: compass, distance, health, states, hostile names", PartyListLines);
         Run("name tags: ~codes~ out, long names cut, smaller further away", NameTagText);
+        Run("name tags: full near, icon further, hidden far, downed seen from further", NameTagLevels);
+        Run("notifications: wait while hidden, same text once, four at most", FeedQueueRules);
+        Run("menu: the chosen row stays in view, settings split, long names cut", MenuLayoutRules);
         Run("interpolates between snapshots", InterpolatesMidpoint);
         Run("heading blends the short way round", HeadingWrap);
         Run("stale and duplicate snapshots are dropped", DropsStale);
@@ -2199,6 +2202,45 @@ static class NetTests
         Check(NameTag.Scale(0) == 0.40f && NameTag.Scale(5000) == 0.24f, "size clamped near and far");
         Near(NameTag.Scale(NameTag.Range), 0.24f, "smallest at the range", 0.001f);
         Check(NameTag.Scale(10) > NameTag.Scale(20) && NameTag.Scale(20) > NameTag.Scale(30), "smaller further away");
+    }
+
+    static void NameTagLevels()
+    {
+        Check(NameTag.Level(0f, false) == TagLevel.Full && NameTag.Level(40f, false) == TagLevel.Full, "full to 40 m");
+        Check(NameTag.Level(40.1f, false) == TagLevel.Icon && NameTag.Level(100f, false) == TagLevel.Icon, "icon to 100 m");
+        Check(NameTag.Level(100.1f, false) == TagLevel.Hidden, "hidden past 100 m");
+        Check(NameTag.Level(100f, true) == TagLevel.Full && NameTag.Level(150f, true) == TagLevel.Icon, "a downed partner is seen from further");
+        Check(NameTag.Level(150.1f, true) == TagLevel.Hidden, "but not for ever");
+        Check(NameTag.Clean("Al<b>ex~") == "Albex", "stray markup out");
+    }
+
+    static void FeedQueueRules()
+    {
+        var q = new FeedQueue();
+        Check(q.Post("Co-op: Alex joined", 0) && q.Take(false) == null, "waits while hidden");
+        Check(q.Take(true) == "Alex joined" && q.Take(true) == null, "shown once, without the prefix");
+        Check(!q.Post("Co-op: Alex joined", 4999), "the same words within 5 s: once");
+        Check(q.Post("Co-op: Alex joined", 5000) && q.Take(true) == "Alex joined", "after 5 s: again");
+        Check(q.Post("Co-op: Bob gave you $5", 6000) && q.Post("Co-op: Bob gave you $10", 6001), "different amounts are different notes");
+        q.Clear();
+        Check(q.Take(true) == null, "cleared");
+        for (int i = 0; i < 6; i++) q.Post("Player " + (char)('A' + i) + " joined", 20000);
+        Check(q.Take(true) == "Player C joined", "four wait at most, the oldest go");
+        Check(!q.Post("  ", 30000), "empty: nothing");
+    }
+
+    static void MenuLayoutRules()
+    {
+        Check(MenuLayout.Window(0, 5, 11) == (0, 5), "a short list whole");
+        Check(MenuLayout.Window(0, 40, 11) == (0, 11), "the top");
+        Check(MenuLayout.Window(20, 40, 11) == (15, 26), "the chosen row in the middle");
+        Check(MenuLayout.Window(39, 40, 11) == (29, 40), "the end");
+        Check(MenuLayout.Window(-1, 0, 11) == (0, 0), "an empty list");
+        Check(MenuLayout.Split("Friendly fire: Off") == ("Friendly fire", "Off"), "a setting");
+        Check(MenuLayout.Split("Your game's name: Bob: the game") == ("Your game's name", "Bob: the game"), "split at the first colon only");
+        Check(MenuLayout.Split("Watch a partner").value == null, "no value");
+        Check(MenuLayout.Fit(new string('a', 40), 24) == new string('a', 21) + "..." && MenuLayout.Fit("short", 24) == "short", "cut to fit, dots included");
+        Check(MenuLayout.Fit(null, 24) == "", "null is empty");
     }
 
     // ---- interpolation ----

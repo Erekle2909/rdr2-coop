@@ -98,7 +98,7 @@ namespace RDR2Coop.Mod
             if (Asking)
             {
                 if (now - _askedAt > LogShare.AskForMs) { _askedAt = -1; CoopScript.Log("beta logs: no answer, asking again next time"); return; }
-                if (now - _lastSay > 3000) { _lastSay = now; CoopScript.Say(LogShare.IsBeta(_version) ? "Co-op " + LogShare.Question : LogShare.QuestionFor(_version)); }   // other subtitles replace it
+                if (now - _lastSay > 3000) { _lastSay = now; CoopScript.Say(LogShare.IsBeta(_version) ? "Co-op " + LogShare.Question : LogShare.QuestionFor(_version), true); }   // other subtitles replace it
                 return;
             }
             if (_consent == LogShare.Consent.Yes && LogShare.Due(now, _lastSentMs, _startedMs, LogShare.EveryFor(_version))) { _lastSentMs = now; Send("session"); }

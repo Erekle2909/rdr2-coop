@@ -3,6 +3,21 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+- Name tags: partners' names use the game's own overhead markers over their heads, in the game's body
+  font with a shadow. A downed partner gets the game's revive marker, and the tag reaches further
+  (40 m for the whole tag, 100 m for the marker alone, 150 m while they're down). Hidden in story
+  cutscenes, on a black screen and under the mod's own menus.
+- Co-op notes: joins, gifts, downs and the like now go by as the game's own right-side notification.
+  Questions and countdowns stay in the notes box so they can't scroll past unanswered
+  ([Visuals] NativeUi=No brings the old box back for everything).
+- The co-op menu (F10 twice) is a side panel against the left edge now, on the game's own materials,
+  with the game's menu sounds, so the world stays visible beside it. Tabs show one name with a dot for
+  each; a setting shows its value between arrows and changes in place. The money and character
+  pick-lists use the same panel, and the party list no longer hides under the menu.
+- Note for anyone reading the code: the game's own player tags (HUD._CREATE_MP_GAMER_TAG_ON_ENTITY)
+  look perfect and crash Story Mode (two crashes, 3 Dec), so the mod draws its own markers.
+
 ## 0.9.0-beta.21.1 (beta, 3 Dec 2026) - protocol 14
 - Shared slow motion (off by default): one player's Dead Eye and weapon wheel slow every game;
   a partner's slow motion lapses 1.5 s after their last word.

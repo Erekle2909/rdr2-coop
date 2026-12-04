@@ -81,7 +81,7 @@ namespace RDR2Coop.Mod
             if (now - _lastSay > 2500)
             {
                 _lastSay = now;
-                Say($"Co-op: {link.NameOf(_askedBy)} is at one of your mission markers - press Y to join them");
+                Say($"Co-op: {link.NameOf(_askedBy)} is at one of your mission markers - press Y to join them", true);
             }
         }
 
@@ -190,7 +190,7 @@ namespace RDR2Coop.Mod
         }
 
         // The subtitles carry partners' names: no game markup (~ < >) in them.
-        static void Say(string text) { text = Plain(text); if (!TableGames.Hold(text)) Feed.Say(text); }
+        static void Say(string text, bool standing = false) { text = Plain(text); if (!TableGames.Hold(text)) Feed.Say(text, standing); }
 
         static string Plain(string s) => new string((s ?? "").Where(c => c != '~' && c != '<' && c != '>').ToArray());   // names come from strangers
     }

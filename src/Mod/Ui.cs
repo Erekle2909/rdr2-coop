@@ -61,11 +61,30 @@ namespace RDR2Coop.Mod
             Function.Call(BgDisplayText, new InputArgument(s), x, y);
         }
 
-        // Inside Centered(), the 1280x720 grid is a 16:9 area in the middle of a wider screen (an ultrawide one stretched
-        // the co-op menu across all of it); outside it, the grid is the whole screen as before.
+        /// <summary>The game's own string for its UI (a notification, a button prompt): markup stripped, pinned for
+        /// the rest of the session. The loader hands the game a pointer that lives past this frame.</summary>
+        internal static ulong GameString(string text)
+        {
+            text = new string((text ?? "").Where(ch => ch != '~' && ch != '<' && ch != '>').ToArray());
+            return Function.Call<ulong>(VarString, 10, new InputArgument((ulong)Pin("LITERAL_STRING").ToInt64()),
+                                        new InputArgument((ulong)Pin(text).ToInt64()));
+        }
+
+        // The 1280x720 grid on a wider screen: 1 on 16:9 and narrower, smaller on an ultrawide so nothing stretches.
+        // The other panels (party list, chat, contests) use it for their right-hand placement; the co-op menu's side
+        // panel uses LeftSide instead (the 16:9 grid starts at the left edge there).
         static float _k = 1f;
-        public static void Centered(bool on) => _k = on ? Math.Min(1f, (16f / 9f) / Aspect()) : 1f;
-        static float X(float x) => 0.5f + (x / 1280f - 0.5f) * _k;
+        static bool _left;
+
+        // The co-op menu's side panel: left edge of the screen, the world visible to its right. On a wider screen
+        // the 16:9 grid starts at the left edge instead of the middle, so the panel stays against it.
+        public static void LeftSide(bool on)
+        {
+            _left = on;
+            _k = on ? Math.Min(1f, (16f / 9f) / Aspect()) : 1f;
+        }
+
+        static float X(float x) => _left ? x / 1280f * _k : 0.5f + (x / 1280f - 0.5f) * _k;
         static float Wd(float w) => w / 1280f * _k;
 
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out Rect r);

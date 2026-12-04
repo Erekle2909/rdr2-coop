@@ -177,6 +177,11 @@ IN GAME
   health, who's down, how far and which way); it pops up by itself when
   someone joins, leaves or goes down. PartyList= under [Keys] in
   RDR2Coop.ini sets a key that keeps it on.
+  Partners' names over their heads and the co-op notes look like the game's
+  own: its markers over a player, its messages on the right. NativeUi=No under
+  [Visuals] brings the mod's older plain ones back.
+  F10 twice opens the menu as a panel on the left, so the world stays visible
+  beside it; the arrows and Enter work it, and Esc or F10 closes it.
   F10 twice > Scoreboard shows the session's scoreboard (top right: everyone's
   kills, downs, revives, winnings and contest wins); pick it again to hide it.
   Scoreboard= under [Keys] in RDR2Coop.ini gives it a key.

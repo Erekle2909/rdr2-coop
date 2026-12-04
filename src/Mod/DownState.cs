@@ -176,7 +176,7 @@ namespace RDR2Coop.Mod
             if (now - _lastSay > 4000)
             {
                 _lastSay = now;
-                Feed.Say($"Co-op: you're down - a partner can revive you, or you'll get up when the fight's over (you bleed out in {(BleedOutMs - (now - _downSince)) / 1000} s)");
+                Feed.Say($"Co-op: you're down - a partner can revive you, or you'll get up when the fight's over (you bleed out in {(BleedOutMs - (now - _downSince)) / 1000} s)", true);
             }
         }
 
