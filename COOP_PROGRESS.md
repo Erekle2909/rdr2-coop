@@ -8,7 +8,7 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 | 1 · Posse HUD and objective text | Passed | `b9655f2` |
 | 2 · Combat, aggro, lasso and difficulty | Passed | `bb01aab` |
 | 3 · Loot and shared law | Passed | `5169105` |
-| 4 · Companion identity, revive and team interactions | Pending | Pending |
+| 4 · Companion identity, revive and team interactions | Offline gate passed | `692a24c` |
 | 5 · Posse jobs | Pending | Pending |
 
 ## Phase 0 verification
@@ -39,4 +39,11 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - In the running game, a nearby test partner sent a 25-cent share that credited the native wallet exactly once. The distant partner and sender received zero. The live run restored the installed files and released the port. Local evidence is in `loot-20261204-053045/result.json`.
 - The native corpse and pickup fixtures did not yield a positive wallet change. Natural loot collection, register and safe interactions, and the visible law response to a witnessed crime remain for a gameplay check.
 
-Next work is Phase 4 in `src/Mod/MissionCompanion.cs`, `src/Mod/DownState.cs` and `src/Mod/Waypoints.cs`. Verify local companion appearance restoration, timed revive cancellation, supplies, travel voting and the host's route. Phase 5 covers posse jobs.
+## Phase 4 verification
+
+- The offline harness reported `SCORECARD (offline): 10/10 PASSED`, `216 passed, 0 failed` network tests and `15 passed, 0 failed` core tests. The lossy four-player simulation dropped 226 of 4,961 packets. Both Release builds passed.
+- Four real relay clients received the rest question. One guest declined and all four stayed put. When all three guests agreed on fast travel, each of the four clients applied the destination once. Additional regressions cover a missing vote, stale rounds, arrivals, departures and waypoint-follow toggling.
+- In a two-client relay session, walking out of reach cancelled a revive. The patient stayed down, then recovered 3,032 ms into a second attempt. A tonic transfer moved each inventory by exactly one. The offline bot harness also checks interrupted revives, timing and supplies.
+- The first appearance trial exited RDR2 on a native call before the guest received a role. The corrected build removes the undocumented native from the inspection path. Fourteen focused appearance assertions passed, including the rejection of ambiguous head changes. In-game appearance, exact restoration, kneeling and inventory measurements are pending.
+
+Next work is Phase 5 in `src/Net/PosseJob.cs` and `src/Mod/PosseJobs.cs`. Run the final offline and live scorecards and a two-partner job, revive and reconnect soak.
