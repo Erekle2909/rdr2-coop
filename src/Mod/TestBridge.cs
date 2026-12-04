@@ -141,6 +141,9 @@ namespace RDR2Coop.Mod
                     FakeMission = parts.Length >= 2 && !parts[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? parts[1] : null;
                     CoopScript.Log($"test bridge: fakemission {FakeMission ?? "off"}");
                     break;
+                case "model":   // model dump <label> | set <model> | back | hold on|off: the own-screen model test (ModelProbe.cs)
+                    ModelProbe.Run(parts);
+                    break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
                         string want = line.Substring(parts[0].Length).Trim();

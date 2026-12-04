@@ -870,6 +870,7 @@ namespace RDR2Coop.Mod
             _cutsceneTest.Tick(now);
             _conversationTest.Tick(now);
             _softsave.Tick(now);
+            ModelProbe.Tick();
             PokerWatch.FrameTick();
             if (!_enrageNoticeShown && now > 20000)   // once, when the game is up: the loader found an enRage the co-op patch doesn't fit
             {
