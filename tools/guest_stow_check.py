@@ -3,6 +3,8 @@
 Run with the development bridge and matching FakePlayer build. Use --replay on an
 idle Story host to drive the two rides and the stable tutorial. Without --replay,
 join a mission already in progress and wait for the native rabbit objective.
+Replay cleanup uses the English Story Log and Cancel Mission. An unrecognized
+menu or key binding ends the check and records the cleanup failure.
 The relay guest transmits bow aim, a synthetic hit and a simulated pickup.
 The host observes its shot counter, native rabbit death and horse cargo.
 """
@@ -325,7 +327,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     evidence = dict(passed=False, requireAnimalScore=args.require_animal_score, **pending_results())
     bot = None
-    finished = None
+    replay = None
     try:
         call("GET", "/ping")
         if args.replay:
@@ -337,14 +339,16 @@ def main():
                 raise RuntimeError("An idle solo Story host is required")
             if not any(m["name"] == "hunting1" and m["replayable"] for m in story["missions"]):
                 raise RuntimeError("This save has no completed hunting1 replay")
+            process_id = call("GET", "/mission/mud3-handoff").get("processId")
+            if not isinstance(process_id, int) or process_id <= 0:
+                raise RuntimeError("The Story host must identify its game process before starting a protected replay")
             evidence["saveBackups"] = len(backup_saves(out))
         bot = Bot("RabbitGuest", log_dir=str(out))
         if not bot.wait_for("joined", 18):
             raise RuntimeError("RabbitGuest did not join the host")
         if args.replay:
             bot.send({"cmd": "follow", "dist": 3})
-            call("POST", "/mission/replay", {"name": "hunting1"})
-            finished = story["finished"]
+            replay = call("POST", "/mission/replay", {"name": "hunting1"})
             drive_to_rabbits(out, args.wait, skip_with=bot, skip_checkpoints=args.skip_checkpoints)
             if args.check_rendered_bow:
                 evidence["renderedHostBow"] = run_rendered_bow(bot, out)
@@ -355,12 +359,14 @@ def main():
     finally:
         if bot is not None:
             bot.quit()
-        if finished is not None:
-            from mud3_scene_check import stop_replay
+        if replay is not None:
+            from replay_abandon import abandon_replay
             try:
-                stop_replay(finished, "hunting1")
+                wait(lambda: call("GET", "/state")["session"], lambda s: s["players"] == 1, 10, "the test guest to leave")
+                evidence["replayExit"] = abandon_replay(replay, process_id, state["session"]["hostId"], story["finished"],
+                                                       out, time.monotonic() + 120)
                 evidence["returnedToStory"] = True
-            except (OSError, RuntimeError) as exc:
+            except (KeyError, OSError, RuntimeError, ValueError) as exc:
                 evidence.update(passed=False, returnedToStory=False, cleanupError=str(exc))
         (out / "result.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     print("PASS" if evidence["passed"] else "FAIL", "guest stow", evidence["guestStow"]["status"],
