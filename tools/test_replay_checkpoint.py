@@ -268,7 +268,7 @@ class CheckpointKeyTest(unittest.TestCase):
             self.assertIsNone(fixture.covered_skip_word(normal, changed))
 
     def test_guarded_keypress_releases_the_same_key_and_never_clicks(self):
-        for case in ("retry", "skip", "changed offer", "focus lost", "held", "remapped", "deadline",
+        for case in ("retry", "skip", "initially background", "changed offer", "focus lost", "held", "remapped", "deadline",
                      "overlay clears", "overlay persists", "overlay then remap", "overlay offer changes",
                      "overlay loses focus", "overlay user moves", "overlay deadline", "overlay older bridge"):
             with self.subTest(case=case), TemporaryDirectory() as output:
@@ -287,6 +287,8 @@ class CheckpointKeyTest(unittest.TestCase):
                 events = []
                 cursor = [(105, 95)]
                 def foreground():
+                    if case == "initially background" and not window.raise_window.called:
+                        return 92
                     if case == "overlay loses focus" and elapsed >= .35:
                         return 92
                     return 92 if case == "focus lost" and events and elapsed > .1 else 81
@@ -335,7 +337,10 @@ class CheckpointKeyTest(unittest.TestCase):
                         fixture.press_button(action, Path(output), 1, verify, 20, verify_covered_skip=covered)
                 if covered is not None:
                     covered.assert_called_once_with()
-                if case in ("retry", "skip", "focus lost", "overlay clears", "overlay user moves", "overlay older bridge"):
+                if case == "initially background":
+                    window.raise_window.assert_called_once_with(81)
+                    u.SetForegroundWindow.assert_called_once_with(92)
+                if case in ("retry", "skip", "initially background", "focus lost", "overlay clears", "overlay user moves", "overlay older bridge"):
                     self.assertEqual([args for args, _ in events], [(vk, scan, 0, 0), (vk, scan, 2, 0)])
                     if case != "focus lost":
                         self.assertGreaterEqual(events[1][1] - events[0][1], 1.6)

@@ -179,8 +179,16 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
         return (pos.x, pos.y) if u.GetCursorPos(ctypes.byref(pos)) else None
 
     original_cursor = parked = None
+    previous = u.GetForegroundWindow()
     read_deadline = time.monotonic() + remaining(deadline, 10)
     try:
+        if previous != hwnd:
+            verify_offer()
+            if not original_pid or window_pid() != original_pid:
+                raise RuntimeError("Game process changed before focusing the checkpoint menu")
+            winshot.raise_window(hwnd)
+            time.sleep(remaining(read_deadline, .35))
+            focused()
         for attempt in range(1, 7):
             remaining(read_deadline, 1)
             focused()
@@ -227,6 +235,8 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
     finally:
         if parked is not None and window_pid() == original_pid and u.GetForegroundWindow() == hwnd and cursor() == parked:
             u.SetCursorPos(*original_cursor)
+        if previous and previous != hwnd and window_pid() == original_pid and u.GetForegroundWindow() == hwnd and u.IsWindow(previous):
+            u.SetForegroundWindow(previous)
 
 
 def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None,
