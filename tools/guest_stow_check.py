@@ -59,6 +59,7 @@ def main():
     ap.add_argument("--no-deploy", action="store_true")
     ap.add_argument("--wait", type=float, default=1800, help="seconds to wait for a mission rabbit (default 30 min)")
     ap.add_argument("--range", type=float, default=80, help="shoot rabbits this close to the bot")
+    ap.add_argument("--free", action="store_true", help="no mission: spawn a rabbit ahead of the player (checks the stow only)")
     a = ap.parse_args()
 
     out = os.path.join(b.REPO, ".ingame", time.strftime("%Y%m%d-%H%M%S") + "-guest-stow")
@@ -92,6 +93,16 @@ def main():
         say("the guest follows you. Go to the rabbit step of hunting1 and stay near your horse.")
         model = joaat(RABBIT)
         deadline = time.time() + a.wait
+        if a.free:
+            time.sleep(3)
+            r = b.call("POST", "/world/spawn", {"kind": "rabbit", "model": RABBIT, "dist": 8})
+            step("spawned a rabbit (free roam)", bool(r.get("ok")), answer=r)
+        else:
+            # Only the mission's own rabbits count: wait until hunting1 runs (an ambient rabbit in free roam won't do).
+            while time.time() < deadline and (b.call("GET", "/mission/story", timeout=5).get("running") or "") != "hunting1":
+                log.pull()
+                time.sleep(3)
+            say("hunting1 is on. The guest looks for the mission's rabbits.")
         target = None
         # 1. The kill: the nearest living rabbit the host's world shares with us.
         while time.time() < deadline and target is None:
