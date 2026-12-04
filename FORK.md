@@ -18,7 +18,7 @@ it, so the parts below are where this fork goes its own way.
 - **Settings in the menu.** Everyday ini settings are rows in the F10 Settings tab, saved as they
   change (`src/Mod/SettingsTab.cs`).
 - **Partners see me as.** Pick the story character your partners see you as.
-- **Shared slow motion.** One player's Dead Eye or weapon wheel slows every game.
+- **Shared slow motion.** One player's Dead Eye slows every game.
 
 ## What differs from upstream (inherited from Erekle's fork)
 

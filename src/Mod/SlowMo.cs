@@ -1,6 +1,6 @@
 // Shared slow motion ([Gameplay] SharedSlowMotion, 2 Dec 2026; replaces beta 8.5's NoSlowMotion, which couldn't
-// stop Dead Eye): when any player's game slows down (Dead Eye, the weapon wheel...), every player's game slows to the
-// same pace. Our own slow motion is sent to everyone while it lasts; the slowest partner's pace is set here every
+// stop Dead Eye): when any player's game slows down (Dead Eye and the like; not the weapon wheel, see NoSlowMo.cs),
+// every player's game slows to the same pace. Our own slow motion is sent to everyone while it lasts; the slowest partner's pace is set here every
 // frame. A pace we set for a partner is never sent on (that would keep everyone slow for ever), and a partner's
 // pace lapses after SlowMoShare.ExpireMs without a refresh. Not in story cutscenes, under the pause menu or on a
 // loading screen. Every start and end is logged (desync hunting). Logic: src/Net/SlowMoShare.cs.
@@ -37,7 +37,7 @@ namespace RDR2Coop.Mod
         public static void Tick(ServerLink link, long now)
         {
             if (!On) { Stop(); return; }
-            if (!_said) { _said = true; CoopScript.Log("slow motion: shared: Dead Eye, the weapon wheel and the like slow every player's game ([Gameplay] SharedSlowMotion=No turns it off)"); }
+            if (!_said) { _said = true; CoopScript.Log("slow motion: shared: Dead Eye and the like slow every player's game, the weapon wheel doesn't ([Gameplay] SharedSlowMotion=No turns it off)"); }
             bool connected = link.State == LinkState.Connected && link.Roster.Count > 1;
             bool quiet = Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE();
 

@@ -1,6 +1,6 @@
-// Shared slow motion (2 Dec 2026): when any player's game slows down (Dead Eye, the weapon wheel...), every
-// player's game slows to the same pace, so nobody's world runs ahead of the others'. The game side is
-// src/Mod/SlowMo.cs; this is the part that needs no game: the notice text, partners' paces, and spotting
+// Shared slow motion (2 Dec 2026): when any player's game slows down (Dead Eye and the like; not the weapon wheel,
+// see NoSlowMo.cs), every player's game slows to the same pace, so nobody's world runs ahead of the others'. The game
+// side is src/Mod/SlowMo.cs; this is the part that needs no game: the notice text, partners' paces, and spotting
 // slow motion in our own frame times. Sent as NoticeKind.SlowMo "<scale>" (invariant, 0.10..1; 1 = over).
 using System;
 using System.Collections.Generic;

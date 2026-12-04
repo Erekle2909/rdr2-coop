@@ -26,7 +26,7 @@ Everything from upstream and Erekle's fork, plus:
 - **Settings in the menu**: the everyday ini settings are rows in the F10 Settings tab and save
   as you change them.
 - **Partners see me as**: pick the story character your partners see you as.
-- **Shared slow motion**: one player's Dead Eye or weapon wheel slows every game.
+- **Shared slow motion**: one player's Dead Eye slows every game.
 
 Inherited from Erekle's fork: mission dialogue for guests, mission objectives on their maps,
 UDP hole punching and Playit/Tailscale support, friendly fire, tackling, shared campfires.
