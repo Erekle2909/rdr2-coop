@@ -1,10 +1,5 @@
-// How hitting the owner's NPCs feels on a follower's screen (0.9.0-beta.20, [Visuals] HitFeedback; game side:
-// src/Mod/MirrorWorld.cs and src/Mod/HitMarker.cs). A follower's shot on a copy is only applied by the game that
-// owns the NPC, and the copy hears it died a round trip and a snapshot later: long enough to put two or three more
-// bullets into a man who is already dead. So the follower guesses: when its own hit surely finishes the NPC by
-// what the owner last said of its health, the copy falls at once (the owner still decides: a copy it keeps alive
-// stands up again after MirrorWorld's wait). A small marker at the crosshair says "hit" (white) or "down" (red).
-// Everything here is plain arithmetic so the tests can check it.
+// A guest sees a white crosshair marker on impact. A heavy hit can stagger a hostile copy.
+// Only a receipt for that shot from the owner can turn the marker red.
 using System;
 
 namespace RDR2Coop.Net
@@ -25,8 +20,8 @@ namespace RDR2Coop.Net
             return Math.Max(0, healthPct * estMaxHealth / 100 - Math.Max(0, pendingDamage));
         }
 
-        /// <summary>True: this hit surely kills, so the copy may fall now. A head shot is applied as at least
-        /// Hit.MaxDamage by the owner (OwnedWorld.ApplyHit), as the game itself treats one.</summary>
+        /// <summary>Estimate whether an incoming hit warrants a local stagger. A head shot is applied as at least
+        /// Hit.MaxDamage by the owner (OwnedWorld.ApplyHit).</summary>
         public static bool Kills(byte healthPct, int estMaxHealth, int pendingDamage, int damage, int bone)
         {
             if (damage <= 0 || healthPct == 0) return false;
@@ -58,11 +53,10 @@ namespace RDR2Coop.Net
         }
     }
 
-    /// <summary>Numbers for the log (every minute while there was shooting), so how the guests' fights feel can be
-    /// read from players' logs: how often the guess was right and how long the owner took to say "dead".</summary>
+    /// <summary>Per-minute guest impact counts and round-trip time for owner-confirmed kills.</summary>
     public sealed class HitFeelStats
     {
-        public int Hits, Guessed, GuessedWrong, OwnerKills;
+        public int Hits, Staggers, OwnerKills;
         long _confirmSum; int _confirmCount; int _confirmMax;
 
         public void Confirmed(int ms)
@@ -71,15 +65,14 @@ namespace RDR2Coop.Net
             _confirmSum += ms; _confirmCount++; if (ms > _confirmMax) _confirmMax = ms;
         }
 
-        public bool Any => Hits + Guessed + OwnerKills > 0;
+        public bool Any => Hits + Staggers + OwnerKills > 0;
 
         public string Line()
         {
             string delay = _confirmCount == 0 ? "-" : $"{_confirmSum / _confirmCount} ms (max {_confirmMax})";
-            return $"combat feel: {Hits} hits sent, {OwnerKills} kills seen, {Guessed} shown at once ({GuessedWrong} got up again); " +
-                   $"the owner's \"dead\" came {delay} after our last hit";
+            return $"combat feel: {Hits} hits sent, {Staggers} local staggers, {OwnerKills} kills confirmed by owner, receipt delay {delay}";
         }
 
-        public void Reset() { Hits = Guessed = GuessedWrong = OwnerKills = 0; _confirmSum = 0; _confirmCount = 0; _confirmMax = 0; }
+        public void Reset() { Hits = Staggers = OwnerKills = 0; _confirmSum = 0; _confirmCount = 0; _confirmMax = 0; }
     }
 }

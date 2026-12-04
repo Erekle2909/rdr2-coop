@@ -15,7 +15,7 @@ namespace RDR2Coop.Mod
         public static bool Wear = true;       // wet, dirty or bloody clothes
         public static bool Emotes = true;     // emotes, sitting and other actions
         public static bool GameFont = true;   // the co-op menu in the game's own fonts (No: the plain font; a translation mod can blank them)
-        public static bool HitFeedback = true; // a marker at the crosshair for hits on another game's NPCs; a sure kill drops the copy at once (beta.20)
+        public static bool HitFeedback = true; // local impact marker and stagger; a red kill cue follows confirmation from the NPC owner
         public static bool FeedBox = true;     // co-op notes in a small box on the right instead of the game's subtitle line (beta.20)
 
         public static void Load(Ini ini)
@@ -41,6 +41,10 @@ namespace RDR2Coop.Mod
         public static bool OwnMissionsAsGuest = false;   // a guest's own story missions still start (normally blocked: MissionBlock)
         public static bool Explosions = true;   // dynamite and fire reach the game that owns the area
         public static bool Law = true;          // crimes count for the player who did them
+        public static bool SharedLaw;
+        public static bool SharedLoot = true;
+        public static bool CompanionAppearance = true;
+        public static int PosseLootPercent = 100;
         public static bool Doors = true;        // doors and broken things match
         public static bool Trains = true;       // trains players drive, and ones the mod didn't know
         public static bool MiniGames = true;    // co-op stands back while you play poker, blackjack, dominoes...
@@ -54,16 +58,23 @@ namespace RDR2Coop.Mod
         public static bool FriendlyFire = false; // partners can shoot and hurt each other (off unless enabled)
         public static bool SplitAggro = true;    // enemies in a fight also go for the guests, not only the host (beta.20)
         public static bool PosseDifficulty = false;   // enemies shoot straighter and harder for each partner (beta.20, off unless asked for)
+        public static RDR2Coop.Net.DifficultyLevel DifficultyLevel = RDR2Coop.Net.DifficultyLevel.Balanced;
 
         public static void Load(Ini ini)
         {
             Markers = On(ini, "Markers"); MissionSteps = On(ini, "MissionSteps"); OwnMissionsAsGuest = ini.Get("Gameplay", "OwnMissionsAsGuest", "No").Trim().Equals("Yes", System.StringComparison.OrdinalIgnoreCase); Explosions = On(ini, "Explosions");
             Law = On(ini, "Law"); Doors = On(ini, "Doors"); Trains = On(ini, "Trains"); MiniGames = On(ini, "MiniGames");
+            SharedLaw = ini.Get("Gameplay", "SharedLaw", "No").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
+            SharedLoot = On(ini, "SharedLoot");
+            CompanionAppearance = On(ini, "CompanionAppearance");
+            PosseLootPercent = Math.Max(1, Math.Min(100, ini.Get("Gameplay", "PosseLootPercent", 100)));
             Cutscenes.On = On(ini, "Cutscenes");
             MissionDialogue.On = On(ini, "MissionDialogue");
             MissionDialogue.TestMission = ini.Get("Testing", "DialogueAsMission", "").Trim() is string dm && dm.Length > 0 ? dm : null;   // testing: the host looks for this mission's conversations
             HostWorld.On = On(ini, "HostWorld");
-            NoSlowMo.On = On(ini, "NoSlowMotion");
+            SlowMo.On = On(ini, "SharedSlowMotion");
+            NoSlowMo.On = On(ini, "NoSlowMotion") && !SlowMo.On;   // shared slow motion replaces it; NoSlowMotion only counts with SharedSlowMotion=No
+            PauseAll.On = On(ini, "HostPauseForAll");
             Bubbles = ini.Get("Gameplay", "Bubbles", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for
             CompanionPlay = On(ini, "CompanionPlay");
             EntityMigration = ini.Get("Gameplay", "EntityMigration", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for
@@ -71,6 +82,7 @@ namespace RDR2Coop.Mod
             FriendlyFire = ini.Get("Gameplay", "FriendlyFire", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             SplitAggro = On(ini, "SplitAggro");
             PosseDifficulty = ini.Get("Gameplay", "PosseDifficulty", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
+            DifficultyLevel = RDR2Coop.Net.PosseDifficultyRules.Parse(ini.Get("Gameplay", "DifficultyScale", "Balanced"));
             Puppet.CarrySteer = ini.Get("Testing", "RideDoubleSteer", "rider").Trim().ToLowerInvariant();   // a stand-in's horse with our player behind: rider | horse | none
             Puppet.CarryGroup = ini.Get("Testing", "RideDoubleGroup", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             BubbleCrowd.Volumes = ini.Get("Testing", "BubbleVolumes", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // spawn blocks round players instead of whole-map suppression

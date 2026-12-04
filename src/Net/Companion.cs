@@ -1,25 +1,86 @@
-// Companion play in the host's story missions (0.9.0-beta.8.6, Mod/MissionCompanion.cs).
-// Story missions are scripted for the player plus companions (Dutch, Bill...): while the host
-// runs a mission and party members are near, each guest takes one companion over — the host's
-// game drives that mission ped after the guest's own player state, so the mission still sees
-// exactly its cast and the guest rides, shoots and brawls as the companion. The companion leaves
-// the host's world stream meanwhile (the guest's own stand-in carries the picture for everyone
-// else), so the assignment only has to be the same on every game: this pure pairing is all the
-// wire needs beyond a NoticeKind.Companion "you play <name>" line.
+// Mission companion assignment runs on the host. Active roles take priority, followed by
+// named roles from earlier in the same mission, then any remaining eligible mission allies.
+using System;
 using System.Collections.Generic;
 
 namespace RDR2Coop.Net
 {
+    public sealed class CompanionRoles
+    {
+        readonly Dictionary<byte, string> _names = new Dictionary<byte, string>();
+        uint _party;
+        string _mission;
+
+        // A different party or mission also invalidates any actors currently being driven.
+        public bool SetMission(uint party, string mission)
+        {
+            if (party == 0 || string.IsNullOrEmpty(mission)) { party = 0; mission = null; }
+            if (party == _party && string.Equals(mission, _mission, StringComparison.OrdinalIgnoreCase)) return false;
+            _party = party;
+            _mission = mission;
+            _names.Clear();
+            return true;
+        }
+
+        public void Remember(byte guest, string name)
+        {
+            if (_party != 0 && !string.IsNullOrEmpty(name)) _names[guest] = name;
+        }
+
+        public void Forget(byte guest) => _names.Remove(guest);
+
+        public int PreferredPed(byte guest, IReadOnlyList<int> eligible, Func<int, string> nameOf)
+        {
+            if (!_names.TryGetValue(guest, out var name)) return 0;
+            int found = 0;
+            foreach (int ped in eligible)
+            {
+                if (!string.Equals(name, nameOf(ped), StringComparison.OrdinalIgnoreCase)) continue;
+                if (found != 0 && found != ped) return 0;   // two actors have this name: let normal assignment decide
+                found = ped;
+            }
+            return found;
+        }
+    }
+
     public static class Companion
     {
-        // Guests by rising id take companions by rising handle; every game computes the same
-        // pairs from the same inputs, so nothing about the pairing crosses the wire.
-        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions)
+        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions) =>
+            Assign(guests, companions, null, null);
+
+        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions,
+                                                           Func<byte, int> currentPed) =>
+            Assign(guests, companions, currentPed, null);
+
+        public static List<KeyValuePair<byte, int>> Assign(IReadOnlyList<byte> guests, IReadOnlyList<int> companions,
+                                                           Func<byte, int> currentPed, Func<byte, int> preferredPed)
         {
-            var g = new List<byte>(guests); g.Sort();
-            var c = new List<int>(companions); c.Sort();
-            var pairs = new List<KeyValuePair<byte, int>>(System.Math.Min(g.Count, c.Count));
-            for (int i = 0; i < g.Count && i < c.Count; i++) pairs.Add(new KeyValuePair<byte, int>(g[i], c[i]));
+            var waiting = new SortedSet<byte>(guests);
+            var available = new SortedSet<int>(companions);
+            var pairs = new List<KeyValuePair<byte, int>>(Math.Min(waiting.Count, available.Count));
+
+            void Reserve(Func<byte, int> pick)
+            {
+                if (pick == null) return;
+                foreach (byte guest in waiting)
+                {
+                    int ped = pick(guest);
+                    if (ped != 0 && available.Remove(ped))
+                        pairs.Add(new KeyValuePair<byte, int>(guest, ped));
+                }
+                foreach (var pair in pairs) waiting.Remove(pair.Key);
+            }
+
+            Reserve(currentPed);
+            Reserve(preferredPed);
+            foreach (byte guest in waiting)
+            {
+                if (available.Count == 0) break;
+                int ped = available.Min;
+                available.Remove(ped);
+                pairs.Add(new KeyValuePair<byte, int>(guest, ped));
+            }
+            pairs.Sort((a, b) => a.Key.CompareTo(b.Key));
             return pairs;
         }
     }

@@ -247,7 +247,7 @@ def tier_offline():
         ("core-tests", ["dotnet", "run", "--project", "api/CoreTests/CoreTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("net-tests", ["dotnet", "run", "--project", "tests/NetTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("relay-tests", [sys.executable, "server/test_relay.py"]),
-        ("build-fakeplayer", ["dotnet", "build", "build/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
+        ("build-fakeplayer", ["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
     ]
     for name, cmd in steps:
         ok, dt, out = run_cmd(cmd)
@@ -257,6 +257,8 @@ def tier_offline():
         record(results, name, ok, dt, last[:140])
 
     if all(ok for n, ok, _, _ in results if n == "build-fakeplayer"):
+        ok, dt, out = run_cmd([sys.executable, "tools/test_bot_control.py"])
+        record(results, "bot-control", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
         ok, dt, detail = run_4p_relay_sim(lossy=False)
         record(results, "sim-4p-relay", ok, dt, detail)
         ok_l, dt_l, detail_l = run_4p_relay_sim(lossy=True)

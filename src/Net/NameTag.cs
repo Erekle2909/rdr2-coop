@@ -20,5 +20,13 @@ namespace RDR2Coop.Net
 
         // Text size: 0.40 up close, shrinking to 0.24 at Range.
         public static float Scale(float distance) => Math.Max(0.24f, Math.Min(0.40f, 0.42f - 0.0045f * distance));
+
+        // Native text starts at the left edge. Allow for wide glyphs and the line's full height.
+        public static HudRect Bounds(float x, float y, int characters, float scale, float aspect)
+        {
+            float glyphScale = scale * (16f / 9f) / aspect;
+            return new HudRect(x - characters * 0.00875f * glyphScale, y - 0.07f * scale,
+                characters * 0.022f * glyphScale, 0.078f * scale);
+        }
     }
 }

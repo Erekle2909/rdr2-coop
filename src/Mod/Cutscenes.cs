@@ -1,10 +1,9 @@
 // Story cutscenes on guests' screens (0.9.0-beta.8.4, [Gameplay] Cutscenes; the notice: src/Net/Cutscene.cs). Host:
-// while a story cutscene plays (MissionProbe), says once a second which one, how far it has got, and which of our NPCs,
+// while a story cutscene plays (MissionProbe), says five times a second which one, how far it has got, and which of our NPCs,
 // horses, wagons and props play which part (the names come from the mission map, src/Net/MissionMap.cs, asked of the
 // running scene). Guest in the mission party: plays the same anim scene in their own game, with the host's stand-in as
 // the host's character and their copies in the other parts (parts nobody is given, the scene makes itself), our own
-// character hidden; the copies and stand-in are left to the scene meanwhile (Scripted), and the scene's speed follows
-// the host's. If it won't load or start, MissionParty's black screen covers it as before.
+// character hidden. The copies and stand-in are left to the scene meanwhile (Scripted). Playback stays at 1x for dialogue. If it won't load or start, MissionParty's black screen covers it as before.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,6 +21,7 @@ namespace RDR2Coop.Mod
         /// <summary>Non-host part ids left for the scene's native actors: MirrorWorld hides duplicates meanwhile.</summary>
         public static readonly HashSet<ushort> SuppressedMirrorIds = new HashSet<ushort>();
         public static bool Active => _scene != 0;
+        public bool HasGuestScene => _loadingScene != 0 || Active;
         public static bool Playing => _scene != 0 && _started;
         public static int Scene => _scene;
         public static string ActiveName => MissionProbe.InMissionScene ? MissionProbe.SceneLabel : _label;
@@ -34,10 +34,11 @@ namespace RDR2Coop.Mod
                 || (_scene != 0 && ANIMSCENE.DOES_ANIM_SCENE_EXIST(_scene) && ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(handle, _scene)));
 
         static readonly string[] PlayerParts = { "ARTHUR", "Arthur", "player_zero", "player", "JOHN", "John", "player_three" };
-        const int LoadMs = 8000, MaxListTries = 6;
+        const int MaxListTries = 6;
 
         // Host
-        long _lastSentMs;
+        long _lastSentMs, _outRun, _outSequence;
+        int _sentScene, _preparedScene;
         string _sentLabel, _preparedLabel, _list;
         ulong[] _mem;
         uint _listHash;
@@ -47,9 +48,12 @@ namespace RDR2Coop.Mod
         readonly ulong[] _phaseBuf = new ulong[53];
 
         // Guest
-        CutsceneMsg _last;
+        readonly CutsceneInbox _inbox = new CutsceneInbox();
+        CutsceneMsg _last => _inbox.Last;
+        byte _authority;
         long _lastAtMs;
         static int _scene;
+        int _loadingScene;   // no entities bound yet; the world can still stream our cast
         static bool _started;
         static string _label;
         long _createdMs;
@@ -62,7 +66,6 @@ namespace RDR2Coop.Mod
         float _rate = 1f;
         string _madeWith, _remadeLabel;   // the list our scene was made with; the label we made again with the host's list
         int _remakes;
-        const int CastWaitMs = 1500;
         string _ownAborted;
         string _castWaitLabel;   // the label whose cast we're waiting for, since _castWaitSince
         long _castWaitSince;
@@ -92,9 +95,10 @@ namespace RDR2Coop.Mod
             int scene = MissionProbe.Scene;
             string label = ActiveLabel(hosting, rosterCount);
             if (label == null) { _preparedLabel = null; return; }
-            if (label != _preparedLabel)
+            if (label != _preparedLabel || scene != _preparedScene)
             {
                 _preparedLabel = label;
+                _preparedScene = scene;
                 _listTries = 0;
                 _list = PlaybackList(mission, scene, label) ?? "NormalStart";
                 owned?.ForceNext();
@@ -110,6 +114,7 @@ namespace RDR2Coop.Mod
         public void HostTick(ServerLink link, OwnedWorld owned, string mission, bool hosting, long now)
         {
             int scene = MissionProbe.Scene;
+            ObserveHost(link.HostId);
             string label = ActiveLabel(hosting, link.Roster.Count);
             if (label == null)
             {
@@ -117,18 +122,21 @@ namespace RDR2Coop.Mod
                 _preparedLabel = null;
                 if (_sentLabel != null)
                 {
-                    string end = new CutsceneMsg { Label = _sentLabel, End = true }.Write();
+                    string end = new CutsceneMsg { Label = _sentLabel, End = true, Run = _outRun, Sequence = ++_outSequence }.Write();
                     link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, end);
                     link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, end);
                     _sentLabel = null;
                 }
                 return;
             }
-            if (label == _sentLabel && now - _lastSentMs < CutsceneMsg.SendEveryMs) return;
+            bool first = label != _sentLabel || scene != _sentScene;
+            if (!first && now - _lastSentMs < CutsceneMsg.SendEveryMs) return;
+            if (first) { _outRun++; _outSequence = 0; }
             _lastSentMs = now;
-            if (label != _preparedLabel)
+            if (label != _preparedLabel || scene != _preparedScene)
             {
                 _preparedLabel = label;
+                _preparedScene = scene;
                 _listTries = 0;
                 _list = PlaybackList(mission, scene, label) ?? "NormalStart";
             }
@@ -140,7 +148,7 @@ namespace RDR2Coop.Mod
                 string found = PlaybackList(mission, scene, label);
                 if (found != null && found != _list) { CoopScript.Log($"cutscene: {label}'s playback list found on try {_listTries + 1}: '{found}' (was '{_list}')"); _list = found; }
             }
-            var m = new CutsceneMsg { Label = label, List = _list, Time = ANIMSCENE._GET_ANIM_SCENE_TIME(scene) };
+            var m = new CutsceneMsg { Run = _outRun, Sequence = ++_outSequence, Label = label, List = _list, Time = ANIMSCENE._GET_ANIM_SCENE_TIME(scene) };
             ReadPhases(scene, label, m);
             unsafe
             {
@@ -160,10 +168,10 @@ namespace RDR2Coop.Mod
                 else if (owned.IdOf(h) is ushort id && id != 0) m.Parts.Add(new KeyValuePair<string, ushort>(n, id));
                 else unsent.Add($"{n} ({ENTITY.GET_ENTITY_MODEL(h):X8}, not shared)");
             }
-            bool first = label != _sentLabel;
             if (first) CoopScript.Log($"cutscene: sending {label} (playback {_list}) to the party ({m.Parts.Count} parts: {string.Join(", ", m.Parts.Select(p => p.Key))}" +
                                       (unsent.Count > 0 ? "; in it but not shared: " + string.Join(", ", unsent) : "") + ")");
             _sentLabel = label;
+            _sentScene = scene;
             string packet = m.Write();
             link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, packet);
             if (first) link.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, packet);
@@ -260,12 +268,47 @@ namespace RDR2Coop.Mod
             return sb.ToString();
         }
 
+        void ResetGuestRun()
+        {
+            _castWaitLabel = _failedLabel = _remadeLabel = _ownAborted = null;
+        }
+
+        void ResetNotices()
+        {
+            _authority = 0;
+            _inbox.Clear();
+            _lastAtMs = 0;
+            _sentLabel = _preparedLabel = null;
+            _sentScene = _preparedScene = 0;
+            HostParts.Clear();
+            ResetGuestRun();
+        }
+
+        void ObserveHost(byte host)
+        {
+            if (host == _authority) return;
+            if (_authority != 0)
+            {
+                Stop("the host changed");
+                ResetNotices();
+            }
+            _authority = host;
+        }
+
         public void OnNotice(byte from, string text, ServerLink link, long now)
         {
-            if (from != link.HostId) return;
+            if (from != link.HostId || link.IAmHost) return;
+            ObserveHost(from);
+            var previous = _last;
             var m = CutsceneMsg.Read(text);
-            if (m == null) return;
-            _last = m; _lastAtMs = now;
+            if (!_inbox.Accept(m)) return;
+            if (m.End && _loadingScene != 0) Stop("the host ended the cutscene during loading");
+            if (!m.End && (previous == null || previous.End || previous.Run != m.Run || previous.Label != m.Label))
+            {
+                if (_loadingScene != 0 || _scene != 0 || _hidMe) Stop("the host started another cutscene");
+                ResetGuestRun();
+            }
+            _lastAtMs = now;
         }
 
         static int ResolvePart(ushort id, Func<byte, int> standIn, byte host, MirrorWorld mirror)
@@ -287,25 +330,56 @@ namespace RDR2Coop.Mod
         /// <summary>Guest side, every tick. member: we're in the host's mission party and close by.</summary>
         public void GuestTick(bool member, MirrorWorld mirror, Func<byte, int> standIn, byte host, long now, bool hostInCutscene = false)
         {
-            bool fresh = now - _lastAtMs < CutsceneMsg.StaleMs || (hostInCutscene && _scene != 0 && now - _lastAtMs < CutsceneMsg.StaleMs * 4);
+            ObserveHost(host);
+            bool hasScene = HasGuestScene;
+            bool fresh = now - _lastAtMs < CutsceneMsg.StaleMs || (hostInCutscene && hasScene && now - _lastAtMs < CutsceneMsg.StaleMs * 4);
             bool want = On && member && _last != null && !_last.End && fresh;
-            if ((_scene != 0 || _hidMe) && (!want || _label != _last.Label)) Stop(want ? "the host moved on to another cutscene" : "the host's cutscene is over");
+            if ((hasScene || _hidMe) && (!want || _label != _last.Label)) Stop(want ? "the host moved on to another cutscene" : "the host's cutscene is over");
             if (!want) { _failedLabel = null; _castWaitLabel = null; return; }
             if (_failedLabel == _last.Label) return;
-            if (_scene == 0)
+            if (_loadingScene == 0 && _scene == 0)
             {
-                var plan = CutsceneCast.Plan(_last.Parts, id => ResolvePart(id, standIn, host, mirror));
-                // The host's people in the scene are sent first from its start (HostParts), but their copies take a
-                // moment to appear here: made at once, nearly every guest scene had "ARTHUR (of 13)" and let the scene
-                // make the gang itself (47 times on 16 installs, 2-3 Dec). Wait up to CastWaitMs for them.
-                if (_castWaitLabel != _last.Label) { _castWaitLabel = _last.Label; _castWaitSince = now; }
-                if (plan.IncompleteCast && now - _castWaitSince < CastWaitMs) return;
-                if (now - _castWaitSince >= 100) CoopScript.Log($"cutscene: waited {now - _castWaitSince} ms for {_last.Label}'s cast here ({(plan.IncompleteCast ? "still incomplete" : "all there")})");
                 _label = _last.Label;
-                _scene = ANIMSCENE._CREATE_ANIM_SCENE("cutscene@" + _label, 256 | 2048, _last.List, false, true);
-                if (_scene == 0 || !ANIMSCENE.DOES_ANIM_SCENE_EXIST(_scene)) { Fail("couldn't make it"); return; }
-                if (_last.Origin.X != 0 || _last.Origin.Y != 0)   // 0 0 0: the scene's own place
-                    ANIMSCENE.SET_ANIM_SCENE_ORIGIN(_scene, CoopScript.ToGame(_last.Origin), CoopScript.ToGame(_last.Rotation), 2);
+                if (_castWaitLabel != _label) { _castWaitLabel = _label; _castWaitSince = now; }
+                if (_remadeLabel != _label) { _remadeLabel = _label; _remakes = 0; }
+                _madeWith = _last.List;
+                _loadingScene = ANIMSCENE._CREATE_ANIM_SCENE("cutscene@" + _label, 256 | 2048, _madeWith, false, true);
+                if (_loadingScene == 0 || !ANIMSCENE.DOES_ANIM_SCENE_EXIST(_loadingScene)) { Fail("couldn't make it"); return; }
+                if (_last.Origin.X != 0 || _last.Origin.Y != 0 || _last.Origin.Z != 0)
+                    ANIMSCENE.SET_ANIM_SCENE_ORIGIN(_loadingScene, CoopScript.ToGame(_last.Origin), CoopScript.ToGame(_last.Rotation), 2);
+                ANIMSCENE.LOAD_ANIM_SCENE(_loadingScene);
+                _createdMs = now;
+                _started = false;
+                _rate = 1f;
+                _playing = _madeWith;
+                _requested.Clear();
+                _playedLists.Clear();
+                _playedLists.Add(_madeWith);
+                _endedMs = -1;
+                return;
+            }
+            int handle = _loadingScene != 0 ? _loadingScene : _scene;
+            if (!ANIMSCENE.DOES_ANIM_SCENE_EXIST(handle)) { Fail("it went away"); return; }
+            // The host found its scene's real list after we made ours (an opening cutscene: MUD3_INT's 77 s
+            // "2-IfMUD2NotComplete", not the 5.7 s "NormalStart" ours ends at, black after): make ours again with it,
+            // a few seconds behind the host's at most (the host asks again only in the scene's first 6 s).
+            if (_last.List != _madeWith && !_playedLists.Contains(_last.List) && _remakes < 2)
+            {
+                _remakes++;
+                Stop($"the host's plays '{_last.List}', ours '{_madeWith}': making it again with the host's");
+                return;
+            }
+            if (_loadingScene != 0)
+            {
+                bool loaded = ANIMSCENE.IS_ANIM_SCENE_LOADED(_loadingScene, true, false);
+                // Resolve from the latest snapshot after loading; copies can arrive or change while the assets stream.
+                var plan = loaded ? CutsceneCast.Plan(_last.Parts, id => ResolvePart(id, standIn, host, mirror)) : null;
+                var step = CutsceneStartup.Decide(plan, now - _createdMs, now - _castWaitSince);
+                if (step == CutsceneStartStep.TimedOut) { Fail("it didn't load in time"); return; }
+                if (step == CutsceneStartStep.Wait) return;
+
+                _scene = _loadingScene;
+                _loadingScene = 0;
                 HostBound = plan.HostBound;
                 SuppressedMirrorIds.Clear();
                 foreach (ushort id in plan.Suppress) SuppressedMirrorIds.Add(id);
@@ -319,23 +393,8 @@ namespace RDR2Coop.Mod
                     Scripted.Add(b.Handle);
                     given.Add(b.Part);
                 }
-                ANIMSCENE.LOAD_ANIM_SCENE(_scene);
-                if (_remadeLabel != _label) { _remadeLabel = _label; _remakes = 0; }
-                _madeWith = _last.List;
-                _createdMs = now; _started = false; _rate = 1f; _playing = _last.List; _requested.Clear(); _playedLists.Clear(); _playedLists.Add(_last.List); _endedMs = -1;
                 string note = plan.IncompleteCast ? "; incomplete non-host cast: scene creates native actors" : "";
                 CoopScript.Log($"cutscene: playing the host's {_label} here, parts given: {(given.Count == 0 ? "none" : string.Join(", ", given))} (of {_last.Parts.Count}){note}");
-                return;
-            }
-            if (!ANIMSCENE.DOES_ANIM_SCENE_EXIST(_scene)) { Fail("it went away"); return; }
-            // The host found its scene's real list after we made ours (an opening cutscene: MUD3_INT's 77 s
-            // "2-IfMUD2NotComplete", not the 5.7 s "NormalStart" ours ends at, black after): make ours again with it,
-            // a few seconds behind the host's at most (the host asks again only in the scene's first 6 s).
-            if (_last.List != _madeWith && !_playedLists.Contains(_last.List) && _remakes < 2)
-            {
-                _remakes++;
-                Stop($"the host's plays '{_last.List}', ours '{_madeWith}': making it again with the host's");
-                return;
             }
             // Our own save's story mission (a chapter 1 save runs winter1 all along) starting its own cutscene over the
             // host's: two story scenes at once took the game down (austin, 3 Dec: WNT1_INT_WAGON 3 s into the host's
@@ -358,7 +417,7 @@ namespace RDR2Coop.Mod
             float hostTime = _last.Time + (now - _lastAtMs) / 1000f;
             if (!_started)
             {
-                if (!ANIMSCENE.IS_ANIM_SCENE_LOADED(_scene, true, false)) { if (now - _createdMs > LoadMs) Fail("it didn't load in time"); return; }
+                if (!ANIMSCENE.IS_ANIM_SCENE_LOADED(_scene, true, false)) { if (now - _createdMs >= CutsceneStartup.LoadTimeoutMs) Fail("it didn't load in time"); return; }
                 int me = PLAYER.PLAYER_PED_ID();
                 ENTITY.SET_ENTITY_VISIBLE(me, false);   // the host's stand-in plays the host's part; we watch
                 ENTITY.SET_ENTITY_COLLISION(me, false, false);
@@ -372,7 +431,7 @@ namespace RDR2Coop.Mod
                 }
                 ANIMSCENE.START_ANIM_SCENE(_scene);
                 _started = true;
-                CoopScript.Log($"cutscene: {_label} started here {now - _createdMs} ms after the notice, the host at {hostTime:0.0} s");
+                CoopScript.Log($"cutscene: {_label} started here {now - _castWaitSince} ms after we began preparing, the host at {hostTime:0.0} s");
                 return;
             }
             // Load what the host's mission has queued. The list the scene was made with plays to its end (a mission
@@ -436,8 +495,10 @@ namespace RDR2Coop.Mod
 
         public void Stop(string why)
         {
-            if (why == "session ended") { _last = null; _failedLabel = null; }
-            if (why != null && _scene != 0) CoopScript.Log($"cutscene: {_label} stopped here ({why})");
+            if (why == "session ended") ResetNotices();
+            if (why != null && (_scene != 0 || _loadingScene != 0)) CoopScript.Log($"cutscene: {_label} stopped here ({why})");
+            if (_loadingScene != 0 && ANIMSCENE.DOES_ANIM_SCENE_EXIST(_loadingScene)) ANIMSCENE._DELETE_ANIM_SCENE(_loadingScene);
+            _loadingScene = 0;
             if (_scene != 0 && ANIMSCENE.DOES_ANIM_SCENE_EXIST(_scene)) { ANIMSCENE.ABORT_ANIM_SCENE(_scene, false); ANIMSCENE._DELETE_ANIM_SCENE(_scene); }
             _scene = 0; _started = false; _label = null; HostBound = false;
             foreach (int h in Scripted)

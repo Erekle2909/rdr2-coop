@@ -22,7 +22,6 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import winshot  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Red Dead Redemption 2"
@@ -100,6 +99,7 @@ class LogTail:
 
 
 def press(name, hold=0.08):
+    import winshot
     u = winshot.user32
     vk = VK[name]
     hwnd = winshot.find(TITLE)
@@ -158,7 +158,7 @@ def build():
 
 
 def build_bot():
-    r = subprocess.run(["dotnet", "build", "build/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release",
+    r = subprocess.run(["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release",
                         "-nologo", "-v", "q"], cwd=REPO, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-4000:])
@@ -177,6 +177,7 @@ def deploy():
 
 
 def shots(out_dir, every, stop):
+    import winshot
     hwnd = winshot.find(TITLE)
     i = 0
     while not stop.is_set():
@@ -343,6 +344,7 @@ def main():
     elif a.cmd == "reload":
         reload_mod()
     elif a.cmd == "shot":
+        import winshot
         out = a.out or os.path.join(run_dir("shot"), "shot.png")
         winshot.save(winshot.capture(winshot.find(TITLE)), out, 0.5)
     elif a.cmd == "key":

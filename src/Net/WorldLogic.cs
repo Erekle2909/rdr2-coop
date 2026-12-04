@@ -72,16 +72,18 @@ namespace RDR2Coop.Net
         public int MountHandle;     // 0 = on foot
         public bool Dead;
         public bool Hostile;
-        public bool Key;            // a story mission's own cast or a cutscene part: sent first, out to KeyRadius
+        public bool RecentImpact;
+        public bool Ragdoll;
+        public bool Key;            // a story mission's own cast, a cutscene part, or an NPC in a fight: sent first, out to KeyRadius
     }
 
     public static class EntitySelector
     {
-        public const float Radius = 120f;
+        public const float Radius = 424f;   // 120 m before upstream 0.9.1-beta.1
         public const float DeadRadius = 50f;
-        public const float KeyRadius = 300f;
+        public const float KeyRadius = Radius;   // was 300 m: a key NPC (now also anyone in a fight) is never cut shorter than a bystander
 
-        // Key NPCs (the mission's cast, cutscene parts) first, then the nearest
+        // Key NPCs (the mission's cast, cutscene parts, anyone in a fight) first, then the nearest
         // to any of the players (the owner and everyone sharing its area),
         // hostiles before bystanders at equal distance; a rider always brings
         // its horse along. Returns handles.
@@ -98,8 +100,9 @@ namespace RDR2Coop.Net
             }
 
             var ranked = byHandle.Values
-                .Where(c => Dist(c) <= (c.Dead ? DeadRadius : c.Key ? KeyRadius : Radius))
+                .Where(c => Dist(c) <= (c.Key && !c.Dead ? KeyRadius : c.RecentImpact ? Radius : c.Dead ? DeadRadius : Radius))
                 .OrderBy(c => !c.Key)
+                .ThenBy(c => !c.RecentImpact)
                 .ThenBy(c => Dist(c) - (c.Hostile ? 15f : 0f))
                 .ToList();
 
@@ -160,6 +163,27 @@ namespace RDR2Coop.Net
         // The entities to show now. Something missing from the newest snapshot
         // the moment we draw is gone.
         public List<EntityState> Sample(long nowMs)
+        {
+            var result = Smoothed(nowMs);
+            if (_buffer.Count == 0) return result;
+            var newest = _buffer[_buffer.Count - 1].Entities;
+            for (int i = 0; i < result.Count; i++)
+            {
+                var s = result[i];
+                if (!newest.TryGetValue(s.Id, out var n) || n.Model != s.Model) continue;
+                if (s.Dead != n.Dead || (s.Action == EntityAction.Ragdoll) != (n.Action == EntityAction.Ragdoll))
+                    s = n;
+                else
+                {
+                    const EntityFlags guard = EntityFlags.Protected | EntityFlags.PlayerHorse;
+                    s.Flags = (s.Flags & ~guard) | (n.Flags & guard);
+                }
+                result[i] = s;
+            }
+            return result;
+        }
+
+        List<EntityState> Smoothed(long nowMs)
         {
             var result = new List<EntityState>();
             if (_buffer.Count == 0) return result;

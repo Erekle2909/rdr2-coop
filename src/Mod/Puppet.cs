@@ -158,6 +158,84 @@ namespace RDR2Coop.Mod
         }
 
         long _lastRagdollMs, _grappleHoldUntil;
+        readonly RopeThrow _rope = new RopeThrow();
+        PhysicsTether _tether;
+        long _nextLassoEquip;
+        uint _lassoModel;
+        public int RopeTarget => _rope.Target;
+
+        public void BeginLasso(int target, long now)
+        {
+            if (_rope.Target == target || !Peds.Exists(target) || !Exists) return;
+            EndLasso(_rope.Target);
+            _lassoModel = ENTITY.GET_ENTITY_MODEL(target);
+            _nextLassoEquip = 0;
+            _rope.Begin(target, now);
+        }
+
+        public void EndLasso(int target, bool clearTask = true)
+        {
+            if (target == 0 || target != _rope.Target) return;
+            _tether?.Delete(); _tether = null;
+            if (clearTask && Exists && (_rope.Phase == RopePhase.Throw || _rope.Phase == RopePhase.Attached))
+            {
+                int held = PED._GET_LASSO_TARGET(_ped);
+                if (held == 0 || held == target) TASK.CLEAR_PED_TASKS(_ped, false, false);
+            }
+            _rope.End();
+            _lastTaskMs = 0;
+        }
+
+        bool FollowLasso(PlayerState s, long now)
+        {
+            int target = _rope.Target;
+            if (!Sync.Lasso || (s.Flags & StateFlags.Downed) != 0 || s.VehicleId != 0 || Cutscenes.Playing || MissionProbe.InMissionScene
+                || !Peds.Exists(target) || ENTITY.GET_ENTITY_MODEL(target) != _lassoModel || ENTITY.IS_ENTITY_DEAD(target)
+                || ENTITY.IS_ENTITY_DEAD(_ped) || PED.IS_PED_HOGTIED(target) || Cutscenes.IsSceneEntity(target))
+            { EndLasso(target); return false; }
+            bool roped = PED.IS_PED_LASSOED(target);
+            bool ours = roped && PED._GET_LASSOER_OF_PED(target) == _ped;
+            if (roped && !ours) { EndLasso(target); return false; }
+            if (_tether != null && (ours || !PhysicsTether.Eligible(_ped, target)))
+            {
+                _tether.Delete(); _tether = null;
+                if (!ours) { EndLasso(target); return false; }
+            }
+            var before = _rope.Phase;
+            bool ready = false;
+            if (before == RopePhase.Equip && !ours && now >= _nextLassoEquip)
+            {
+                _nextLassoEquip = now + 150;
+                ready = WEAPON._IS_WEAPON_LASSO(Peds.CurrentWeapon(_ped)) || ShowWeapon(MISC.GET_HASH_KEY("WEAPON_LASSO"), now);
+                if (ready && Position.DistanceTo(Peds.Position(target)) > Restraints.RopeReach) { EndLasso(target); return false; }
+            }
+            if (!ours && _rope.ThrowExpired(now))
+            {
+                TASK.CLEAR_PED_TASKS(_ped, false, false);
+                _tether = PhysicsTether.Create(_ped, target);
+            }
+            var phase = _rope.Tick(ready, ours, now, _tether != null, _tether?.Attached == true);
+            if (phase == RopePhase.Idle)
+            {
+                _tether?.Delete(); _tether = null;
+                if (before != RopePhase.Attached && before != RopePhase.Tethered)
+                    CoopScript.Log($"lasso: {_name} {before} timed out, hand {Peds.CurrentWeapon(_ped):X8}, distance {Position.DistanceTo(Peds.Position(target)):0.0} m, target allows lasso {PED._GET_PED_LASSO_HOGTIE_FLAG(target, 0)}");
+                _lastTaskMs = 0;
+                return false;
+            }
+            if (phase == RopePhase.Throw && before == RopePhase.Equip)
+            {
+                TASK.TASK_LASSO_PED(_ped, target);
+                CoopScript.Log($"lasso: {_name} threw at {target} with {Peds.CurrentWeapon(_ped):X8}");
+            }
+            else if (phase == RopePhase.Attached && before != RopePhase.Attached)
+                CoopScript.Log($"lasso: {_name} attached to {target}");
+            else if (phase == RopePhase.Tethered && before != RopePhase.Tethered)
+                CoopScript.Log($"lasso: {_name} physics rope attached at both ends to {target}");
+            // Stand, turn, aim and navigation are primary tasks and would replace the native throw/hold.
+            // A confirmed physics rope is independent of those tasks; the holder can walk and drag it.
+            return phase != RopePhase.Tethered;
+        }
         readonly Stance _stance = new Stance();   // their crouch, jumps, climbs and falls ([Visuals] Stance)
         readonly Emotes.Act _act = new Emotes.Act();   // the scenario it plays for its player
 
@@ -210,6 +288,7 @@ namespace RDR2Coop.Mod
         public void Follow(PlayerState s, long now, int vehicle)
         {
             if (!Exists || Cutscenes.Scripted.Contains(_ped)) return;   // playing the host in a cutscene here
+            if (_rope.Target != 0 && FollowLasso(s, now)) return;
             if (System.DateTime.UtcNow.Ticks < _grappleHoldUntil || PED.GET_PED_IS_BEING_GRAPPLED(_ped) || PED.GET_PED_GRAPPLE_STATE(_ped) > 0) { _lastTaskMs = 0; return; }
             if (WaitingHorses.TimeUp(_horse)) DeleteHorse();   // their horse waited ten minutes unridden
             ShowShots(s, now);
@@ -374,6 +453,7 @@ namespace RDR2Coop.Mod
 
         public void Delete()
         {
+            EndLasso(_rope.Target);
             Carried.Delete();
             Blips.Remove(ref _threatBlip);
             Blips.Remove(ref _blip);

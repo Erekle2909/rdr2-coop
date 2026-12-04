@@ -7,14 +7,26 @@ using System.Net.Sockets;
 using System.Threading;
 using RDR2Coop.Net;
 
-static class NetTests
+static partial class NetTests
 {
     static int _failed, _passed;
 
     static int Main()
     {
+        Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
+        Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
+        Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));
+        Run("timed revive, interruption and supplies", () => TeamSupportTests.Run(Check));
+        Run("local companion appearance, handoff and restoration", () => CompanionAppearanceTests.Run(Check));
+        Run("posse travel quorum, consent and the host route", () => PosseTravelTests.Run(Check));
+        Run("posse job stages, scoped payouts and seat changes", () => PosseJobTests.Run(Check));
+        Run("posse job routes and bounty custody messages", () => BountyCarryTests.Run(Check));
+        Run("posse HUD: partner health, role, direction and revive state", () => PosseHudTests.Run(Check));
+        Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
+        Run("watchdog alerts on sustained stalls, drift, growing pools and leaked guards", () => CoopWatchdogTests.Run(Check));
         Run("save guard: which profile folder; a player with no save yet is guarded empty, not kept out", SaveGuardProfiles);
         Run("state packet round trip", StateRoundTrip);
         Run("garbage and truncated packets are ignored", RejectsGarbage);
@@ -37,10 +49,16 @@ static class NetTests
         Run("join address: Playit, Tailscale and IP addresses split, room names left alone", JoinAddressTests);
         Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
         Run("mission objectives: table, picking, notice and GPS route", ObjectiveTests);
+        Run("mission objective text: localized UTF-8, party lifecycle, host migration and stale packets", () => ObjectiveTextTests.Run(Check));
+        Run("NPC restraints: scoped protocol, ordered requests and authoritative tie lifecycle", () => RestraintTests.Run(Check));
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
-        Run("oversized world snapshot is cut to 48", WorldCapped);
+        Run("oversized world snapshot is cut to 192", WorldCapped);
+        Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
+        Run("a pause pauses everyone: who, lapse, resend", PauseRules);
+        Run("shared slow motion: text, slowest partner, lapses, our own frames, the fork's quiet thresholds", SlowMoRules);
+        Run("notice kinds and pose flags: no number used twice, the fork's kept", ProtocolNumbers);
         Run("48 NPCs + 16 vehicles split into packets under the budget", WorldSplitsAcrossPackets);
         Run("far-apart areas split by origin range", WorldFarApartSplits);
         Run("trains round trip with NPCs and vehicles", TrainsRoundTrip);
@@ -99,6 +117,8 @@ static class NetTests
         Run("mission recordings: first read, changes, busy slots muted, a growing stack, the size cap", MissionTapeRecords);
         Run("entity pick: key NPCs (mission cast, cutscene parts) first and from further away", KeyNpcsFirst);
         Run("cutscene notice: round trip, the host as @, odd lines and names dropped, end, 1x rate and fast send", CutsceneNotice);
+        Run("cutscene notices stay in host order across retries and mixed versions", CutsceneOrder);
+        Run("cutscene startup overlaps asset streaming and cast arrival", () => CutsceneStartupTests.Run(Check));
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
@@ -118,6 +138,7 @@ static class NetTests
         Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
+        Run("posse HUD: enabled by default and F10 preference survives reload", PosseHudPreference);
         Run("built-in server answers padded browser queries only", BrowserQuery);
         Run("law: crime and lawmen hashes are the game's own names", LawHashes);
         Run("law: who gets charged with what", LawCharges);
@@ -184,10 +205,13 @@ static class NetTests
         Run("adoption: same model nearest within reach, never another model or too far", AdoptionPick);
         Run("shop clerks: our own clerk stands for the owner's copy of it, once, only at the counter", ShopClerkMatch);
         Run("migration: grant to the nearest follower only when the owner stands back, cooldown, lapse, drop", MigrationRules);
-        Run("companion: guests by id take companions by handle, the same on every game", CompanionAssign);
+        Run("companion: keep active pairs and fill available roles by guest and ped", CompanionAssign);
+        Run("companion: return to named mission roles after the cast is replaced", CompanionRoleHandoff);
         Run("hit feedback: a sure kill by the owner's last word, head shots, pending hits, unknown health never", KillGuessRules);
         Run("hit feedback: the marker fades, a kill outlasts a hit, the log line", HitMarkerRules);
+        Run("combat impact: causal kill receipts, protected recovery and repeated authoritative posture", () => CombatImpactTests.Run(Check));
         Run("co-op notes: Co-op: and markup out, updates replace, at most four, wait while hidden", FeedRules);
+        Run("co-op feed wraps long notices onto separate rows and reserves space for prompts", FeedRowLayout);
         Run("shared fire: nearer guests take enemies, fair share, hold, downed guests, quarrels stay", AggroSplitRules);
         Run("posse difficulty: damage and accuracy rise per partner, capped at three", PosseScaleRules);
         Run("companion end notice: round trip, an empty text", CompanionEndNotice);
@@ -199,6 +223,8 @@ static class NetTests
                 Run(s + ": join, roster, first in hosts", () => ServerJoin(server.Port));
                 Run(s + ": positions, NPC updates and hits reach the right game", () => ServerRouting(server.Port));
                 Run(s + ": 4-player mission fan-out: notices, multi-packet world, concurrent hits, mid-mission rejoin", () => ServerFourPlayerMission(server.Port));
+                Run(s + ": four-player posse loot and optional witnessed law", () => ServerPosseEconomy(server.Port));
+                Run(s + ": cutscene relay with a duo, a mid-scene third player and a fourth on retry", () => ServerCutsceneRoster(server.Port));
                 Run(s + ": friendly fire: the setting and a partner's shot reach the target with weapon and bone", () => ServerFriendlyFire(server.Port));
                 Run(s + ": wrong password refused", () => ServerWrongPassword(server.Port));
                 Run(s + ": alone you stay connected (keepalive); a server that forgot you is rejoined cleanly", () => ServerKeepalive(server));
@@ -1966,6 +1992,24 @@ static class NetTests
         Check(!LogShare.Due(100_000 + LogShare.EveryMs + 1, 100_000, 0, LogShare.StableEveryMs) && LogShare.Due(100_000 + LogShare.StableEveryMs + 1, 100_000, 0, LogShare.StableEveryMs), "stable: every 30 minutes");
     }
 
+    static void PosseHudPreference()
+    {
+        string path = System.IO.Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(path, "[Visuals]\nFeed=No\n; player's comment\n");
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(PosseHudSettings.On, "legacy settings default to visible");
+            PosseHudSettings.Toggle(path);
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(!PosseHudSettings.On && Ini.Load(path).Get("Visuals", "Feed", "") == "No", "off survives while feed setting is retained");
+            PosseHudSettings.Toggle(path);
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(PosseHudSettings.On && System.IO.File.ReadAllText(path).Contains("; player's comment"), "toggle back persists and keeps comments");
+        }
+        finally { System.IO.File.Delete(path); PosseHudSettings.Load(Ini.Parse("")); }
+    }
+
     static void IniSet()
     {
         string t = "[Coop]\r\nName=Arthur\r\n\r\n[Testing]\r\nTraceJoins=No\r\n";
@@ -1974,6 +2018,20 @@ static class NetTests
         string v = Ini.Apply("[Coop]\r\nName=Arthur\r\n", "Testing", new System.Collections.Generic.Dictionary<string, string> { { "SendLogs", "No" } });
         Check(v.EndsWith("[Testing]\r\nSendLogs=No\r\n") && v.StartsWith("[Coop]"), "a missing section is added at the end: " + v.Replace("\r\n", "|"));
         Check(Ini.Parse(v).Get("Testing", "SendLogs", "") == "No", "and reads back");
+        // F10 > Settings: a [Convenience] switch never lands on the [Keys] line of the same name (upstream 0.9.0-beta.8.13).
+        string k = "[Convenience]\r\nPing=Yes\r\n\r\n[Keys]\r\nChat=T\r\nPing=P\r\n";
+        string w = Ini.Apply(k, "Convenience", new System.Collections.Generic.Dictionary<string, string> { { "Chat", "No" }, { "Ping", "No" } });
+        Check(Ini.Parse(w).Get("Keys", "Chat", "") == "T" && Ini.Parse(w).Get("Keys", "Ping", "") == "P", "a [Keys] line of the same name stays: " + w.Replace("\r\n", "|"));
+        Check(Ini.Parse(w).Get("Convenience", "Chat", "") == "No" && Ini.Parse(w).Get("Convenience", "Ping", "") == "No", "both set in [Convenience]");
+        // The shipped file: every switch F10 > Settings writes lands in its own section, nothing else changes.
+        string shipped = System.IO.File.ReadAllText("RDR2Coop.ini");
+        foreach (var s in new[] { "Gameplay", "Convenience", "Coop", "Visuals" })
+        {
+            var parsed = Ini.Parse(shipped);
+            string flipped = Ini.Apply(shipped, s, new System.Collections.Generic.Dictionary<string, string> { { "Chat", "Maybe" } });
+            Check(Ini.Parse(flipped).Get(s, "Chat", "") == "Maybe", "written in [" + s + "]");
+            Check(Ini.Parse(flipped).Get("Keys", "Chat", "") == parsed.Get("Keys", "Chat", ""), "[Keys] Chat untouched after writing [" + s + "]");
+        }
     }
 
     static void UpdateSignature()
@@ -2618,8 +2676,9 @@ static class NetTests
     static void WorldCapped()
     {
         var list = new System.Collections.Generic.List<EntityState>();
-        for (ushort i = 1; i <= 70; i++) list.Add(Ent(i, i));
-        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out _).Entities.Count == 48, "capped at 48");
+        for (ushort i = 1; i <= 230; i++) list.Add(Ent(i, i));
+        Check(Wire(new WorldSnapshot { Seq = 1, Entities = list }, out var parts).Entities.Count == WorldSnapshot.MaxEntities, "capped at " + WorldSnapshot.MaxEntities);
+        Check(parts.Count <= WorldSnapshot.MaxParts, "a full snapshot fits the part limit: " + parts.Count);
     }
 
     static void WorldSplitsAcrossPackets()
@@ -3101,6 +3160,45 @@ static class NetTests
         Check(granted == Migration.MaxOut && cap.BusyCount == Migration.MaxOut, "at most " + Migration.MaxOut + " out: " + granted);
     }
 
+    static void CompanionRoleHandoff()
+    {
+        var roles = new CompanionRoles();
+        Check(roles.SetMission(11, "winter4"), "new party and mission");
+        roles.Remember(5, "Dutch");
+        var cast = new System.Collections.Generic.Dictionary<int, string> { { 17, "BillWilliamson" }, { 82, "DUTCH" } };
+        int[] eligible = { 17, 82 };
+        int Preferred(byte guest) => roles.PreferredPed(guest, eligible, ped => cast[ped]);
+
+        Check(!roles.SetMission(11, "winter4"), "cutscene in the same mission retains preferences");
+        var duo = Companion.Assign(new byte[] { 5 }, eligible, null, Preferred);
+        Check(duo.Count == 1 && duo[0].Value == 82, "the duo resumes as Dutch on a new actor handle");
+        var trio = Companion.Assign(new byte[] { 2, 5 }, eligible, null, Preferred);
+        Check(trio.Count == 2 && trio[0].Key == 2 && trio[0].Value == 17 && trio[1].Key == 5 && trio[1].Value == 82,
+              "a new guest joins while the returning guest keeps Dutch");
+
+        roles.Remember(7, "BillWilliamson");
+        var quad = Companion.Assign(new byte[] { 2, 5, 7 }, eligible, id => id == 2 ? 82 : 0, Preferred);
+        Check(quad.Count == 2 && quad[0].Key == 2 && quad[0].Value == 82 && quad[1].Key == 7 && quad[1].Value == 17,
+              "active roles win over remembered ones and a missing role does not displace another partner");
+        eligible = new[] { 17 };
+        Check(Preferred(5) == 0 && Companion.Assign(new byte[] { 5 }, eligible, null, Preferred)[0].Value == 17,
+              "an absent role falls back to an eligible ally");
+        cast[93] = "Dutch";
+        eligible = new[] { 17, 82, 93 };
+        Check(Preferred(5) == 0, "two actors with the same cast name do not identify the returning partner");
+
+        eligible = new[] { 17, 82 };
+        roles.Forget(5);
+        Check(Preferred(5) == 0 && Preferred(7) == 17, "a departed guest slot can be reused without inheriting its role");
+        Check(roles.SetMission(12, "winter4") && Preferred(7) == 0, "a restarted party releases its roles");
+        roles.Remember(5, "Dutch");
+        Check(roles.SetMission(12, "mudtown3") && Preferred(5) == 0, "the next mission starts with fresh roles");
+        roles.Remember(5, "Dutch");
+        roles.SetMission(0, null);
+        roles.Remember(5, "Dutch");
+        Check(Preferred(5) == 0, "ending the session clears preferences and disables new reservations");
+    }
+
     static void CompanionAssign()
     {
         var pairs = Companion.Assign(new byte[] { 5, 2 }, new[] { 40, 17, 23 });
@@ -3108,6 +3206,16 @@ static class NetTests
               "lowest guest id takes the lowest handle, in order: " + string.Join(",", pairs));
         Check(Companion.Assign(new byte[] { 1, 2, 3 }, new[] { 9 }).Count == 1, "more guests than companions: one plays");
         Check(Companion.Assign(new byte[0], new[] { 9 }).Count == 0 && Companion.Assign(new byte[] { 1 }, new int[0]).Count == 0, "nobody, nothing");
+
+        var duo = Companion.Assign(new byte[] { 5 }, new[] { 17, 40 }, id => 40);
+        Check(duo.Count == 1 && duo[0].Value == 40, "duo keeps its companion when another ally enters combat");
+        var trio = Companion.Assign(new byte[] { 2, 5 }, new[] { 17, 40 }, id => id == 5 ? 17 : 0);
+        Check(trio.Count == 2 && trio[0].Value == 40 && trio[1].Value == 17, "a joining guest takes the free role");
+        var quad = Companion.Assign(new byte[] { 2, 5, 7 }, new[] { 17, 23 }, id => id == 7 ? 23 : id == 2 ? 40 : 0);
+        Check(quad.Count == 2 && quad[0].Key == 2 && quad[0].Value == 17 && quad[1].Key == 7 && quad[1].Value == 23,
+              "when an ally leaves, its guest can take a free ally without displacing another guest");
+        var afterLeave = Companion.Assign(new byte[] { 5, 7 }, new[] { 17, 23, 40 }, id => id == 5 ? 23 : 40);
+        Check(afterLeave[0].Value == 23 && afterLeave[1].Value == 40, "remaining guests keep their roles when a guest leaves");
     }
 
 
@@ -3116,7 +3224,7 @@ static class NetTests
 
     static void SelectorPicks()
     {
-        var all = new[] { C(1, 50), C(2, 10), C(3, 200), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
+        var all = new[] { C(1, 50), C(2, 10), C(3, 500), C(4, 30, mount: 5), C(5, 31), C(6, 5) };
         var origin = new[] { new Vec3(0, 0, 0) };
         var p = EntitySelector.Pick(all, origin, 24);
         Check(string.Join(",", p) == "6,2,5,4,1", "order: " + string.Join(",", p));
@@ -3417,9 +3525,9 @@ static class NetTests
         var all = new System.Collections.Generic.List<Candidate>();
         for (int i = 1; i <= 10; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i, 0, 0) });
         all.Add(new Candidate { Handle = 50, Position = new Vec3(200, 0, 0), Key = true });
-        all.Add(new Candidate { Handle = 60, Position = new Vec3(400, 0, 0), Key = true });
+        all.Add(new Candidate { Handle = 60, Position = new Vec3(500, 0, 0), Key = true });
         var picked = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, 3);
-        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 300 m left out: " + string.Join(",", picked));
+        Check(picked.Count == 3 && picked[0] == 50 && picked[1] == 1 && picked[2] == 2, "key one at 200 m first, then the nearest; past 424 m left out: " + string.Join(",", picked));
     }
 
     static void ConversationTests()
@@ -3584,6 +3692,27 @@ static class NetTests
               && CutsceneMsg.Read("scene MUD3 NormalStart NaN 0 0 0 0 0 0") == null && CutsceneMsg.Read("scene a~b NormalStart 1 0 0 0 0 0 0") == null, "odd scene lines refused");
         Check(CutsceneMsg.SendEveryMs == 200, "send interval 200 ms: " + CutsceneMsg.SendEveryMs);
         Check(CutsceneMsg.Rate(10f, 10.1f) == 1f && CutsceneMsg.Rate(11f, 10f) == 1f && CutsceneMsg.Rate(20f, 10f) == 1f && CutsceneMsg.Rate(10f, 12f) == 1f, "rate stays 1x so dialogue audio and lips stay in sync");
+    }
+
+    static void CutsceneOrder()
+    {
+        CutsceneMsg Snapshot(long run, long seq, string label = "INTRO", bool end = false) =>
+            CutsceneMsg.Read(new CutsceneMsg { Run = run, Sequence = seq, Label = label, End = end }.Write());
+
+        var start = Snapshot(4, 1);
+        var advance = Snapshot(4, 3);
+        var ended = Snapshot(4, 4, end: true);
+        Check(start.Run == 4 && advance.Sequence == 3 && ended.End && ended.Sequence == 4, "both headers carry the run and sequence");
+        var view = new CutsceneInbox();
+        Check(view.Accept(start) && view.Accept(advance) && !view.Accept(start) && !view.Accept(advance), "only newer updates refresh the scene");
+        Check(!view.Accept(Snapshot(4, 5, "OTHER")) && view.Accept(ended) && !view.Accept(Snapshot(4, 5)) && !view.Accept(ended), "one label per run and end is terminal");
+        Check(view.Accept(Snapshot(5, 1)) && !view.Accept(ended), "retry of the same label survives the old end");
+        Check(view.Accept(Snapshot(6, 4, "NEXT", true)) && !view.Accept(Snapshot(6, 1, "NEXT")), "end arriving before the first snapshot");
+        Check(!view.Accept(Snapshot(0, 0)), "legacy packet cannot overwrite ordered state");
+        view.Clear();
+        Check(view.Accept(Snapshot(0, 0)) && !view.Accept(Snapshot(0, 0, "OTHER", true))
+              && view.Accept(Snapshot(0, 0, end: true)) && view.Accept(Snapshot(1, 1)), "session reset accepts legacy and new hosts");
+        Check(CutsceneMsg.Read("end INTRO\nsync -1 1") == null && CutsceneMsg.Read("end INTRO\nsync 1 2\nsync 3 4") == null, "invalid stamps rejected");
     }
 
     static void CutsceneCastPlan()
@@ -4321,6 +4450,57 @@ static class NetTests
         Bye(a, b, c);
     }
 
+    static void ServerCutsceneRoster(int port)
+    {
+        var host = Link(port, "Host");
+        var links = new System.Collections.Generic.List<ServerLink> { host };
+        var views = new CutsceneInbox[3];
+        var heard = new int[3];
+
+        void Send(long run, long seq, bool end = false)
+        {
+            var scene = new CutsceneMsg { Label = "INTRO", Run = run, Sequence = seq, End = end };
+            host.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, scene.Write());
+        }
+
+        try
+        {
+            Check(PumpUntil(() => host.IAmHost && host.State == LinkState.Connected, host), "host joined first");
+            for (int seat = 0; seat < views.Length; seat++)
+            {
+                int guest = seat;
+                views[guest] = new CutsceneInbox();
+                var link = Link(port, "G" + (guest + 1));
+                links.Add(link);
+                link.NoticeReceived += (from, notice) =>
+                {
+                    if (from != host.MyId || notice.Kind != NoticeKind.Cutscene) return;
+                    heard[guest]++;
+                    views[guest].Accept(CutsceneMsg.Read(notice.Text));
+                };
+                var current = links.ToArray();
+                Check(PumpUntil(() => current.All(l => l.Roster.Count == current.Length), current), "party grew to " + current.Length);
+
+                // The third player hears the current scene for the first time. The fourth joins its retry.
+                long run = seat < 2 ? 1 : 2, seq = seat + 1;
+                Array.Clear(heard, 0, heard.Length);
+                Send(run, seq);
+                Send(run, seq);
+                if (seat == 2) Send(1, 4, end: true);
+                int expected = seat == 2 ? 3 : 2;
+                Check(PumpUntil(() => heard.Take(guest + 1).All(n => n >= expected), current), "notices delivered to " + (guest + 1) + " guests");
+                Check(views.Take(guest + 1).All(v => v.Last != null && !v.Last.End && v.Last.Run == run && v.Last.Sequence == seq),
+                      "each guest is watching the current scene with " + current.Length + " players");
+            }
+            Array.Clear(heard, 0, heard.Length);
+            Send(2, 4, end: true);
+            Send(2, 3);
+            Check(PumpUntil(() => heard.All(n => n >= 2), links.ToArray()), "all three guests received the skip and delayed snapshot");
+            Check(views.All(v => v.Last.End && v.Last.Sequence == 4), "all guests stay out of the skipped scene");
+        }
+        finally { Bye(links.ToArray()); }
+    }
+
     static void ServerFourPlayerMission(int port)
     {
         var a = Link(port, "Host"); var b = Link(port, "G1"); var c = Link(port, "G2"); var d = Link(port, "G3");
@@ -4330,30 +4510,38 @@ static class NetTests
         var notices = new System.Collections.Generic.List<(string who, byte from, NoticeKind kind, string text)>();
         var worlds = new System.Collections.Generic.List<(string who, byte from, int count)>();
         var hits = new System.Collections.Generic.List<(byte from, Hit hit)>();
+        var restraints = new System.Collections.Generic.List<(string who, byte from, GuestAction action)>();
         foreach (var (l, n) in new[] { (a, "a"), (b, "b"), (c, "c"), (d, "d") })
         {
             l.NoticeReceived += (from, msg) => notices.Add((n, from, msg.Kind, msg.Text));
+            l.ActionReceived += (from, action) => restraints.Add((n, from, action));
             l.WorldReceived += (from, w, t) => worlds.Add((n, from, w.Entities.Count));
         }
         a.HitReceived += (from, h) => hits.Add((from, h));
 
         a.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, "talk braithwaites2 BRT2_intro1 0 p ARTHUR");
         a.SendNotice(Protocol.Broadcast, NoticeKind.Objective, "goal 1700.3 -1387.7 43.0");
+        string shortObjective = ObjectiveText.Encode(1, "mudtown3", "跟随达奇 🐎");
+        a.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, shortObjective);
         a.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, "scene MUD3_MCS2 NormalStart 1.0 0 0 0 0 0 0");
         var big = new System.Collections.Generic.List<EntityState>();
         for (ushort i = 1; i <= 48; i++) big.Add(Ent(i, i));
         a.SendWorld(new WorldSnapshot { Seq = 1, Entities = big });
         b.SendHit(a.MyId, 11, 25, 0);
+        b.SendAction(a.MyId, ActionKind.CutFree, 11);
         c.SendHit(a.MyId, 12, 30, 0);
         d.SendHit(a.MyId, 13, 35, 0);
 
-        Check(PumpUntil(() => notices.Count >= 9 && worlds.Count >= 3 && hits.Count >= 3, a, b, c, d), "4-player broadcast and hits delivered");
+        Check(PumpUntil(() => notices.Count >= 12 && worlds.Count >= 3 && hits.Count >= 3 && restraints.Count > 0, a, b, c, d), "4-player broadcast, hits and restraint delivered");
         Thread.Sleep(80); foreach (var l in new[] { a, b, c, d }) l.Poll(Clock.ElapsedMilliseconds);
         Check(notices.All(x => x.who != "a" && x.from == a.MyId), "broadcast notices reached guests only, from host");
+        Check(restraints.Count == 1 && restraints[0].who == "a" && restraints[0].from == b.MyId && restraints[0].action.Kind == ActionKind.CutFree
+            && restraints[0].action.EntityId == 11, "cut-free reached its NPC owner once");
         foreach (var who in new[] { "b", "c", "d" })
         {
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Conversation && x.text.Contains("BRT2_intro1")), who + " got dialogue");
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Objective && x.text.Contains("1700.3")), who + " got objective");
+            Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.ObjectiveText && x.text == shortObjective), who + " got UTF-8 objective text");
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Cutscene && x.text.Contains("MUD3_MCS2")), who + " got cutscene");
             Check(worlds.Exists(x => x.who == who && x.from == a.MyId && x.count == 48), who + " got full 48-entity world");
         }
@@ -4552,12 +4740,21 @@ static class NetTests
         Check(!p.Decline(52000), "N with no question: nothing");
         p.Tick(true, 60000);
         Check(p.Decline(61000) && !p.Asking && p.Staying(61000), "N: staying");
+        Check(!p.FollowTransition(StateFlags.InCutscene, false, true, false, 61001), "a guest who declined stays out while far away");
         Check(!p.Tick(true, 61000 + FollowPrompt.StayMs - 1) && !p.Asking, "not asked again for 5 minutes, even if far all along");
         Check(!p.Tick(true, 61000 + FollowPrompt.StayMs) && p.Asking, "after 5 minutes: asked again");
         var q = new FollowPrompt();
         q.Tick(true, 100);
         Check(q.Accept() && !q.Asking && !q.Staying(100), "Y: the question is answered, no hold");
         Check(!q.Accept(), "Y with no question: nothing");
+        var scene = StateFlags.InCutscene;
+        Check(q.FollowTransition(scene, false, true, false, 101), "duo partner follows when the host moves as a scene begins");
+        Check(q.FollowTransition(StateFlags.ScreenFaded, false, false, true, 102), "a committed follower keeps watching through a distant transition");
+        Check(!q.FollowTransition(scene, false, false, false, 103) && q.FollowTransition(scene, true, false, false, 103),
+              "a distant late joiner waits for consent while a nearby guest follows");
+        Check(!q.FollowTransition(scene | StateFlags.Downed, true, true, true, 104)
+              && !q.FollowTransition(scene | StateFlags.Dead, true, true, true, 105)
+              && !q.FollowTransition(StateFlags.None, false, true, true, 106), "ordinary gameplay and a downed or dead host release the scene");
     }
 
     static void OnlineRoomIsNotExtra()
@@ -4725,12 +4922,31 @@ static class NetTests
 
         var st = new HitFeelStats();
         Check(!st.Any, "no stats yet");
-        st.Hits = 12; st.Guessed = 3; st.GuessedWrong = 1; st.OwnerKills = 5;
+        st.Hits = 12; st.Staggers = 3; st.OwnerKills = 5;
         st.Confirmed(100); st.Confirmed(300); st.Confirmed(-5); st.Confirmed(99999);
         string line = st.Line();
-        Check(st.Any && line.Contains("12 hits") && line.Contains("3 shown at once (1 got up again)") && line.Contains("200 ms (max 300)"), "log line: " + line);
+        Check(st.Any && line.Contains("12 hits") && line.Contains("3 local staggers") && line.Contains("5 kills confirmed by owner") && line.Contains("200 ms (max 300)"), "log line: " + line);
         st.Reset();
-        Check(!st.Any && st.Line().Contains("came - after"), "reset");
+        Check(!st.Any && st.Line().Contains("receipt delay -"), "reset");
+    }
+
+    static void FeedRowLayout()
+    {
+        const int width = 480;
+        var notes = new FeedLines();
+        string party = "Mission party on - everyone follows you into missions (switch it off from the co-op menu)";
+        string version = "River runs an older Co-op than your 0.9.0-beta.21: cutscenes and missions can go black.";
+        notes.Post(party, 0);
+        notes.Post(version, 10, true);
+        var rows = notes.VisibleRows(width, 6);
+        Check(rows.Count >= 4 && rows.All(s => FeedLines.Width(s) <= width), "actual capture's two long notices have a row for every wrapped line");
+        Check(string.Join(" ", rows) == FeedLines.Clean(party) + " " + FeedLines.Clean(version), "neither notice overlaps or loses words");
+        string wide = new string('W', 75);
+        var wordRows = FeedLines.Wrap(wide, width);
+        Check(string.Concat(wordRows) == wide && wordRows.All(s => FeedLines.Width(s) <= width), "long unbroken wide name fits each row");
+        for (int i = 0; i < 6; i++) notes.Post(((char)('A' + i)) + " party update " + wide, 20 + i);
+        rows = notes.VisibleRows(width, 4);
+        Check(rows.Count <= 4 && string.Join(" ", rows).Contains(FeedLines.Clean(version)), "busy feed preserves complete prompt in bounded area");
     }
 
     static void FeedRules()
@@ -4838,6 +5054,10 @@ static class NetTests
 
     static void CopyHealthRules()
     {
+        long since = -1;
+        Check(CopyHealth.CorpseStaysDown(ref since, 5000) && since == 5000, "the owner says alive again: the body waits");
+        Check(CopyHealth.CorpseStaysDown(ref since, 5000 + CopyHealth.CorpseAliveMs - 1), "a stale snapshot read for several frames: still down");
+        Check(!CopyHealth.CorpseStaysDown(ref since, 5000 + CopyHealth.CorpseAliveMs), "alive for 300 ms: it gets up");
         Check(CopyHealth.Trap(0, 10000) == 500 && CopyHealth.Trap(1, 10000) == 500, "an NPC near death in the owner's game: its copy isn't held at 1");
         Check(CopyHealth.Trap(60, 10000) == 6000 && CopyHealth.Trap(100, 10000) == 10000 && CopyHealth.Trap(250, 10000) == 10000, "above the floor it follows the owner");
         int n = 0; long first = 0;
@@ -4883,5 +5103,86 @@ static class NetTests
             Check(SaveGuard.FindProfile(root, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "both written since the start: not sure, none");
         }
         finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void FightersFirst()
+    {
+        // A big gunfight: 230 bystanders close by, 40 fighters (Key) spread out to 410 m. Every fighter goes, before any bystander.
+        var all = new System.Collections.Generic.List<Candidate>();
+        for (int i = 1; i <= 230; i++) all.Add(new Candidate { Handle = i, Position = new Vec3(i * 0.5f, 0, 0) });
+        for (int i = 0; i < 40; i++) all.Add(new Candidate { Handle = 1000 + i, Position = new Vec3(20 + i * 10, 0, 0), Key = true, Hostile = true });
+        var p = EntitySelector.Pick(all, new[] { new Vec3(0, 0, 0) }, WorldSnapshot.MaxEntities);
+        Check(p.Count == WorldSnapshot.MaxEntities, "full: " + p.Count);
+        Check(p.Count(h => h >= 1000) == 40, "every fighter, the one at 410 m too");
+        Check(p.Take(40).All(h => h >= 1000), "fighters first");
+        var far = EntitySelector.Pick(new[] { new Candidate { Handle = 1, Position = new Vec3(423, 0, 0) }, new Candidate { Handle = 2, Position = new Vec3(425, 0, 0) } }, new[] { new Vec3(0, 0, 0) }, 24);
+        Check(far.Count == 1 && far[0] == 1, "out to 424 m, not past it");
+    }
+
+    static void PauseRules()
+    {
+        var s = new PauseShare();
+        Check(!s.Any && s.Who == 0, "nobody at first");
+        s.OnNotice(3, "1", 1000);
+        s.OnNotice(2, "1", 1500);
+        Check(s.Any && s.Who == 3, "the first to pause is named: " + s.Who);
+        s.OnNotice(3, "1", 2000);
+        Check(s.Who == 3, "a resend keeps their place");
+        s.OnNotice(3, "0", 2100);
+        Check(s.Any && s.Who == 2, "they closed it: the next one");
+        Check(s.Expire(1500 + PauseShare.LapseMs) == 0 && s.Any, "not yet lapsed");
+        Check(s.Expire(1500 + PauseShare.LapseMs + 1) == 1 && !s.Any && s.Who == 0, "no word for 3 s: lapsed");
+        s.OnNotice(4, "1 extra", 5000);
+        Check(s.Any, "fields a newer version adds are left for it");
+        s.OnNotice(4, "", 5100);
+        Check(!s.Any, "anything but 1 ends it");
+        s.OnNotice(5, "1", 6000); s.Clear();
+        Check(!s.Any, "cleared (link dropped)");
+        Check(PauseShare.Due(false, 0, 10) && !PauseShare.Due(true, 10, 10 + PauseShare.EveryMs - 1) && PauseShare.Due(true, 10, 10 + PauseShare.EveryMs), "ours: at once, then every second");
+        Check(PauseShare.Format(true) == "1" && PauseShare.Format(false) == "0", "format");
+        Check(!PauseShare.Stalled(1000 + PauseShare.StallMs, 1000) && PauseShare.Stalled(1001 + PauseShare.StallMs, 1000), "our scripts stood still over a second: the beacon speaks for us");
+    }
+
+    static void ProtocolNumbers()
+    {
+        var kinds = Enum.GetValues(typeof(NoticeKind)).Cast<NoticeKind>().Select(k => (byte)k).ToArray();
+        Check(kinds.Distinct().Count() == kinds.Length, "a notice kind number used twice");
+        Check((byte)NoticeKind.Campfire == 27 && (byte)NoticeKind.HorseStow == 28 && (byte)NoticeKind.Conversation == 29 && (byte)NoticeKind.Objective == 30, "the fork's kinds stay where FORK.md says");
+        Check((byte)NoticeKind.CompanionEnd == 31 && (byte)NoticeKind.Pause == 32 && (byte)NoticeKind.SlowMo == 33, "companion end 31, pause 32, slow motion 33");
+        var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
+        Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
+        Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
+        Check(Protocol.Version == 14, "protocol stays 14");
+    }
+
+    static void SlowMoRules()
+    {
+        Check(SlowMoShare.TryParse("0.35", out var v) && Math.Abs(v - 0.35f) < 1e-4, "a pace");
+        Check(SlowMoShare.TryParse("0.01 x", out v) && v == SlowMoShare.Min, "clamped up, extra fields left");
+        Check(SlowMoShare.TryParse("5", out v) && v == 1f, "clamped down");
+        foreach (var bad in new[] { "", "x", "NaN", "Infinity", "0", "-1", "0,5" }) Check(!SlowMoShare.TryParse(bad, out _), "refused: " + bad);
+        Check(SlowMoShare.Format(0.349f) == "0.35" && SlowMoShare.Format(0f) == "0.10", "format");
+        var s = new SlowMoShare();
+        Check(s.Target(0, out var who) == 1f && who == 0, "nobody slow");
+        s.OnNotice(2, "0.50", 1000); s.OnNotice(3, "0.30", 1000);
+        Check(Math.Abs(s.Target(1100, out who) - 0.30f) < 1e-4 && who == 3, "the slowest partner wins");
+        s.OnNotice(3, "1.00", 1200);
+        Check(Math.Abs(s.Target(1300, out who) - 0.50f) < 1e-4 && who == 2, "an end notice drops that partner");
+        Check(s.Target(1000 + SlowMoShare.ExpireMs + 1, out who) == 1f && who == 0, "no refresh: it lapses");
+        var d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        d = new SlowDetector();
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");
+        // This fork's thresholds (the 2 Dec logs): ordinary play's steady x0.80-0.92 never slows partners; x0.6 does.
+        d = new SlowDetector();
+        for (int i = 0; i < 60; i++) Check(d.Frame(0.016f, 0.016f * 0.75f) == 1f, "x0.75 for a second is the clocks, not slow motion");
+        d = new SlowDetector();
+        float last = 1f;
+        for (int i = 0; i < SlowDetector.Frames; i++) last = d.Frame(0.016f, 0.016f * 0.6f);
+        Check(last < 0.7f, "x0.6 is slow motion: " + last);
+        Check(SlowDetector.InGrace(0) && SlowDetector.InGrace(SlowDetector.StartGraceMs - 1) && !SlowDetector.InGrace(SlowDetector.StartGraceMs), "the first 15 s after start say nothing");
     }
 }
