@@ -181,6 +181,7 @@ static class FakePlayer
 {
     static int Main(string[] rawArgs)
     {
+        if (rawArgs.Length > 0 && rawArgs[0] == "--rendered-rabbit-host") return RenderedRabbitHost.Run(rawArgs);
         var lifetime = Stopwatch.StartNew();
         if (rawArgs.Contains("--live")) return RunLive(rawArgs);   // tools/ControlMode.cs (bots_live.py, story_sweeper.py)
         if (!rawArgs.Contains("--control-stdin")) return Run(rawArgs, null, lifetime);

@@ -314,9 +314,42 @@ namespace RDR2Coop.Mod
             int group = q.QInt("group", 0);
             if (group != 0 && group != 2) return Bad("group must be 0 (gameplay) or 2 (frontend)");
             int ms = Math.Max(16, Math.Min(q.QInt("ms", 150), 10000));
+            if (q.Q("fixture") == "rabbit" && (control != 0xEB2AC491 || group != 0 || ms != 1200 || !CanPressRabbitPickup(q)))
+                return Bad("original fixture guest, grounded rabbit or free pickup control is unavailable");
             _devHolds[(group, control)] = _clock.ElapsedMilliseconds + ms;
             Log($"dev bridge: hold control {control:X8} for {ms} ms");
             return Ok(new Json().Obj().Key("ok").Bool(true).Key("control").Hex(control).Key("ms").Num(ms).End());
+        }
+
+        bool RabbitPickupReady(int me) =>
+            Peds.Exists(me) && PED.IS_PED_ON_FOOT(me) && !ENTITY.IS_ENTITY_IN_AIR(me, 0) && !PED.IS_PED_RAGDOLL(me)
+            && ENTITY.GET_ENTITY_SPEED(me) < .3f && !ENTITY.IS_ENTITY_DEAD(me) && ENTITY.IS_ENTITY_VISIBLE(me)
+            && PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()) && !HUD.IS_PAUSE_MENU_ACTIVE() && !DLC.GET_IS_LOADING_SCREEN_ACTIVE()
+            && RenderedRabbitRules.FreeRoam(MissionProbe.GlobalsOk, MissionProbe.StoryMission, _missionProbe.Intro,
+                MissionProbe.GlobalsOk ? MissionProbe.GInt(FailScreen) : 0) && !MissionProbe.InMissionScene && !Cutscenes.Playing
+            && !CAM.IS_SCREEN_FADED_OUT() && !CAM.IS_SCREEN_FADING_IN() && !CAM.IS_SCREEN_FADING_OUT()
+            && PED._GET_FIRST_ENTITY_PED_IS_CARRYING(me) == 0;
+
+        static bool ReachableRabbit(int me, int rabbit)
+        {
+            if (!Peds.Exists(rabbit) || !ENTITY.IS_ENTITY_DEAD(rabbit) || ENTITY.GET_ENTITY_MODEL(rabbit) != HuntingRabbitStow.RabbitModel
+                || ENTITY.IS_ENTITY_IN_AIR(rabbit, 0) || PED._GET_CARRIER_AS_PED(rabbit) != 0 || ENTITY.IS_ENTITY_ATTACHED(rabbit)
+                || !RenderedRabbitRules.InReach(Vector3.Distance(Peds.Position(me), Peds.Position(rabbit)))) return false;
+            int state = ENTITY.GET_CARRIABLE_ENTITY_STATE(rabbit);
+            return state == 0 || state == 3; // no carry task yet, or the ground carriable state
+        }
+
+        bool CanPressRabbitPickup(DevRequest q)
+        {
+            int me = PLAYER.PLAYER_PED_ID(), rabbit = q.QInt("handle", 0), id = q.QInt("entity", 0);
+            if (!Connected || _link.IAmHost || _link.MyId != q.QInt("guest", 0) || _link.HostId != q.QInt("owner", 0)
+                || _link.Roster.Count != 2 || !_party.IsMember || _party.Id != q.QInt("party", 0) || q.QInt("player", 0) != me
+                || !_link.Roster.Any(r => r.Id == _link.HostId && r.Name == "RabbitFixture" && r.Build == "rabbit-fixture")
+                || id <= 0 || id > ushort.MaxValue || StowedCopyId(_link.HostId, rabbit, false) != id || HostMissionCarrier((ushort)id) != 0
+                || _down.IsDown || !RabbitPickupReady(me) || !ReachableRabbit(me, rabbit)) return false;
+            var here = Peds.Position(me);
+            return !EntityScan.Peds(new[] { here }, RenderedRabbitRules.PickupRange).Any(h => h != rabbit && Peds.Exists(h)
+                && ENTITY.IS_ENTITY_DEAD(h) && RenderedRabbitRules.InReach(Vector3.Distance(here, Peds.Position(h))));
         }
 
         DevBridge.Answer ActInteract(DevRequest q, Ped me)

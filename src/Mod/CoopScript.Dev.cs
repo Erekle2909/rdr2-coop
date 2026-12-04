@@ -185,7 +185,8 @@ namespace RDR2Coop.Mod
                 int ped = me.Handle;
                 int mount = PED.IS_PED_ON_MOUNT(ped) ? PED.GET_MOUNT(ped) : 0;
                 j.Key("player").Obj()
-                 .Key("handle").Num(ped)
+                 .Key("handle").Num(ped).Key("carriedHandle").Num(PED._GET_FIRST_ENTITY_PED_IS_CARRYING(ped))
+                 .Key("pickupReady").Bool(RabbitPickupReady(ped))
                  .Key("pos").Vec(ToNet(me.Position)).Key("heading").Num(ENTITY.GET_ENTITY_HEADING(ped), "0.#")
                  .Key("visible").Bool(ENTITY.IS_ENTITY_VISIBLE(ped)).Key("control").Bool(PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()))
                  .Key("health").Num(ENTITY.GET_ENTITY_HEALTH(ped)).Key("maxHealth").Num(ENTITY.GET_ENTITY_MAX_HEALTH(ped, false))
@@ -328,6 +329,13 @@ namespace RDR2Coop.Mod
                 if (mirrors.TryGetValue(h, out var m))
                 {
                     j.Key("netId").Num(m.id).Key("owner").Num(mirrorOwner.TryGetValue(h, out byte o) ? o : 0);
+                    if (!m.vehicle && _link != null && !_link.IAmHost && o == _link.HostId)
+                    {
+                        byte? carrier = HostMissionCarrier(m.id);
+                        if (carrier.HasValue)
+                            j.Key("missionCarrier").Num(carrier.Value).Key("carryState").Num(ENTITY.GET_CARRIABLE_ENTITY_STATE(h))
+                             .Key("nativeCarrier").Num(PED._GET_CARRIER_AS_PED(h)).Key("pickupReachable").Bool(ReachableRabbit(myPed, h));
+                    }
                     if (!m.vehicle) j.Key("ownerHpPct").Num(m.hpPct);
                 }
                 j.Key("health").Num(ENTITY.GET_ENTITY_HEALTH(h)).Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(h));
@@ -367,6 +375,7 @@ namespace RDR2Coop.Mod
                         j.Key("heardAgeMs").Num(now - r.HeardMs).Key("hasState").Bool(r.HasLast);
                         if (r.HasLast) j.Key("pos").Vec(r.Last.Position).Key("following").Num(r.Last.Following).Key("health").Num(r.Last.Health)
                                         .Key("stateSeq").Num(r.Last.Seq).Key("carrying").Num(r.Last.Carrying).Key("carryKind").Num(r.Last.CarryKind)
+                                        .Key("carryOwner").Num(r.Last.CarryOwner).Key("carriedEntityId").Num(r.Last.CarriedEntityId)
                                         .Key("stateTimeMs").Num(r.Last.TimeMs).Key("weapon").Num(r.Last.Weapon).Key("shots").Num(r.Last.Shots)
                                         .Key("aiming").Bool((r.Last.Pose & PoseFlags.Aiming) != 0).Key("aimAt").Vec(r.Last.AimAt)
                                         .Key("checkpointSerial").Num(r.Last.CheckpointSerial)

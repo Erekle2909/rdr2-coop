@@ -257,6 +257,7 @@ static partial class NetTests
                 Run(s + ": a game whose tick stalls 12 s keeps its seat, id and host role; its backlog stays small", () => ServerPause(server.Port));
             }
 
+        Run("rendered rabbit pickup range, free-roam guard and original award sequence", RenderedRabbitGuards);
         Console.WriteLine($"{_passed} passed, {_failed} failed");
         return _failed == 0 ? 0 : 1;
     }

@@ -233,4 +233,26 @@ static partial class NetTests
         Check(HorseStowMsg.Write(7, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, 73) == "stow 7 DFB55C81 2 73"
               && HorseStowMsg.Read("stow 7 DFB55C81 2 73", out var legacy) && legacy.HorseId == 0, "ordinary puppet horse retains legacy receipt");
     }
+
+    static void RenderedRabbitGuards()
+    {
+        Check(RenderedRabbitRules.FreeRoam(true, false, null, 0), "idle readable Story state permits pickup");
+        Check(!RenderedRabbitRules.FreeRoam(true, true, null, 0) && !RenderedRabbitRules.FreeRoam(true, false, "mudtown3", 0)
+              && !RenderedRabbitRules.FreeRoam(true, false, null, 55) && !RenderedRabbitRules.FreeRoam(false, false, null, 0),
+              "running mission, intro-only thread, sticky failure or unknown globals prevent the probe");
+        float[] worldPool = { 1.2f, 17f, 275f }; // intended carcass, two dead peds returned by the full pool scan
+        Check(!worldPool.Skip(1).Any(RenderedRabbitRules.InReach), "distant corpses cannot block a local pickup");
+        Check(RenderedRabbitRules.InReach(1.8f) && !RenderedRabbitRules.InReach(1.81f) && !RenderedRabbitRules.InReach(float.NaN),
+              "only a competing corpse inside native prompt reach blocks the input");
+        var claims = new MissionCarryClaims();
+        claims.Reset(1, 2, 3, 0);
+        uint award = 0;
+        foreach (uint sequence in new uint[] { 20, 22, 21 })
+        {
+            byte before = claims.Claimant(73, 103, 150);
+            claims.Observe(2, sequence, 73, 103, true, true, 150, 150);
+            if (RenderedRabbitRules.NewAward(before, claims.Claimant(73, 103, 150), 2)) award = sequence;
+        }
+        Check(award == 20, "a renewal and reordered packet before the next world echo preserve the awarding packet");
+    }
 }
