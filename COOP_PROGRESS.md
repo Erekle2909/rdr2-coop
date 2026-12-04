@@ -8,8 +8,8 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 | 1 · Posse HUD and objective text | Passed | `b9655f2` |
 | 2 · Combat, aggro, lasso and difficulty | Passed | `bb01aab` |
 | 3 · Loot and shared law | Passed | `5169105` |
-| 4 · Companion identity, revive and team interactions | Offline gate passed | `692a24c` |
-| 5 · Posse jobs | Offline gate passed | `60e963b` |
+| 4 · Companion identity, revive and team interactions | Passed | `692a24c`, `b9f564e` |
+| 5 · Posse jobs | Passed | `60e963b` |
 
 ## Phase 0 verification
 
@@ -44,7 +44,8 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - The offline harness reported `SCORECARD (offline): 10/10 PASSED`, `216 passed, 0 failed` network tests and `15 passed, 0 failed` core tests. The lossy four-player simulation dropped 226 of 4,961 packets. Both Release builds passed.
 - Four real relay clients received the rest question. One guest declined and all four stayed put. When all three guests agreed on fast travel, each of the four clients applied the destination once. Additional regressions cover a missing vote, stale rounds, arrivals, departures and waypoint-follow toggling.
 - In a two-client relay session, walking out of reach cancelled a revive. The patient stayed down, then recovered 3,032 ms into a second attempt. A tonic transfer moved each inventory by exactly one. The offline bot harness also checks interrupted revives, timing and supplies.
-- The first appearance trial exited RDR2 on a native call before the guest received a role. The corrected build removes the undocumented native from the inspection path. Fourteen focused appearance assertions passed, including the rejection of ambiguous head changes. In-game appearance, exact restoration, kneeling and inventory measurements are pending.
+- The first appearance trial exited RDR2 on a native call before the guest received a role. The corrected build removes the undocumented native from the inspection path. Fourteen focused appearance assertions passed, including the rejection of ambiguous head changes. On the subsequent live trial, Charles's head replaced the protagonist's (`634FFAEF` → `5B8FBD7A`). The original head and outfit (`D26BF7E2`) returned on the same player handle, with the same weapon. The trial recorded 60 watchdog samples and 0 alerts. Captures showed the cursor on a black background; the check used native drawable measurements.
+- Live assist found a mismatch between the position used for the prompt and the one both players validate. After aligning them, moving away cancelled the revive, the game confirmed the helper's kneeling animation and the patient recovered after 2,940 ms. Inventory-aware game calls moved exactly six rounds (197 → 191 → 197) and one tonic (3 → 2 → 3). This run recorded 27 watchdog samples and 0 alerts. Local records are `appearance-20261204-124134` and `support-20261204-125228`.
 
 ## Phase 5 verification
 
@@ -52,4 +53,9 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - Both four-player relay simulations ran for 17 seconds and reached four seats. The clean run received 159, 159, 52 and 62 snapshots. The lossy run received 136, 136, 40 and 53 snapshots with 226 of 4,952 packets dropped. Both invited participants received their invitation in each run.
 - The 113 focused job and custody assertions cover six camp-to-sheriff routes, scaled groups, guest requests, delivery of live and dead targets, courier movement and session identity, unilateral disconnects, host changes, story aborts and duplicate payouts. The controlled UDP guest also requested a hideout through the host's normal job receiver.
 
-Next verification is the running game. Exercise companion casting and restoration, a timed assist and supply exchange, `autotest.py --tier live`, then a guest-requested job, revive and reconnect on one relay.
+- The live scorecard passed `6/6`. The game hosted three guest processes, including a seat that disconnected and rejoined. A separate 90.11-second soak ran a guest-requested hideout at Six Point Cabin. Two guests defeated eight host-owned outlaws, each earned one $35 credit, and the host's native wallet increased by $35. A timed revive took 2,952 ms. The soak interval recorded 178 watchdog samples, 0 alerts and 0 exceptions in the mod log. Local record is `soak-20261204-124845`.
+- In a live bounty test, the guest tied the living target and both clients advanced to delivery at the Valentine sheriff. A synthetic story start removed all four actors and paid nobody. The lasso-first trial recorded 40 watchdog samples and 0 alerts. An earlier immediate hogtie chase produced one stand-in drift alert while the guest repeatedly jumped to the fleeing target. Local record is `bounty-20261204-125547`.
+- After the native inventory and targeting fixes, standalone NetTests still reported `218 passed, 0 failed`, and the offline scorecard passed `10/10` in 107.2 seconds. The final lossy four-player simulation dropped 226 of 4,944 packets.
+- The final build repeated `SCORECARD (live): 6/6 PASSED`. All four connections were observed and the three guest processes plus the reconnect received 390, 357, 174 and 159 snapshots. A second hideout soak passed in 90.42 seconds with a 2,949 ms revive, 178 watchdog samples, 0 alerts and 0 logged exceptions. Both guests and the native host wallet each received exactly one $35 reward. The original installed DLL and INI matched the original bytes and reloaded. The developer port closed and the game returned to a one-player host session. Local records are `livetier-20261204-125700` and `soak-20261204-125742`.
+
+All six phases and their requested gates are complete. Remaining two-PC gameplay checks are listed in [the release summary](COOP_RELEASE_SUMMARY.md).
