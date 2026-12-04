@@ -9,6 +9,8 @@
 //   aim [x y z | player]           aim at a point or the real player; aim off with {"cmd":"aim","off":true}
 //   shoot target=<npc id>|nearest|hostile [damage=40] [head=false]   hit an NPC of the area owner's world
 //   shootplayer [damage=35]        friendly fire on the real player (both games need [Gameplay] FriendlyFire)
+//   assist [on=true] [every=1500] [damage=34] [range=45]   fight beside the player: shoot the nearest hostile
+//                                  of the shared world on its own (events: shot, killed)
 //   crime                          headshot the nearest calm townsperson (law reacts in the area owner's game)
 //   down | up                      lie downed waiting for a revive / get up
 //   revive [player=<id>]           revive a downed player (the real one by default)
@@ -177,6 +179,12 @@ static class ControlMode
         uint weapon = 0;
         byte health = 255;
         long lastStatus = 0;
+        bool assist = false;
+        int assistEvery = 1500, assistDamage = 34;
+        float assistRange = 45f;
+        long lastAssist = 0, lastFoe = 0;
+        var shotAt = new HashSet<ushort>();
+        var killed = new HashSet<ushort>();
 
         Action connect = () =>
         {
@@ -233,6 +241,13 @@ static class ControlMode
                         case "quit": link?.Dispose(); Emit("bye"); return 0;
                         case "follow": behaviour = "follow"; followDist = N(c, "dist", 4f); break;
                         case "stop": behaviour = "stand"; break;
+                        case "assist":
+                            assist = !c.ContainsKey("on") || B(c, "on");
+                            assistEvery = (int)Math.Max(300, N(c, "every", 1500));
+                            assistDamage = (int)Math.Max(1, Math.Min(N(c, "damage", 34), 1000));
+                            assistRange = N(c, "range", 45f);
+                            if (!assist) aimAt = null;
+                            break;
                         case "move":
                             target = new Vec3(N(c, "x", pos.X), N(c, "y", pos.Y), N(c, "z", otherState?.Position.Z ?? pos.Z));
                             speed = Math.Max(0.5f, Math.Min(N(c, "speed", 4f), 12f));
@@ -346,6 +361,26 @@ static class ControlMode
                     Heading = vel.X == 0 && vel.Y == 0 ? 0 : (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360),
                     Following = link.IAmHost ? (byte)0 : other, Weapon = weapon, Shots = shots, Health = downed ? (byte)0 : health,
                 };
+                if (assist && !downed && world != null && now - lastAssist >= assistEvery)
+                {
+                    lastAssist = now;
+                    var foe = world.Where(x => !x.Dead && (x.Flags & EntityFlags.Hostile) != 0 && (x.Flags & EntityFlags.PlayerHorse) == 0
+                                               && (x.Flags & EntityFlags.Protected) == 0 && Vec3.Distance(x.Position, pos) <= assistRange)
+                                   .OrderBy(x => Vec3.Distance(x.Position, pos)).FirstOrDefault();
+                    if (foe.Id != 0)
+                    {
+                        if (weapon == 0) weapon = ToolUtil.Joaat("weapon_repeater_carbine");
+                        aimAt = foe.Position; aimPlayer = false; shots++; lastFoe = now;
+                        shotAt.Add(foe.Id);
+                        byte owner_ = otherState.Value.Following != 0 ? otherState.Value.Following : other;
+                        link.SendHit(owner_, foe.Id, (short)assistDamage, 0, weapon);
+                        Emit("shot", "entity", (int)foe.Id, "owner", (int)owner_, "damage", assistDamage, "dist", Vec3.Distance(foe.Position, pos),
+                             "npcHealthPct", (int)foe.HealthPct, "model", "0x" + foe.Model.ToString("X8"), "assist", true);
+                    }
+                    else if (aimAt.HasValue && now - lastFoe > 3000) aimAt = null;   // nothing left to fight: lower the gun
+                    foreach (var x in world)
+                        if (x.Dead && shotAt.Contains(x.Id) && killed.Add(x.Id)) Emit("killed", "entity", (int)x.Id, "model", "0x" + x.Model.ToString("X8"));
+                }
                 if (downed) s.Flags |= StateFlags.Downed;
                 if (aimPlayer) { s.Pose |= PoseFlags.Aiming | PoseFlags.FriendlyFire; s.AimAt = o; }
                 else if (aimAt.HasValue) { s.Pose |= PoseFlags.Aiming; s.AimAt = aimAt.Value; }
