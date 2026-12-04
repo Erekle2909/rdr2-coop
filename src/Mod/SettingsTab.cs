@@ -24,7 +24,7 @@ namespace RDR2Coop.Mod
             T("Gameplay", "Markers", "Host's mission markers on my map", "Where the host's story missions start.", true, false),
             T("Gameplay", "MissionSteps", "Call the host to a mission marker", "In a mission party, a guest at a marker can call the host over.", true, false),
             T("Gameplay", "Cutscenes", "See the host's cutscenes", "In a mission party, guests see the host's story cutscenes (Off: a black screen while the host watches).", true, false),
-            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye, the weapon wheel...), everyone's slows with it. Everyone needs it on; NoSlowMotion is ignored while this is on.", false, false),
+            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye and the like), everyone's slows with it. The weapon wheel and satchel stay at normal speed. Everyone needs it on; NoSlowMotion is ignored while this is on.", false, false),
             T("Gameplay", "FriendlyFire", "Friendly fire", "Partners can shoot and hurt each other; both players need it on.", false, false),
             T("Gameplay", "SplitAggro", "Enemies go for guests too", "In a fight, the area's enemies go for the guests too, not only the host. Mission enemies only once the fight is on; the law and personal quarrels stay with that player.", true, false),
             T("Gameplay", "PosseDifficulty", "Harder fights with more partners", "Enemies hit harder and shoot straighter for each partner in the area (up to three). Set it on the host.", false, false),

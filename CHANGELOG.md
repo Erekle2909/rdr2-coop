@@ -4,6 +4,9 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## Unreleased
+- Shared slow motion no longer includes the weapon wheel and satchel: a partner switching weapons never
+  slows your game. Dead Eye is still shared. With both slow-motion settings off, the wheel's own
+  slow-down comes back without restarting the game.
 - Name tags: partners' names use the game's own overhead markers over their heads, in the game's body
   font with a shadow. A downed partner gets the game's revive marker, and the tag reaches further
   (40 m for the whole tag, 100 m for the marker alone, 150 m while they're down). Hidden in story

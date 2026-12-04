@@ -883,7 +883,7 @@ namespace RDR2Coop.Mod
             Trace("tick: host world");
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
             SlowMo.Tick(_link, now);
-            if (!SlowMo.On) NoSlowMo.Tick();   // both set the game's speed: never at the same time
+            NoSlowMo.Tick();   // every frame: with shared slow motion on it only keeps the weapon wheel at normal speed
 #if !NET48
             EnrageGuest.Tick(_link.State == LinkState.Connected && !_link.IAmHost && _link.Roster.Count > 1, now);
 #endif
