@@ -4857,6 +4857,10 @@ static class NetTests
 
     static void CopyHealthRules()
     {
+        long since = -1;
+        Check(CopyHealth.CorpseStaysDown(ref since, 5000) && since == 5000, "the owner says alive again: the body waits");
+        Check(CopyHealth.CorpseStaysDown(ref since, 5000 + CopyHealth.CorpseAliveMs - 1), "a stale snapshot read for several frames: still down");
+        Check(!CopyHealth.CorpseStaysDown(ref since, 5000 + CopyHealth.CorpseAliveMs), "alive for 300 ms: it gets up");
         Check(CopyHealth.Trap(0, 10000) == 500 && CopyHealth.Trap(1, 10000) == 500, "an NPC near death in the owner's game: its copy isn't held at 1");
         Check(CopyHealth.Trap(60, 10000) == 6000 && CopyHealth.Trap(100, 10000) == 10000 && CopyHealth.Trap(250, 10000) == 10000, "above the floor it follows the owner");
         int n = 0; long first = 0;
@@ -4939,6 +4943,7 @@ static class NetTests
         Check(!s.Any, "cleared (link dropped)");
         Check(PauseShare.Due(false, 0, 10) && !PauseShare.Due(true, 10, 10 + PauseShare.EveryMs - 1) && PauseShare.Due(true, 10, 10 + PauseShare.EveryMs), "ours: at once, then every second");
         Check(PauseShare.Format(true) == "1" && PauseShare.Format(false) == "0", "format");
+        Check(!PauseShare.Stalled(1000 + PauseShare.StallMs, 1000) && PauseShare.Stalled(1001 + PauseShare.StallMs, 1000), "our scripts stood still over a second: the beacon speaks for us");
     }
 
     static void ProtocolNumbers()

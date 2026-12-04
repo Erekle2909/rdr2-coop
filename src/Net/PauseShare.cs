@@ -51,5 +51,12 @@ namespace RDR2Coop.Net
 
         /// <summary>Whether our own "1" is due: at once when the menu opens, then every EveryMs.</summary>
         public static bool Due(bool sent, long sentAt, long now) => !sent || now - sentAt >= EveryMs;
+
+        /// <summary>Our scripts stop while our own pause menu (or the map) is open: no tick sees the menu, so a background
+        /// thread sends our "1" when the game's tick has stood still this long (in game, 4 Dec: an 8 s pause menu was one
+        /// 9021 ms tick gap, and the in-tick sender sent nothing).</summary>
+        public const int StallMs = 1000;
+
+        public static bool Stalled(long nowTick, long lastTick) => nowTick - lastTick > StallMs;
     }
 }
