@@ -24,6 +24,7 @@ static class NetTests
         Run("name tags: full near, icon further, hidden far, downed seen from further", NameTagLevels);
         Run("notifications: wait while hidden, same text once, four at most", FeedQueueRules);
         Run("menu: the chosen row stays in view, settings split, long names cut", MenuLayoutRules);
+        Run("menu: text lines up left, centred and right", MenuTextRules);
         Run("interpolates between snapshots", InterpolatesMidpoint);
         Run("heading blends the short way round", HeadingWrap);
         Run("stale and duplicate snapshots are dropped", DropsStale);
@@ -2241,6 +2242,24 @@ static class NetTests
         Check(MenuLayout.Split("Watch a partner").value == null, "no value");
         Check(MenuLayout.Fit(new string('a', 40), 24) == new string('a', 21) + "..." && MenuLayout.Fit("short", 24) == "short", "cut to fit, dots included");
         Check(MenuLayout.Fit(null, 24) == "", "null is empty");
+        Check(MenuLayout.RowsThatFit(192f, 508f, 28f, 11) == 11, "a full list without notes");
+        Check(MenuLayout.RowsThatFit(246f, 508f, 28f, 11) == 9, "three lines of notes take two rows");
+        Check(MenuLayout.RowsThatFit(100f, 508f, 28f, 11) == 11, "never more than the most");
+        Check(MenuLayout.RowsThatFit(520f, 508f, 28f, 11) == 0, "no room: none");
+        Check(MenuLayout.Toggle("On") == true && MenuLayout.Toggle("Off") == false, "on and off are ticks");
+        Check(MenuLayout.Toggle("Online") == null && MenuLayout.Toggle("") == null && MenuLayout.Toggle(null) == null, "anything else is text");
+    }
+
+    static void MenuTextRules()
+    {
+        var c = MenuLayout.Anchor(0.25f, TextSide.Centre);
+        Check(Math.Abs(c.start + 0.5f) < 0.0001f && c.margin == 0, "centred: the box runs from 2x - 1 to the screen's edge");
+        Check(MenuLayout.Anchor(0.25f, TextSide.Left) == (0.25f, 0), "left: as it was");
+        Check(MenuLayout.Anchor(0.25f, TextSide.Right) == (0f, 1440), "right: the rest of a 1920 screen is margin");
+        Check(MenuLayout.Markup("Hi", null, TextSide.Left, 0) == "Hi", "plain text stays plain");
+        Check(MenuLayout.Markup("Hi", "$body", TextSide.Left, 0) == "<FONT FACE='$body'>Hi</FONT>", "left: today's markup");
+        Check(MenuLayout.Markup("Hi", "$title", TextSide.Centre, 0) == "<P ALIGN='Center'><FONT FACE='$title'>Hi</FONT></P>", "centred");
+        Check(MenuLayout.Markup("Hi", null, TextSide.Right, 1440) == "<TEXTFORMAT RIGHTMARGIN='1440'><P ALIGN='Right'>Hi</P></TEXTFORMAT>", "right, in the plain font");
     }
 
     // ---- interpolation ----

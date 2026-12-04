@@ -77,7 +77,7 @@ namespace RDR2Coop.Mod
                 SidePanel.Header(p._title.Length <= 18 ? p._title : "Co-op");
                 SidePanel.Status(left > 0 ? $"Please read: Enter in {left} s" : "Up/Down pick, Enter choose, Esc close");
                 if (p._title.Length > 18) SidePanel.Note(p._title);   // a question too long for the plaque
-                var (first, last) = MenuLayout.Window(p._selected, p._rows.Count, SidePanel.MaxRows);
+                var (first, last) = SidePanel.BeginList(p._selected, p._rows.Count);
                 for (int i = first; i < last; i++)
                     SidePanel.Row(p._rows[i].label, null, i == p._selected ? SidePanel.RowState.Chosen : SidePanel.RowState.Normal);
                 if (p._hint != null) SidePanel.Details("", p._hint);

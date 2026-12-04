@@ -345,13 +345,14 @@ namespace RDR2Coop.Mod
                     SidePanel.Note(Tabs[_tab] == Session ? "Nothing to do here right now." : "Nothing here yet.");
 
                 int at = Math.Max(0, rows.IndexOf(_selected));
-                var (first, last) = MenuLayout.Window(at, rows.Count, SidePanel.MaxRows);
+                var (first, last) = SidePanel.BeginList(at, rows.Count);
                 for (int k = first; k < last; k++)
                 {
                     var r = rooms[rows[k]];
                     bool chosen = rows[k] == _selected;
                     var (name, value) = Label(r);
-                    SidePanel.Row(name, value, chosen ? SidePanel.RowState.Chosen : State(r));
+                    bool? tick = Tabs[_tab] == MenuExtra.Settings ? Tick(r, value) : null;
+                    SidePanel.Row(name, value, chosen ? SidePanel.RowState.Chosen : State(r), tick);
                 }
 
                 // What the chosen row does: the chosen row is always in the window, so it is in the list above it.
@@ -386,6 +387,13 @@ namespace RDR2Coop.Mod
             return (name, $"{r.Players}/{r.Max}");
         }
 
+        // A settings row that stays open when entered is an on/off setting: show its value as a tick box.
+        static bool? Tick(Room r, string value)
+        {
+            if (r.Extra < 0 || r.Extra >= Extras.Count || !Extras[r.Extra].KeepOpen) return null;
+            return MenuLayout.Toggle(value);
+        }
+
         static SidePanel.RowState State(Room r)
         {
             if (r.Update) return SidePanel.RowState.Alert;
@@ -394,13 +402,12 @@ namespace RDR2Coop.Mod
         }
 
         // The chosen row's title and what it does.
-        // A row's name as a heading: before any ": state" or "(note)", at most 28 letters.
+        // A row's name as a heading: before any ": state" or "(note)". SidePanel.Details cuts it to the panel.
         static string Short(string name)
         {
             name = name ?? "";
             int cut = name.IndexOfAny(new[] { ':', '(' });
-            string t = (cut > 0 ? name.Substring(0, cut) : name).Trim();
-            return t.Length > 28 ? t.Substring(0, 26) + "..." : t;
+            return (cut > 0 ? name.Substring(0, cut) : name).Trim();
         }
 
         (string title, string body) Details(Room r)
@@ -419,7 +426,7 @@ namespace RDR2Coop.Mod
                        : r.Players >= r.Max ? "It's full right now."
                        : "Enter joins it (you'll be asked for the room's password).";
             string name = r.Name ?? "";
-            return (name.Length > 28 ? name.Substring(0, 26) + "..." : name, $"{r.Players} of {r.Max} players, {where}.\n{can}");
+            return (name, $"{r.Players} of {r.Max} players, {where}.\n{can}");
         }
 
         // The password and search screens: the same panel, a title and a line or two above the game's keyboard.
