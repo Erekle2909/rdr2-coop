@@ -88,6 +88,7 @@ namespace RDR2Coop.Mod
         byte _owner;                 // whose game runs our area (our own id when ours)
         string _status = "";
         uint _appearAs;
+        string _appearAsName = "";   // the AppearAs text as read, so the menu can name the character
         Keys _teleportKey, _statusKey, _spawnWagonKey, _spawnTrainKey, _partyKey, _clockKey, _pokerFoldKey, _pokerDeckKey, _pokerAwayKey;
         int _clockHour = 13;
         readonly MissionParty _party = new MissionParty();
@@ -197,7 +198,8 @@ namespace RDR2Coop.Mod
                 server = "127.0.0.1";   // our own server (or whatever already runs on that port here)
             }
             _wantsHost = runServer;
-            _appearAs = string.IsNullOrWhiteSpace(appearAs) ? 0 : MISC.GET_HASH_KEY(appearAs.Trim());
+            _appearAsName = (appearAs ?? "").Trim();
+            _appearAs = _appearAsName.Length == 0 ? 0 : MISC.GET_HASH_KEY(_appearAsName);
             _teleportKey = ParseKey(ini.Get("Keys", "TeleportToPartner", "F9"), Keys.F9);
             _statusKey = ParseKey(ini.Get("Keys", "ShowStatus", "F10"), Keys.F10);
             _spawnWagonKey = ParseKey(ini.Get("Keys", "SpawnWagon", ""), Keys.None);   // testing aids: off unless set in the ini
@@ -250,13 +252,41 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _gamePoker.MenuLabel(_link), () => _gamePoker.MenuAct(_link), help: () => "Take a card player's seat at the host's poker table: the game deals you in and you play their chips."));
             ServerBrowser.Extras.Add(new MenuExtra(
                 () => Sync.FriendlyFire ? "Friendly fire: on" : "Friendly fire: off",
-                () => { Sync.FriendlyFire = !Sync.FriendlyFire; Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}"); Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)"); },
+                () =>
+                {
+                    Sync.FriendlyFire = !Sync.FriendlyFire;
+                    Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}");
+                    Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)");
+                    // Saved too, so the next settings change doesn't reset it from the ini.
+                    try { Ini.Set(_iniPath, "Gameplay", new Dictionary<string, string> { { "FriendlyFire", Sync.FriendlyFire ? "Yes" : "No" } }); }
+                    catch (Exception e) { Log("friendly fire: couldn't save (" + e.Message + ")"); }
+                },
                 help: () => "Let partners shoot and hurt each other (both players need it on)."));
             if (ini.Get("Games", "HighCard", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase)) Tables.Register("highcard", () => new HighCard());   // the tables' sample game
             Tables.Register("dice", () => new LiarsDice());
             Tables.Register("dominoes", () => new Dominoes());
             Tables.Register("blackjack", () => new Blackjack());
             Tables.Register("poker", () => new Poker());
+            ServerBrowser.Extras.Add(new MenuExtra(
+                () => "Partners see me as: " + CharacterList.LabelOf(_appearAsName),
+                () =>
+                {
+                    var rows = new List<(string label, Action act)>();
+                    foreach (var c in CharacterList.All)
+                    {
+                        var pick = c;
+                        rows.Add((pick.Key, () => SetAppearAs(pick.Value)));
+                    }
+                    PickList.Open("Partners see me as", rows);
+                }, MenuExtra.Settings,
+                () => "The character your partners see. You still see yourself as usual. Outfits are only copied for your own character."));
+            SettingsTab.Register(_iniPath, fresh =>
+            {
+                Visuals.Load(fresh);
+                Sync.Load(fresh);
+                Extras.Load(fresh);
+                Games.Load(fresh);
+            });
             ServerBrowser.Status = () => _link == null ? null
                 : _link.State != LinkState.Connected ? "Not connected (" + _link.State + ")"
                 : string.Join(", ", _link.Roster.Select(p => p.Name + (p.Role == PlayerRole.Host ? " (host)" : "")))
@@ -445,6 +475,7 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.Waypoint) { _waypoints.OnNotice(from, n.Text, _link); return; }
                 if (n.Kind == NoticeKind.Explosion) { _explosions.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Campfire) { _campfires.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.SlowMo) { SlowMo.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.HorseStow)
                 {
                     int mp = PLAYER.PLAYER_PED_ID();
@@ -846,7 +877,8 @@ namespace RDR2Coop.Mod
             if (gap > 2000) _explosions.Clear();   // partners' blasts kept while we were frozen: long over, not into the game now
             Trace("tick: host world");
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
-            NoSlowMo.Tick();
+            SlowMo.Tick(_link, now);
+            if (!SlowMo.On) NoSlowMo.Tick();   // both set the game's speed: never at the same time
 #if !NET48
             EnrageGuest.Tick(_link.State == LinkState.Connected && !_link.IAmHost && _link.Roster.Count > 1, now);
 #endif
@@ -1717,9 +1749,23 @@ namespace RDR2Coop.Mod
             }
         }
 
+        void SetAppearAs(string model)
+        {
+            string m = (model ?? "").Trim();
+            _appearAsName = m;
+            _appearAs = m.Length == 0 ? 0 : MISC.GET_HASH_KEY(m);
+            _lastLookCheck = 0;   // send our look again, so partners pick it up now
+            try { Ini.SetCoop(_iniPath, new Dictionary<string, string> { { "AppearAs", m } }); }
+            catch (Exception e) { Log("partners see me as: couldn't save (" + e.Message + ")"); }
+            string label = CharacterList.LabelOf(m);
+            Say($"Co-op: partners see you as {label}");
+            Log($"partners see me as: {label} ({m})");
+        }
+
         void OnAborted(object sender, EventArgs e)
         {
             _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
+            SlowMo.Stop();           // a reload during shared slow motion must not keep the game slow
             PickList.Close();
             _logs?.OnStop();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }

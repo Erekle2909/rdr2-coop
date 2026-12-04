@@ -126,6 +126,8 @@ static class NetTests
         Run("door list: the doors the game's scripts lock, all on the map", DoorList);
         Run("door notices: round trip, fit one notice, hostile lines dropped", DoorNotices);
         Run("upnp: answers parsed, gateways told apart, only http locations", UpnpReplies);
+        Run("character list: labels, own character first, custom models named", CharacterListRules);
+        Run("shared slow motion: text, slowest partner, lapses, our own frames", SlowMoRules);
         Run("browser search: any case, menu rows kept, typed text cleaned", BrowserSearch);
         Run("doubles: companion keys round trip; our gang member hidden while the higher game's copy shows, back after 2 s; same model on the same spot; never by model for the gang", DoublesRules);
         Run("bubbles: link at 320 m, hold to 390 m, never when away, no chains; the host spawns in an overlap; strict follow only in the host's mission", BubbleRules);
@@ -1966,6 +1968,38 @@ static class NetTests
         Check(!LogShare.Due(100_000 + LogShare.EveryMs + 1, 100_000, 0, LogShare.StableEveryMs) && LogShare.Due(100_000 + LogShare.StableEveryMs + 1, 100_000, 0, LogShare.StableEveryMs), "stable: every 30 minutes");
     }
 
+    static void CharacterListRules()
+    {
+        Check(CharacterList.All[0].Value == "" && CharacterList.All.Length == 15, "own character first, 15 rows");
+        Check(CharacterList.All.Select(c => c.Value).Distinct().Count() == 15, "no model twice");
+        Check(CharacterList.LabelOf(" CS_CharlesSmith ") == "Charles", "any case, trimmed");
+        Check(CharacterList.LabelOf(null) == "My own character" && CharacterList.LabelOf(" ") == "My own character", "empty is our own");
+        Check(CharacterList.LabelOf("cs_typo") == "Custom (cs_typo)", "unknown models are named");
+    }
+
+    static void SlowMoRules()
+    {
+        Check(SlowMoShare.TryParse("0.35", out var v) && Math.Abs(v - 0.35f) < 1e-4, "a pace");
+        Check(SlowMoShare.TryParse("0.01 x", out v) && v == SlowMoShare.Min, "clamped up, extra fields left");
+        Check(SlowMoShare.TryParse("5", out v) && v == 1f, "clamped down");
+        foreach (var bad in new[] { "", "x", "NaN", "Infinity", "0", "-1", "0,5" }) Check(!SlowMoShare.TryParse(bad, out _), "refused: " + bad);
+        Check(SlowMoShare.Format(0.349f) == "0.35" && SlowMoShare.Format(0f) == "0.10", "format");
+        var s = new SlowMoShare();
+        Check(s.Target(0, out var who) == 1f && who == 0, "nobody slow");
+        s.OnNotice(2, "0.50", 1000); s.OnNotice(3, "0.30", 1000);
+        Check(Math.Abs(s.Target(1100, out who) - 0.30f) < 1e-4 && who == 3, "the slowest partner wins");
+        s.OnNotice(3, "1.00", 1200);
+        Check(Math.Abs(s.Target(1300, out who) - 0.50f) < 1e-4 && who == 2, "an end notice drops that partner");
+        Check(s.Target(1000 + SlowMoShare.ExpireMs + 1, out who) == 1f && who == 0, "no refresh: it lapses");
+        var d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        d = new SlowDetector();
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
+        for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");
+    }
+
     static void IniSet()
     {
         string t = "[Coop]\r\nName=Arthur\r\n\r\n[Testing]\r\nTraceJoins=No\r\n";
@@ -1974,6 +2008,10 @@ static class NetTests
         string v = Ini.Apply("[Coop]\r\nName=Arthur\r\n", "Testing", new System.Collections.Generic.Dictionary<string, string> { { "SendLogs", "No" } });
         Check(v.EndsWith("[Testing]\r\nSendLogs=No\r\n") && v.StartsWith("[Coop]"), "a missing section is added at the end: " + v.Replace("\r\n", "|"));
         Check(Ini.Parse(v).Get("Testing", "SendLogs", "") == "No", "and reads back");
+        string k = "[Convenience]\r\nPing=Yes\r\n\r\n[Keys]\r\nChat=T\r\nPing=P\r\n";
+        string w = Ini.Apply(k, "Convenience", new System.Collections.Generic.Dictionary<string, string> { { "Chat", "No" }, { "Ping", "No" } });
+        Check(Ini.Parse(w).Get("Keys", "Chat", "") == "T" && Ini.Parse(w).Get("Keys", "Ping", "") == "P", "a [Keys] line of the same name stays");
+        Check(Ini.Parse(w).Get("Convenience", "Chat", "") == "No" && Ini.Parse(w).Get("Convenience", "Ping", "") == "No", "both set in [Convenience]");
     }
 
     static void UpdateSignature()

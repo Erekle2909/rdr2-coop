@@ -4,6 +4,12 @@ Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
 ## 0.9.0-beta.21.1 (beta, 3 Dec 2026) - protocol 14
+- Shared slow motion (off by default): one player's Dead Eye and weapon wheel slow every game;
+  a partner's slow motion lapses 1.5 s after their last word.
+- Partners see me as: pick the character your partners see from the F10 Settings tab; you still
+  see yourself as usual.
+- Settings in the F10 menu: a Settings tab lists the everyday ini settings, and a change is saved
+  in place (the menu stays open).
 - This fork installs updates and keeps logs by hand: no update check, no automatic install
   and no default log upload address.
 

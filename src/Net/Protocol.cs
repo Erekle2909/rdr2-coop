@@ -141,7 +141,10 @@ namespace RDR2Coop.Net
         // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
-        CompanionEnd = 31 }
+        CompanionEnd = 31,
+        // Shared slow motion (src/Net/SlowMoShare.cs). This fork numbers its own notices from 200: the original
+        // uses 27 for it, which this fork already uses for campfires.
+        SlowMo = 200 }
 
     public struct NoticeMsg
     {
