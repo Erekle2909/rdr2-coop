@@ -152,15 +152,29 @@ static class ControlMode
         List<EntityState> _world;
         uint _stowSeq;
 
-        public void World(byte source, List<EntityState> entities, long now)
+        bool _confirmed;
+
+        public void World(byte source, List<EntityState> entities, long now, byte me)
         {
             _source = source;
             _world = entities;
             _worldAt = now;
+            if (_rabbit == 0 || source != _owner) return;
+            var body = _world.FirstOrDefault(e => e.Id == _rabbit);
+            if (body.MissionCarryKnown && body.MissionCarrier == me)
+            {
+                if (!_confirmed) Emit("custody", "owner", (int)source, "entity", (int)_rabbit, "carrier", (int)me);
+                _confirmed = true;
+            }
+            else if (_confirmed || !body.MissionCarryKnown || body.MissionCarrier != 0)
+            {
+                Emit("custody", "owner", (int)source, "entity", (int)_rabbit, "carrier", (int)body.MissionCarrier);
+                Drop();
+            }
         }
 
         public void Reset() { _source = 0; _world = null; Drop(); }
-        public void Drop() { _owner = 0; _rabbit = 0; }
+        public void Drop() { _owner = 0; _rabbit = 0; _confirmed = false; }
 
         public bool Pickup(byte owner, ushort id, Vec3 pos, long now, out float distance)
         {
@@ -169,7 +183,7 @@ static class ControlMode
                 || now < _worldAt || now - _worldAt > 2000) return false;
             var body = _world.FirstOrDefault(e => e.Id == id);
             distance = Vec3.Distance(pos, body.Position);
-            if (body.Id != id || !body.Dead || body.Model != HuntingRabbitStow.RabbitModel || !(distance <= 2f)) return false;
+            if (body.Id != id || !body.MissionCarryKnown || body.MissionCarrier != 0 || !(distance <= 2f)) return false;
             _rabbit = id;
             _owner = owner;
             return true;
@@ -181,11 +195,13 @@ static class ControlMode
             if (_rabbit == 0) return;
             state.Carrying = HuntingRabbitStow.RabbitModel;
             state.CarryKind = Carry.Shoulder;
+            state.CarryOwner = _owner;
+            state.CarriedEntityId = _rabbit;
         }
 
         public string Stow(byte owner, ushort id, ushort horse, uint model, Vec3 pos, long now)
         {
-            if (_rabbit == 0 || _owner != owner || id != _rabbit) return null;
+            if (!_confirmed || _owner != owner || id != _rabbit || now < _worldAt || now - _worldAt > 2000) return null;
             if (horse != 0)
             {
                 if (_source != owner || _world == null || now < _worldAt || now - _worldAt > 2000 || id == horse || model == 0) return null;
@@ -225,7 +241,7 @@ static class ControlMode
         List<EntityState> world = null;
         var rabbit = new RabbitCarry();
         var heard = new Dictionary<string, string>();
-        uint seq = 0;
+        uint seq = 0, worldSeq = 0;
         byte shots = 0;
 
         string behaviour = "follow";
@@ -264,8 +280,9 @@ static class ControlMode
             };
             l.WorldReceived += (from, w, t) =>
             {
-                if (from == l.HostId) rabbit.World(from, w.Entities, t);
-                if (from == other || (otherState.HasValue && otherState.Value.Following == from)) world = w.Entities;
+                if (from == l.HostId) rabbit.World(from, w.Entities, t, l.MyId);
+                if (from == other || (otherState.HasValue && otherState.Value.Following == from))
+                { world = w.Entities; worldSeq = w.Seq; }
             };
             l.HitReceived += (from, h) => Emit("hit", "from", (int)from, "entity", (int)h.EntityId, "damage", (int)h.Damage, "bone", h.Bone, "weapon", "0x" + h.Weapon.ToString("X8"));
             l.ActionReceived += (from, a) => Emit("action", "from", (int)from, "kind", a.Kind.ToString(), "entity", (int)a.EntityId);
@@ -387,7 +404,7 @@ static class ControlMode
                                 if (cmd == "pickup")
                                 {
                                     if (!rabbit.Pickup(giver, item, pos, now, out float distance))
-                                    { Emit("error", "error", "pickup needs empty hands and a freshly received dead rabbit within 2 m"); break; }
+                                    { Emit("error", "error", "pickup needs empty hands and an available mission rabbit within 2 m"); break; }
                                     Emit("pickup", "owner", (int)giver, "entity", (int)item, "dist", distance);
                                 }
                                 else
@@ -399,7 +416,7 @@ static class ControlMode
                                     { Emit("error", "error", "stow needs a valid destination horse id and model"); break; }
                                     string notice = rabbit.Stow(giver, item, horseId, horseModel, pos, now);
                                     if (notice == null)
-                                    { Emit("error", "error", "stow needs the held rabbit and the named world horse nearby"); break; }
+                                    { Emit("error", "error", "stow needs a current host reservation for the held rabbit and the named horse nearby"); break; }
                                     link.SendNotice(giver, NoticeKind.HorseStow, notice);
                                     link.SendNotice(giver, NoticeKind.HorseStow, notice);
                                     Emit("stow", "owner", (int)giver, "entity", (int)item, "horse", (int)horseId);
@@ -426,8 +443,8 @@ static class ControlMode
                             {
                                 int max = (int)N(c, "max", 20);
                                 var list = (world ?? new List<EntityState>()).OrderBy(x => Vec3.Distance(x.Position, pos)).Take(max)
-                                    .Select(x => $"{{\"id\":{x.Id},\"model\":\"0x{x.Model:X8}\",\"dist\":{F(Vec3.Distance(x.Position, pos))},\"hp\":{x.HealthPct},\"flags\":{Q(x.Flags.ToString())}}}");
-                                Emit("world", "count", world?.Count ?? 0, "npcs", new RawJson("[" + string.Join(",", list) + "]"),
+                                    .Select(x => $"{{\"id\":{x.Id},\"model\":\"0x{x.Model:X8}\",\"dist\":{F(Vec3.Distance(x.Position, pos))},\"hp\":{x.HealthPct},\"flags\":{Q(x.Flags.ToString())},\"missionCarrier\":{(x.MissionCarryKnown ? x.MissionCarrier.ToString() : "null")}}}");
+                                Emit("world", "seq", worldSeq, "count", world?.Count ?? 0, "npcs", new RawJson("[" + string.Join(",", list) + "]"),
                                     "hostMountModel", (long)hostMountModel, "hostMountPos", hostMountPos, "hostMountAgeMs", now - hostMountAt);
                                 break;
                             }

@@ -371,7 +371,7 @@ namespace RDR2Coop.Mod
             }
             catch (Exception e) { Log("other mods: couldn't look (" + e.GetType().Name + ")"); }
 
-            _owned = new OwnedWorld(worldHz);
+            _owned = new OwnedWorld(worldHz, _horseStow);
             _hostWorld = new HostWorld(id => _remotes.TryGetValue(id, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null);
             _hostWorld.PreparePlayerSnapshot = _companions.PreparePlayerSnapshot;
             _hostWorld.AtStart(_clock.ElapsedMilliseconds);
@@ -513,6 +513,9 @@ namespace RDR2Coop.Mod
                 r.Last = s;
                 r.HasLast = true;
                 r.HeardMs = at;
+                if (_link.IAmHost && _owned != null)
+                    _horseStow.ObserveHostPickup(from, s, at, _clock.ElapsedMilliseconds, _link.HostId, _owned,
+                        _party.IsHosting && _party.Members.Contains(from) && _missionProbe.Running == "hunting1");
             };
             _link.WorldReceived += (from, w, at) =>
             {
@@ -534,7 +537,8 @@ namespace RDR2Coop.Mod
                     int mp = PLAYER.PLAYER_PED_ID();
                     int mm = PED.IS_PED_ON_MOUNT(mp) && RideDouble.With == 0 ? PED.GET_MOUNT(mp) : 0;
                     _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null,
-                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running, _party.IsHosting && _party.Members.Contains(from));
+                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running, _party.IsHosting && _party.Members.Contains(from),
+                        _party.Id, _missionProbe.CheckpointSerial, hr != null && hr.Interp.Fresh(_clock.ElapsedMilliseconds, MissionCarryClaims.FreshMs));
                     return;
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
@@ -1102,6 +1106,8 @@ namespace RDR2Coop.Mod
                     }
                 }
                 Activities.Outgoing(ref s);
+                if (!_link.IAmHost && hostInMission && _party.CanFollow(_link.HostId) && !MissionProbe.InMissionScene && !Cutscenes.Playing)
+                    _horseStow.CaptureMissionCarry(ref s, me.Handle, _link, StowedCopyId, HostMissionCarrier);
                 _link.SendState(s);
                 _localState = s;
             }
@@ -1149,6 +1155,7 @@ namespace RDR2Coop.Mod
                 && string.Equals(MissionProbe.SceneLabel, "MUD3_INT", StringComparison.OrdinalIgnoreCase);
             bool hostingParty = _link.IAmHost && _party.IsHosting;
             _owned.UpdateHuntingRabbits(hostingParty && _party.Members.Count > 0 && _missionProbe.Running == "hunting1", now);
+            _horseStow.UpdateHostClaims(_owned, hostingParty ? _party.Id : 0, _missionProbe.CheckpointSerial, _party.Members);
             _mud3Rig.Update(hostingParty && (_missionProbe.Intro == "mudtown3" || stageIntro),
                 hostingParty && _missionProbe.Running == "mudtown3", me.Position, now);
             var stageSpots = stageIntro ? _remotes.Values.Select(r => r.Puppet?.SceneStandIn.Anchor)
@@ -1421,7 +1428,7 @@ namespace RDR2Coop.Mod
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             _campfires.Tick(_link, me, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            _horseStow.Tick(_link, puppets, now, StowedCopyId, hostInMission && _party.CanFollow(_link.HostId));
+            _horseStow.Tick(_link, puppets, now, StowedCopyId, HostMissionCarrier, hostInMission && _party.CanFollow(_link.HostId));
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");
@@ -1645,6 +1652,13 @@ namespace RDR2Coop.Mod
         {
             if (_bubbleMode) return _bubbleMirrors.TryGetValue(partner, out var mirror) ? mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
             return partner == _owner && _owner != _link.MyId ? _mirror.IdOfPed(handle, includeOrdinary) : (ushort)0;
+        }
+
+        byte? HostMissionCarrier(ushort id)
+        {
+            byte host = _link.HostId;
+            if (_bubbleMode) return _bubbleMirrors.TryGetValue(host, out var mirror) ? mirror.MissionCarrierOf(id) : null;
+            return _owner == host ? _mirror.MissionCarrierOf(id) : null;
         }
 
         void CheckFriendlyFireLanded(Ped me, long now)

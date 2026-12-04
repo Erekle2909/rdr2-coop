@@ -14,7 +14,11 @@ namespace RDR2Coop.Mod
     {
         readonly EntityIds _ids = new EntityIds();
         readonly HuntingRabbitPins _huntPins = new HuntingRabbitPins();
-        readonly ulong[] _rabbitSlots = new ulong[HuntingRabbitStow.RabbitSlots];
+        readonly ulong[] _rabbitSlots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
+        readonly HorseStow _cargo;
+        internal int RabbitThread { get; private set; }
+        internal int RabbitHorse => RabbitThread != 0 ? (int)_rabbitSlots[_rabbitSlots.Length - 1] : 0;
+        internal bool CurrentMissionRabbit(int handle) => RabbitThread != 0 && _huntPins.Contains(handle);
         long _nextHuntRead;
         public readonly MudtownBrawl Brawl = new MudtownBrawl();
         readonly int _intervalMs;
@@ -53,7 +57,7 @@ namespace RDR2Coop.Mod
         readonly Dictionary<int, long> _partyCaptives = new Dictionary<int, long>();
         long _lastRestraintReject = -5000;
 
-        public OwnedWorld(int hz) { _intervalMs = 1000 / Math.Max(1, hz); }
+        public OwnedWorld(int hz, HorseStow cargo = null) { _intervalMs = 1000 / Math.Max(1, hz); _cargo = cargo; }
 
         /// <summary>Bubbles: what our mirrors of other games made (copies, their wagons, stand-in drivers, trains),
         /// set each tick. Never ours to send (it would echo back to its owner), never deleted as a stray copy.</summary>
@@ -68,6 +72,7 @@ namespace RDR2Coop.Mod
             if (!active)
             {
                 if (_nextHuntRead != 0) _huntPins.Refresh(0, null);
+                RabbitThread = 0;
                 _nextHuntRead = 0;
                 return;
             }
@@ -76,6 +81,9 @@ namespace RDR2Coop.Mod
             int thread = MissionProbe.GlobalsOk && ScriptMemory.Check(ScriptMemory.GameDir())
                 ? ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _rabbitSlots) : 0;
             _huntPins.Refresh(thread, _rabbitSlots);
+            int horse = (int)_rabbitSlots[_rabbitSlots.Length - 1];
+            RabbitThread = thread > 0 && _rabbitSlots[0] == 3 && _rabbitSlots[1] == HuntingRabbitStow.RabbitCount
+                && Peds.Exists(horse) && !ENTITY.IS_ENTITY_DEAD(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse)) ? thread : 0;
         }
 
         public int LastCandidates { get; private set; }
@@ -124,7 +132,7 @@ namespace RDR2Coop.Mod
                     scanned.Add(rabbit);
             foreach (int h in scanned)
             {
-                if (skip.Contains(h) || !Peds.Exists(h) || PED.IS_PED_A_PLAYER(h)) continue;
+                if (!Peds.Exists(h) || PED.IS_PED_A_PLAYER(h) || (skip.Contains(h) && !CurrentMissionRabbit(h))) continue;
                 if (Skip.Contains(h) || CompanionSkip.Contains(h) || PosseBountyCarry.IsRetained(h)) continue;   // a remote copy or guest-driven companion
                 if (MirrorWorld.IsCopyGroup(h)) { Peds.Delete(h); continue; }   // a leftover copy (live ones are in Skip, above) is not one of our NPCs: never sent, removed
                 // Harnessed draft horses come with the copy of their wagon.
@@ -392,7 +400,12 @@ namespace RDR2Coop.Mod
             }
 
             int tetherHolder = !c.Dead && Sync.Lasso ? PhysicsTether.HolderOf(h) : 0;
-            if (c.Dead) e.Action = c.MissionCarcass ? EntityAction.MissionCarcass : EntityAction.None;
+            if (c.Dead)
+            {
+                e.Action = c.MissionCarcass ? EntityAction.MissionCarcass : EntityAction.None;
+                if (c.MissionCarcass && _cargo != null)
+                    e.SetMissionCarrier(_cargo.PublishedClaimant(e.Id, h, myId, now));
+            }
             else if (Sync.Lasso && (tetherHolder != 0 || PED.IS_PED_LASSOED(h)) && !PED.IS_PED_HOGTIED(h))
             {
                 // On someone's rope: who holds it (a player id, 255 = an NPC), so the copies

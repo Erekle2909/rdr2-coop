@@ -56,7 +56,21 @@ namespace RDR2Coop.Net
 
         public bool Dead => (Flags & EntityFlags.Dead) != 0;
         public bool MissionRabbit => Dead && Model == HuntingRabbitStow.RabbitModel && Action == EntityAction.MissionCarcass;
+        // For a mission carcass the rope-holder byte describes pickup ownership. Older hosts send zero here.
+        public bool MissionCarryKnown => MissionRabbit && Lassoer != 0;
+        public byte MissionCarrier => MissionCarryKnown && Lassoer != Protocol.Broadcast ? Lassoer : (byte)0;
+        public void SetMissionCarrier(byte winner)
+        {
+            if (MissionRabbit) Lassoer = winner != 0 ? winner : Protocol.Broadcast;
+        }
         public bool ProtectedFromHits => !Dead && (Flags & (EntityFlags.Protected | EntityFlags.PlayerHorse)) != 0;
+
+        public string MirrorBlipStyle(bool hostReplica)
+        {
+            if ((Flags & EntityFlags.Blipped) == 0) return null;
+            if (Dead) return hostReplica && MissionRabbit ? "BLIP_STYLE_PICKUP_ANIMAL" : null;
+            return (Flags & EntityFlags.Hostile) != 0 ? "BLIP_STYLE_ENEMY" : "BLIP_STYLE_COMPANION";
+        }
 
         // The active saddle horse and the last mount can be different horses of the same breed.
         public static EntityFlags OwnerHorseFlags(int ped, int lastMount, int activeHorse)

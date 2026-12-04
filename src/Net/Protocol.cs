@@ -212,6 +212,8 @@ namespace RDR2Coop.Net
         // Sent after RidingWith (0.9.0-beta.9, bubbles); older versions stop before it, theirs read as 0.
         public byte VehicleOwner; // whose world VehicleId is in (bubbles: every game has its own vehicles), 0 = the area owner's as before
         public uint CheckpointSerial; // host's last playable checkpoint retry, zero when unavailable
+        public byte CarryOwner;
+        public ushort CarriedEntityId; // exact mission entity in the owner's world, independent of carry visuals
 
         public bool Mounted => (Flags & StateFlags.Mounted) != 0;
         public bool Dead => (Flags & StateFlags.Dead) != 0;
@@ -605,7 +607,13 @@ namespace RDR2Coop.Net
             w.Write(s.Health);
             w.Write(s.RidingWith);
             w.Write(s.VehicleOwner);
-            if (s.CheckpointSerial != 0) w.Write(s.CheckpointSerial);
+            bool carryingEntity = s.CarryOwner != 0 && s.CarryOwner != Broadcast && s.CarriedEntityId != 0;
+            if (s.CheckpointSerial != 0 || carryingEntity) w.Write(s.CheckpointSerial);
+            if (carryingEntity)
+            {
+                w.Write(s.CarryOwner);
+                w.Write(s.CarriedEntityId);
+            }
         }
 
         static PlayerState ReadState(BinaryReader r)
@@ -641,6 +649,16 @@ namespace RDR2Coop.Net
                 s.RidingWith = r.ReadByte();
                 if (r.BaseStream.Length - r.BaseStream.Position >= 1) s.VehicleOwner = r.ReadByte();   // absent before 0.9.0-beta.9
                 if (r.BaseStream.Length - r.BaseStream.Position >= sizeof(uint)) s.CheckpointSerial = r.ReadUInt32();
+                if (r.BaseStream.Length - r.BaseStream.Position >= sizeof(byte) + sizeof(ushort))
+                {
+                    byte owner = r.ReadByte();
+                    ushort entity = r.ReadUInt16();
+                    if (owner != 0 && owner != Broadcast && entity != 0)
+                    {
+                        s.CarryOwner = owner;
+                        s.CarriedEntityId = entity;
+                    }
+                }
             }
             return s;
         }

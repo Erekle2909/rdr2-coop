@@ -96,6 +96,10 @@ namespace RDR2Coop.Net
         public ushort RabbitId;
         public int Handle;
         public long HeldAt;
+        public bool RequiresAward;
+
+        public bool MayStow(byte myId, byte? carrier) =>
+            carrier.HasValue ? myId != 0 && carrier == myId : !RequiresAward;
 
         // Time for the native animation to move the held carcass into the mount's cargo inventory.
         public bool StillOwns(byte owner, ushort currentRabbitId, long now) =>

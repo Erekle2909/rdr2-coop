@@ -11,8 +11,14 @@ static partial class NetTests
 {
     static int _failed, _passed;
 
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--rabbit-relay-host")
+        {
+            if (args.Length != 4 || !int.TryParse(args[1], out int port) || port < 1 || port > 65535
+                || !int.TryParse(args[3], out int guests)) return 2;
+            return RabbitRelayFixture.Run(port, System.IO.File.ReadAllText(args[2]).Trim(), guests);
+        }
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
         Run("Tommy's two native street-fight health thresholds", TommyPunches);
@@ -48,7 +54,11 @@ static partial class NetTests
         Run("guest stow on a mirrored hunting horse requires the exact rabbit and mount", GuestHuntingHorseStow);
         Run("a displayed horse load releases its native stow lock for the guest's rabbit", DisplayedHorseCargoPrompt);
         Run("the mission rabbit can be stowed with carry visuals disabled on either client", HuntingRabbitWithVisualsOff);
+        Run("guests can find the host-marked hunting rabbit after it dies", HuntingRabbitPickupMarker);
+        Run("versioned mission cargo identity survives ordinary state and world packets", MissionCargoPackets);
         Run("taking back the same mission rabbit permits a fresh physical stow", HuntingRabbitStowRetry);
+        Run("guest pickup races and stow handoff", MissionCarryClaimRace);
+        Run("mission and native ownership bound a guest pickup", MissionCarryClaimLifetime);
         Run("hunting mission carcasses stay streamed during transport", HuntingRabbitTransport);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);

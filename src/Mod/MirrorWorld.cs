@@ -28,6 +28,7 @@ namespace RDR2Coop.Mod
             public bool KnockoutLogged;
             public bool Standing;
             public int Blip;
+            public string BlipStyle;
             public readonly MirrorTie Tie = new MirrorTie();
             public long LastTieFocusMs = -10000, LastTieSnapMs;
             public bool TackleSent;
@@ -35,6 +36,9 @@ namespace RDR2Coop.Mod
             public bool? Guarded;        // can't be hurt here (the owner's horse, a mission ally); null: not set yet
             public EntityAction Action;
             public bool MissionRabbit;
+            public byte? MissionCarrier;
+            public bool HidRabbit, HidRabbitPrompts;
+            public long NextPlaceRabbit;
             public uint Scenario;
             public bool Bound;           // migration: our own real ped, driven after the stream's copy — never deleted here
             public int OldMaxHealth;     // ... its real health pool, back on it when the loan ends
@@ -436,6 +440,11 @@ namespace RDR2Coop.Mod
             }
             if (Cutscenes.Scripted.Contains(m.Ped)) return;   // playing the host's cutscene here
             m.MissionRabbit = e.MissionRabbit;
+            bool hostCopy = !m.Bound && !_link.IAmHost && _ownerId == _link.HostId;
+            m.MissionCarrier = hostCopy && e.MissionCarryKnown ? e.MissionCarrier : (byte?)null;
+            bool reservedElsewhere = m.MissionCarrier.GetValueOrDefault() != 0 && m.MissionCarrier.Value != _myId;
+            if (reservedElsewhere || m.HidRabbit || m.HidRabbitPrompts)
+                UpdateRabbitVisibility(m, reservedElsewhere, now);
 
             // The owner's horse and a story mission's allies: shown, never hurt here, since the owner's game ignores
             // our hits on them (a copy we could kill only dropped and came back). Anyone else is damage-trapped.
@@ -477,8 +486,14 @@ namespace RDR2Coop.Mod
             }
 
             bool hostile = (e.Flags & EntityFlags.Hostile) != 0;
-            Blips.Sync(ref m.Blip, m.Ped, (e.Flags & EntityFlags.Blipped) != 0 && !e.Dead,
-                       hostile ? "BLIP_STYLE_ENEMY" : "BLIP_STYLE_COMPANION");
+            // hunting1 gives an injured objective rabbit its own pickup marker. Replace the living marker on death.
+            string blipStyle = reservedElsewhere ? null : e.MirrorBlipStyle(hostCopy);
+            if (m.BlipStyle != blipStyle)
+            {
+                Blips.Remove(ref m.Blip);
+                m.BlipStyle = blipStyle;
+            }
+            Blips.Sync(ref m.Blip, m.Ped, blipStyle != null, blipStyle);
 
             bool deadHere = ENTITY.IS_ENTITY_DEAD(m.Ped);
             if (e.HealthPct != m.HealthPct) m.Pending = 0;   // the owner answered our hits: its word counts from here
@@ -941,6 +956,45 @@ namespace RDR2Coop.Mod
         // For the state we broadcast (which copy we sit in) and for seating
         // other players' puppets in the copies.
         public int HandleOf(ushort id) => _mirrors.TryGetValue(id, out var m) && Peds.Exists(m.Ped) && !ENTITY.IS_ENTITY_DEAD(m.Ped) ? m.Ped : 0;
+        public byte? MissionCarrierOf(ushort id) =>
+            _mirrors.TryGetValue(id, out var m) && Peds.Exists(m.Ped) ? m.MissionCarrier : null;
+
+        // Losing a simultaneous pickup affects only this guest's exact, mod-controlled copy.
+        // Put it down normally before hiding it. The winner remains free to carry their copy.
+        static void UpdateRabbitVisibility(Mirror m, bool reserved, long now)
+        {
+            const int hidePrompts = 37;
+            if (!reserved)
+            {
+                if (m.HidRabbit) ENTITY.SET_ENTITY_VISIBLE(m.Ped, true);
+                if (m.HidRabbitPrompts) ENTITY._SET_ENTITY_CARRYING_FLAG(m.Ped, hidePrompts, false);
+                m.HidRabbit = m.HidRabbitPrompts = false;
+                m.NextPlaceRabbit = 0;
+                return;
+            }
+            if (!m.HidRabbitPrompts && !ENTITY._GET_ENTITY_CARRYING_FLAG(m.Ped, hidePrompts))
+            {
+                ENTITY._SET_ENTITY_CARRYING_FLAG(m.Ped, hidePrompts, true);
+                m.HidRabbitPrompts = true;
+            }
+            int me = PLAYER.PLAYER_PED_ID();
+            if (PED._GET_FIRST_ENTITY_PED_IS_CARRYING(me) == m.Ped && PED._GET_CARRIER_AS_PED(m.Ped) == me)
+            {
+                if (now >= m.NextPlaceRabbit && !MissionProbe.InMissionScene && !Cutscenes.Playing
+                    && PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()) && !PED.IS_PED_ON_MOUNT(me)
+                    && !PED.IS_PED_IN_ANY_VEHICLE(me, false))
+                {
+                    TASK.TASK_PLACE_CARRIED_ENTITY_AT_COORD(me, m.Ped, Peds.Position(me), 1f, 0);
+                    m.NextPlaceRabbit = now + 3000;
+                }
+                return;
+            }
+            if (!m.HidRabbit && ENTITY.IS_ENTITY_VISIBLE(m.Ped))
+            {
+                ENTITY.SET_ENTITY_VISIBLE(m.Ped, false);
+                m.HidRabbit = true;
+            }
+        }
         public ushort IdOfPed(int handle, bool includeOrdinary = true)
         {
             if (!Peds.Exists(handle)) return 0;

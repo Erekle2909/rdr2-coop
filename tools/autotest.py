@@ -267,6 +267,8 @@ def tier_offline():
         record(results, "bot-control", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
         ok, dt, out = run_cmd([sys.executable, "tools/test_mission_relay.py"])
         record(results, "mission-relay", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
+        ok, dt, out = run_cmd([sys.executable, "tools/test_carry_relay.py"])
+        record(results, "carry-relay", ok, dt, out.strip().splitlines()[-1] if out.strip() else "")
         ok, dt, detail = run_4p_relay_sim(lossy=False)
         record(results, "sim-4p-relay", ok, dt, detail)
         ok_l, dt_l, detail_l = run_4p_relay_sim(lossy=True)

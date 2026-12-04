@@ -265,7 +265,7 @@ class RabbitPickup(unittest.TestCase):
         self.assertEqual(result["inTransit"]["stateSeq"], 2)
         self.assertEqual(result["guest"]["stateSeq"], 3)
 
-    def run_stow_fixture(self, tracking, emit_score, require_score=False):
+    def run_stow_fixture(self, tracking, emit_score, require_score=False, reserved=True):
         bot = Mock(events=[])
         phase, stage = "live", 1
         weapon, shots, aim = 0, 0, None
@@ -303,6 +303,9 @@ class RabbitPickup(unittest.TestCase):
                     phase, stage = "stowed", 5
 
         def event(name, timeout, pred=None, since=0):
+            if name == "custody":
+                entry = dict(entity=44, owner=1, carrier=2 if reserved else 3)
+                return entry if pred(entry) else None
             entry = {"joined": dict(host=1, id=2), "world": dict(npcs=[dict(model="0xDFB55C81", id=44, dist=8)]),
                      "shot": dict(entity=44, owner=1, sequence=29, weapon=weapon), "notice": {"from": 1, "kind": "ConfirmedKill", "text": "29 44"},
                      "pickup": dict(entity=44, owner=1, dist=0.5),
@@ -342,6 +345,7 @@ class RabbitPickup(unittest.TestCase):
         evidence = self.run_stow_fixture(dict(scoreboard=True, huntingContest=False), True)
         self.assertNotIn("error", evidence)
         self.assertEqual(evidence["guestStow"]["status"], "verified")
+        self.assertEqual(evidence["pickupReservation"], dict(entity=44, owner=1, carrier=2))
         self.assertEqual(evidence["animalScore"]["status"], "verified")
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
@@ -351,6 +355,11 @@ class RabbitPickup(unittest.TestCase):
         self.assertEqual(evidence["bowRelease"]["shots"], 1)
         self.assertEqual(evidence["stowRoute"], "mirrored world horse")
         self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])
+
+    def test_guest_cannot_walk_off_or_stow_without_its_host_reservation(self):
+        evidence = self.run_stow_fixture(dict(scoreboard=True, huntingContest=False), True, reserved=False)
+        self.assertIn("reserve", evidence["error"])
+        self.assertNotIn("carryToHorse", evidence)
 
     def test_verified_cargo_survives_missing_disabled_or_required_scoring(self):
         for tracking, required, status, error in [

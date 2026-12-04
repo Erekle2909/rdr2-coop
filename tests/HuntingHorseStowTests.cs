@@ -4,6 +4,68 @@ using RDR2Coop.Net;
 
 static partial class NetTests
 {
+    static void MissionCargoPackets()
+    {
+        foreach (uint retry in new uint[] { 0, 17 })
+        {
+            var local = new PlayerState { CheckpointSerial = retry };
+            byte[] old = Protocol.State(local);
+            var legacy = Protocol.Read(old, old.Length).State;
+            Check(legacy.CarryOwner == 0 && legacy.CarriedEntityId == 0 && legacy.CheckpointSerial == retry,
+                  "legacy state has no mission cargo");
+            local.CarryOwner = 1;
+            local.CarriedEntityId = 812;
+            byte[] frame = Protocol.State(local);
+            var guest = Protocol.Read(frame, frame.Length).State;
+            Check(guest.CarryOwner == 1 && guest.CarriedEntityId == 812 && guest.CheckpointSerial == retry && guest.Carrying == 0,
+                  "physical custody includes owner and exact ID even when carrying visuals are disabled");
+            for (int missing = 1; missing <= 3; missing++)
+            {
+                var shortFrame = Protocol.Read(frame, frame.Length - missing).State;
+                Check(shortFrame.CarryOwner == 0 && shortFrame.CarriedEntityId == 0 && shortFrame.CheckpointSerial == retry,
+                      "a partial optional identity cannot designate a corpse");
+            }
+        }
+        var body = new EntityState { Id = 812, Model = HuntingRabbitStow.RabbitModel,
+            Flags = EntityFlags.Animal | EntityFlags.Dead, Action = EntityAction.MissionCarcass };
+        Check(!body.MissionCarryKnown, "older owner supplies no custody information");
+        var pickup = new GuestRabbitPickup();
+        Check(pickup.MayStow(2, null), "older owner follows the original transfer path");
+        pickup.RequiresAward = true;
+        Check(!pickup.MayStow(2, null) && !pickup.MayStow(2, 0) && !pickup.MayStow(2, 3) && pickup.MayStow(2, 2),
+              "the same seat must hold the award when its local horse accepts it");
+        foreach (byte seat in new byte[] { 0, 1, 2, 4 })
+        {
+            body.SetMissionCarrier(seat);
+            var frame = Protocol.World(new WorldSnapshot { Seq = 2, Entities = new List<EntityState> { body } }).Single();
+            var seen = Protocol.Read(frame, frame.Length).World.Entities.Single();
+            Check(seen.MissionCarryKnown && seen.MissionCarrier == seat, "an upgraded owner distinguishes available from held");
+        }
+        body.Action = EntityAction.Lassoed;
+        body.Lassoer = 3;
+        body.SetMissionCarrier(2);
+        Check(body.Lassoer == 3 && !body.MissionCarryKnown, "the ordinary rope holder stays untouched");
+    }
+
+    static void HuntingRabbitPickupMarker()
+    {
+        var rabbit = new EntityState { Id = 31, Model = HuntingRabbitStow.RabbitModel,
+            Flags = EntityFlags.Animal | EntityFlags.Blipped };
+        Check(rabbit.MirrorBlipStyle(true) == "BLIP_STYLE_COMPANION", "a marked living animal uses its normal map style");
+        rabbit.Flags |= EntityFlags.Dead;
+        rabbit.Action = EntityAction.MissionCarcass;
+        var packet = Protocol.World(new WorldSnapshot { Seq = 2, Entities = new List<EntityState> { rabbit } }).Single();
+        var seen = Protocol.Read(packet, packet.Length).World.Entities.Single();
+        Check(seen.MirrorBlipStyle(true) == "BLIP_STYLE_PICKUP_ANIMAL", "a host-marked authored corpse keeps its own pickup marker");
+        Check(seen.MirrorBlipStyle(false) == null, "a peer's copy or a bound original cannot get a story pickup marker");
+        seen.Flags &= ~EntityFlags.Blipped;
+        Check(seen.MirrorBlipStyle(true) == null, "removing the host's pickup marker removes the replica's marker");
+        seen = rabbit; seen.Action = EntityAction.None;
+        Check(seen.MirrorBlipStyle(true) == null, "an ordinary dead rabbit stays unmarked even with a native blip");
+        seen = rabbit; seen.Model++;
+        Check(seen.MirrorBlipStyle(true) == null, "a different species cannot use the rabbit pickup style");
+    }
+
     static void HuntingRabbitStowRetry()
     {
         const int me = 123, other = 321;

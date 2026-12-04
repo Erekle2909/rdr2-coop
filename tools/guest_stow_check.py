@@ -264,6 +264,10 @@ def run(bot, seconds, evidence, *, require_score=False):
     if not pickup or not 0 <= pickup.get("dist", -1) <= 2:
         raise RuntimeError("Guest could not pick up its nearby copy of the selected dead rabbit")
     evidence["pickup"] = pickup
+    reservation = bot.wait_for("custody", 5, pred=lambda e: selected(e) and e.get("carrier") == guest, since=mark)
+    if not reservation:
+        raise RuntimeError("Host did not reserve this mission rabbit for the guest")
+    evidence["pickupReservation"] = reservation
 
     def holding_at_rabbit():
         current = exact_rabbit(rabbit_state(), target, 3)
