@@ -1,6 +1,6 @@
 # Contributing
 
-This is RDR2 Co-op (Erekle fork), with its full history. Pull requests are
+This is RDR2 Co-op (Enzo's fork), based on Erekle's fork, with the full history. Pull requests are
 welcome; accepted ones ship in the next release with credit in the CHANGELOG.
 FORK.md says how this fork differs from upstream and why.
 
