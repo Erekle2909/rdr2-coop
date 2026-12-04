@@ -633,7 +633,7 @@ namespace RDR2Coop.Mod
             {
                 if (m.Kind == PartyKind.AtObjective)
                 {
-                    _assist.OnAtObjective(from, m.PartyId, _link, _party.Id, MissionMarkerGuest(from), _clock.ElapsedMilliseconds);
+                    _assist.OnAtObjective(from, m.PartyId, _link, _party.Id, ActiveMissionGuest(from), _clock.ElapsedMilliseconds);
                     return;
                 }
                 if (m.Kind == PartyKind.Revive)
@@ -1447,7 +1447,7 @@ namespace RDR2Coop.Mod
             _posseTravel.Tick(_link, TravelBlocked, now);
             Trace("tick: mission assist");
             if (_link.IAmHost) _env.HostTick(_link, now);
-            if (_link.IAmHost) _assist.HostTick(_link, _party.Id, MissionMarkerGuest, now);
+            if (_link.IAmHost) _assist.HostTick(_link, _party.Id, ActiveMissionGuest, now);
             else _assist.GuestTick(_link, _party.IsMember ? _party.Id : 0, hostAvailable ? hostState : null, now);
             bool hostCombat = _link.IAmHost && (PED.IS_PED_IN_COMBAT(me.Handle, 0) || _owned.CombatNear(me.Position, 60f, now));
             _companions.HostTick(_link, _party, _missionProbe.Running ?? _missionProbe.Intro, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null,
@@ -1674,10 +1674,14 @@ namespace RDR2Coop.Mod
                 if (_remotes.TryGetValue(from, out var r) && r.HasLast && (_bubbleMode ? _linked.Contains(from) : _owner == _link.MyId && r.Last.Following == _link.MyId))
                 {
                     int victim = _owned.PedOf(hit.EntityId);
+                    var pursuit = _link.IAmHost && _missionProbe.Running == "winter2"
+                        ? Winter2ReturnRide.Hit(victim, !MissionProbe.InMissionScene && ActiveMissionGuest(from).HasValue)
+                        : PursuitHit.Unrelated;
+                    if (pursuit == PursuitHit.Protected) return;
                     // Burning here: our fire burns it (a partner's fire bottle is made here too), so their copy's burns would count twice.
                     if (Sync.Explosions && Peds.Exists(victim) && FIRE.IS_ENTITY_ON_FIRE(victim)) return;
                     _law.BeforeGuestHit(from, victim, nowMs);   // the crime is theirs, not ours
-                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs);
+                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs, pursuit);
                     _law.AfterGuestHit(from, victim, nowMs);
                 }
                 return;
@@ -2101,7 +2105,7 @@ namespace RDR2Coop.Mod
             return (_bubbleMode ? _linked.Contains(id) : peerOwner == _owner) ? remote.Last : (PlayerState?)null;
         }
 
-        Vec3? MissionMarkerGuest(byte id)
+        Vec3? ActiveMissionGuest(byte id)
         {
             if (!_party.IsHosting || !_party.Members.Contains(id) || !_remotes.TryGetValue(id, out var peer)
                 || !peer.Interp.Fresh(_clock.ElapsedMilliseconds, 2000)

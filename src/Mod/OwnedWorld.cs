@@ -611,7 +611,7 @@ namespace RDR2Coop.Mod
             return w == 0 || w == _unarmed || WEAPON.IS_WEAPON_MELEE_WEAPON(w) || WEAPON._IS_WEAPON_KNIFE(w);
         }
 
-        public void ApplyHit(Hit hit, Puppet shooter, IEnumerable<Puppet> allPuppets, byte from, long now)
+        public void ApplyHit(Hit hit, Puppet shooter, IEnumerable<Puppet> allPuppets, byte from, long now, PursuitHit pursuit)
         {
             // Out on loan (migration): the holder's game decides; the hit goes there under its own id.
             if (_migratedTo.TryGetValue(hit.EntityId, out var loan))
@@ -631,7 +631,7 @@ namespace RDR2Coop.Mod
                 || shooter.Position.DistanceTo(Peds.Position(ped)) > 4f)) return;
             int me = Game.Player.Character.Handle;
             int inflictor = shooter?.Handle ?? 0;
-            if (MissionProbe.StoryMission || MissionRoles.Known(ped))   // stranger missions and encounters the map knows too
+            if (MissionProbe.StoryMission || MissionRoles.Known(ped) || pursuit == PursuitHit.PartyCredit)
             {
                 var checkPuppets = allPuppets ?? (shooter != null ? (IEnumerable<Puppet>)new[] { shooter } : Array.Empty<Puppet>());
                 bool hostile = IsHostile(ped, me, checkPuppets);
@@ -640,8 +640,8 @@ namespace RDR2Coop.Mod
                 if (ally) return;
                 // Missions check "killed by the player" on named enemies; once a
                 // fight is on, credit the host. Never before: an unalerted guard
-                // hurt "by the player" fails stealth missions.
-                if (hostile) inflictor = me;
+                // hurt "by the player" fails stealth missions. Winter 2's marked pursuit specifically targets John.
+                if (hostile || pursuit == PursuitHit.PartyCredit) inflictor = me;
             }
             HitWeapons[ped] = hit.Weapon;   // enRage's damage event has no weapon for script damage
             if (before <= 0 && _lethalHits.ContainsKey(ped)) return;  // a previous accepted hit already drained it

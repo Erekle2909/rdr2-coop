@@ -16,6 +16,7 @@ static partial class NetTests
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
         Run("Tommy's two native street-fight health thresholds", TommyPunches);
+        Run("Winter 2 party shots on the revealed return-ride wolf pack", Winter2PursuitTests);
         Run("Host cutscene stand-ins stay at grounded edges across camera cuts", CutsceneEdgeTests);
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
