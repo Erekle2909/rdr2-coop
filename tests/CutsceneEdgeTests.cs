@@ -10,6 +10,18 @@ static partial class NetTests
         Check(!CutsceneEdge.InFrame(false, .9f, .6f) && !CutsceneEdge.InFrame(true, -.01f, .5f), "off-camera or behind-camera anchor");
         Check(CutsceneEdge.Grounded(.10f) && !CutsceneEdge.Grounded(.8f) && !CutsceneEdge.Grounded(-.2f), "ankle next to terrain can be shown");
         Check(!CutsceneEdge.Grounded(float.NaN) && !CutsceneEdge.InFrame(true, float.NaN, .6f), "unknown telemetry cannot expose the actor");
+        // The trio's third seat entered the top of a moving shot. At 2.454s the feet
+        // and rig were safe but the current native torso projection was (.911, .069).
+        foreach (var p in new[] { (.934f, .039f), (.921f, .061f), (.911f, .069f) })
+            Check(!CutsceneEdge.CanShow(true, p.Item1, p.Item2, true) && !CutsceneEdge.CanShow(true, p.Item1, p.Item2, false),
+                  "a previous visible frame cannot carry a stand-in into the top border");
+        Check(CutsceneEdge.InFrame(true, .911f, .085f) && !CutsceneEdge.CanShow(true, .911f, .085f, true),
+              "a moving shot hides before reaching the hard outer limit");
+        Check(!CutsceneEdge.CanShow(true, .911f, .096f, false) && CutsceneEdge.CanShow(true, .911f, .096f, true)
+              && CutsceneEdge.CanShow(true, .911f, .11f, false), "require a larger margin to re-enter the shot");
+        Check(!CutsceneEdge.CanShow(false, .911f, .35f, true) && !CutsceneEdge.CanShow(true, .5f, .35f, true)
+              && CutsceneEdge.CanShow(true, .085f, .387f, false) && CutsceneEdge.CanShow(true, .166f, .401f, false),
+              "a camera cut hides immediately; both recorded duo camera angles can reveal");
         // Both guests were frozen and clear on these same host frames. Group the
         // 458 post-settle samples by where their torsos projected in the quad run.
         var secondShot = new Vec3(-104.303f, -18.767f, 95.857f);

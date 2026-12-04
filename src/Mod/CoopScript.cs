@@ -895,6 +895,11 @@ namespace RDR2Coop.Mod
                 foreach (var bm in _bubbleMirrors.Values) bm.AfterGap();
             }
             _missionProbe.Tick(now);
+            // A cut or pan can move a held stand-in outside the shot before its next puppet update.
+            // Hide immediately on the new camera frame. Hold can reveal it later after all checks.
+            if (_link.IAmHost && MissionProbe.InMissionScene)
+                foreach (var r in _remotes)
+                    if (!MissionCompanion.Playing.Contains(r.Key)) r.Value.Puppet?.SceneStandIn.HideOutsideShot(MissionProbe.Scene);
             if (_watchdogEnabled && now >= _nextWatchdogMs) SampleWatchdog(now);
             if (_goToMission.Length > 0) GoToMission();
             _testBridge.Tick(now, BridgeSnapshot, m => { _goToMission = m; GoToMission(); }, TravelTo, DeveloperQuery);

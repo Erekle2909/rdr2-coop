@@ -48,8 +48,16 @@ namespace RDR2Coop.Net
         public static Vec3? Mud3Mark(int guests) => guests == 1 ? new Vec3(-104.303f, -18.767f, 95.857f) : (Vec3?)null;
 
         // Normalized screen coordinates of the upper body. Leave the central frame to the authored cast.
-        public static bool InFrame(bool projected, float x, float y) => projected && y >= .08f && y <= .92f
-            && ((x >= .04f && x <= .23f) || (x >= .77f && x <= .96f));
+        public static bool InFrame(bool projected, float x, float y) => Inside(projected, x, y, 0f);
+
+        // During a camera move the projection changes between game ticks. Hide before
+        // the outer limit, and require another 1% of camera space before revealing again.
+        public static bool CanShow(bool projected, float x, float y, bool wasVisible) =>
+            Inside(projected, x, y, wasVisible ? .01f : .02f);
+
+        static bool Inside(bool projected, float x, float y, float inset) =>
+            projected && y >= .08f + inset && y <= .92f - inset
+            && ((x >= .04f + inset && x <= .23f - inset) || (x >= .77f + inset && x <= .96f - inset));
 
         public static bool Grounded(float ankleHeight) => ankleHeight >= -.08f && ankleHeight <= .22f;
 

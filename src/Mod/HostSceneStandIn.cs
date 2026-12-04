@@ -33,6 +33,16 @@ namespace RDR2Coop.Mod
             return Active && _foot >= 0 && Torso(ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, _foot), out x, out y);
         }
 
+        bool Framed() => CutsceneEdge.CanShow(ScreenPoint(out float x, out float y), x, y, !Hidden);
+
+        public void HideOutsideShot(int scene)
+        {
+            if (!Active || Hidden || _scene != scene || !Peds.Exists(_actor) || Cutscenes.Scripted.Contains(_actor)
+                || ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(_actor, scene) || Framed()) return;
+            ENTITY.SET_ENTITY_VISIBLE(_actor, false);
+            Hidden = true;
+        }
+
         public float? AnkleHeight() => FootHeight(_foot);
         public float? RightAnkleHeight() => FootHeight(_rightFoot);
 
@@ -112,8 +122,7 @@ namespace RDR2Coop.Mod
                 var root = Peds.Position(ped);
                 if (_footing.Read(now, AnkleHeight() ?? float.NaN, RightAnkleHeight() ?? float.NaN, out float dz))
                 {
-                    show = (!_firstVisible.HasValue || root.DistanceTo(_firstVisible.Value) <= .12f)
-                        && CutsceneEdge.InFrame(ScreenPoint(out float x, out float y), x, y);
+                    show = (!_firstVisible.HasValue || root.DistanceTo(_firstVisible.Value) <= .12f) && Framed();
                     if (show && !_firstVisible.HasValue) _firstVisible = root;
                 }
                 else if (dz != 0)
