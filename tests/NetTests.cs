@@ -403,6 +403,7 @@ static class NetTests
         Check(run.Tick(5000) == "Co-op: Race in 5" && Sent(run) == "255:open 1-7 race 0 0 0 -", "the open goes again halfway, for a lost packet");
         Check(run.Tick(9000) == "Co-op: Race in 1" && Sent(run) == "", "the last second");
         Check(run.Tick(10000) == "GO!" && run.Started && Sent(run) == "255:start 1-7|255:standings 1-7 r1:-1 r2:-1", "GO: the start and the first standings go out, nobody done");
+        Check(!run.Counting, "GO: the countdown is over");
         var lines = run.Lines(10000);
         Check(lines.Count == 3 && lines[0].text == "Race" && lines[1].text == "   1  racing" && lines[1].tone == 1 && lines[2].text == "   2  racing" && lines[2].tone == 0, "panel: everyone racing");
         run.OnNotice(3, "report", "done 5000", 11000);   // not in: ignored
@@ -422,6 +423,10 @@ static class NetTests
         run.Tick(27999); Check(!run.Done, "the results stay 15 s"); run.Tick(28000); Check(run.Done && run.Why == "over", "then it's done");
         var solo = ContestRun.Open(1, 8, new Race(), "0 0 0 -", 0);
         Check(solo.Tick(10000) == "Co-op: nobody joined the race" && solo.Done && solo.Why == "nobody joined" && Sent(solo) == "255:open 1-8 race 0 0 0 -|255:cancel 1-8", "nobody joined: called off at GO");
+        var counting = ContestRun.Open(1, 9, new Race(), "0 0 0 -", 0);
+        Check(counting.Tick(0) == "Co-op: Race in 10" && counting.Counting, "the countdown is counting");
+        counting.Tick(10000);
+        Check(!counting.Counting, "called off: not counting");
     }
 
     static void ContestPlayerRun()
@@ -2228,6 +2233,11 @@ static class NetTests
         for (int i = 0; i < 6; i++) q.Post("Player " + (char)('A' + i) + " joined", 20000);
         Check(q.Take(true) == "Player C joined", "four wait at most, the oldest go");
         Check(!q.Post("  ", 30000), "empty: nothing");
+        var many = new FeedQueue();
+        for (int i = 0; i < 50; i++) many.Post("Bob gave you $" + i, i);
+        Check(many.Remembered == 50, "remembered while a repeat would still count");
+        many.Post("Alex joined", 50 + FeedQueue.SameMs);
+        Check(many.Remembered == 1, "old words are forgotten: " + many.Remembered);
     }
 
     static void MenuLayoutRules()

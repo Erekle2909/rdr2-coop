@@ -132,6 +132,7 @@ namespace RDR2Coop.Net
         public string Results { get; private set; }
         public string Why { get; private set; }   // once Done: how it ended
         public bool Started => _startedMs >= 0;
+        public bool Counting => !Started && !Done;   // the countdown is on screen: it updates one line in the notes box
         public bool Ended => Results != null;
         public bool Done { get; private set; }
         public bool IAmHost => Host == Me;

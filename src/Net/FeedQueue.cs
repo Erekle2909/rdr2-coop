@@ -4,6 +4,7 @@
 // notes box would show. The same words twice within 5 s go once: a resent note (a downed player's "press F7", a
 // question asked again) would otherwise stack up. Four wait at most; the oldest go first.
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RDR2Coop.Net
 {
@@ -25,6 +26,8 @@ namespace RDR2Coop.Net
             string clean = FeedLines.Clean(text);
             if (clean.Length == 0) return false;
             if (_last.TryGetValue(clean, out var at) && now - at < SameMs) return false;
+            // Only SameMs of words is ever asked about again: drop the older ones, or a long session keeps them all.
+            foreach (var old in _last.Where(kv => now - kv.Value >= SameMs).Select(kv => kv.Key).ToList()) _last.Remove(old);
             _last[clean] = now;
             _pending.Add(new Note { Text = clean });
             while (_pending.Count > MaxPending) _pending.RemoveAt(0);
@@ -45,5 +48,7 @@ namespace RDR2Coop.Net
             _pending.Clear();
             _last.Clear();
         }
+
+        internal int Remembered => _last.Count;   // for the tests: words still remembered for the repeat check
     }
 }

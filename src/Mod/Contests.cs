@@ -96,7 +96,8 @@ namespace RDR2Coop.Mod
             {
                 if (_run.IAmHost && !_run.Ended && MissionProbe.StoryMission) { Say($"Co-op: {_run.Title} called off: you started a mission"); _run.Cancel(); }
                 else View(_run.Game, now);   // before the run asks the kind what to report
-                Said(_run.Tick(now));
+                string said = _run.Tick(now);
+                Said(said, _run.Counting);   // the countdown updates one line in the box; GO and the rest go by as notifications
                 Flush(link);
                 if (_run.Done) { Drop(); return; }
                 if (Activities.Busy || MissionProbe.InMissionScene || MissionProbe.StoryMission || HUD.IS_PAUSE_MENU_ACTIVE() || CAM.IS_SCREEN_FADED_OUT() || CAM.IS_SCREEN_FADING_OUT()) return;
@@ -190,11 +191,11 @@ namespace RDR2Coop.Mod
             _run.Out.Clear();
         }
 
-        static void Said(string text) { if (text != null) Say(text); }
-        static void Say(string text)   // waits while we play at a card table; names come from strangers: no ~ < >
+        static void Said(string text, bool standing = false) { if (text != null) Say(text, standing); }
+        static void Say(string text, bool standing = false)   // waits while we play at a card table; names come from strangers: no ~ < >
         {
             text = new string(text.Where(c => c != '~' && c != '<' && c != '>').ToArray());
-            if (!TableGames.Hold(text)) Feed.Say(text);
+            if (!TableGames.Hold(text)) Feed.Say(text, standing);
         }
     }
 }

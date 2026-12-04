@@ -22,13 +22,19 @@ namespace RDR2Coop.Mod
         static readonly Dictionary<string, (IntPtr ptr, int used)> Pinned = new Dictionary<string, (IntPtr, int)>();
         static int _lastSweep;
 
+        static IntPtr Alloc(string s)
+        {
+            var bytes = Encoding.UTF8.GetBytes(s + "\0");
+            var p = Marshal.AllocHGlobal(bytes.Length);
+            Marshal.Copy(bytes, 0, p, bytes.Length);
+            return p;
+        }
+
         static IntPtr Pin(string s)
         {
             int now = Environment.TickCount;
             if (Pinned.TryGetValue(s, out var e)) { Pinned[s] = (e.ptr, now); return e.ptr; }
-            var bytes = Encoding.UTF8.GetBytes(s + "\0");
-            var p = Marshal.AllocHGlobal(bytes.Length);
-            Marshal.Copy(bytes, 0, p, bytes.Length);
+            var p = Alloc(s);
             Pinned[s] = (p, now);
             if (now - _lastSweep > KeepMs)
             {
@@ -39,6 +45,19 @@ namespace RDR2Coop.Mod
                     Pinned.Remove(old);
                 }
             }
+            return p;
+        }
+
+        // Strings the game's own UI keeps: never freed. A notification can be queued behind others or held while
+        // a cutscene or a menu is up, so no time limit is safe, and text drawn on screen is freed here too.
+        // The cost is bounded: notes are cut at FeedLines.MaxChars (90) and the rest are the game's UI labels.
+        static readonly Dictionary<string, IntPtr> Kept = new Dictionary<string, IntPtr>();
+
+        static IntPtr Keep(string s)
+        {
+            if (Kept.TryGetValue(s, out var p)) return p;
+            p = Alloc(s);
+            Kept[s] = p;
             return p;
         }
 
@@ -65,13 +84,14 @@ namespace RDR2Coop.Mod
             Function.Call(BgDisplayText, new InputArgument(s), start, y);
         }
 
-        /// <summary>The game's own string for its UI (a notification, a button prompt): markup stripped, pinned for
-        /// the rest of the session. The loader hands the game a pointer that lives past this frame.</summary>
+        /// <summary>The game's own string for its UI (a notification, a button prompt): markup stripped, and kept
+        /// for the rest of the session (it can be queued past this frame). The loader hands the game a pointer
+        /// that lives past this frame.</summary>
         internal static ulong GameString(string text)
         {
             text = new string((text ?? "").Where(ch => ch != '~' && ch != '<' && ch != '>').ToArray());
-            return Function.Call<ulong>(VarString, 10, new InputArgument((ulong)Pin("LITERAL_STRING").ToInt64()),
-                                        new InputArgument((ulong)Pin(text).ToInt64()));
+            return Function.Call<ulong>(VarString, 10, new InputArgument((ulong)Keep("LITERAL_STRING").ToInt64()),
+                                        new InputArgument((ulong)Keep(text).ToInt64()));
         }
 
         // The 1280x720 grid on a wider screen: 1 on 16:9 and narrower, smaller on an ultrawide so nothing stretches.
