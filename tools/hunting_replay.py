@@ -41,6 +41,29 @@ def next_ride_point(pos, route, index):
     return index
 
 
+def shire_saddle_approach(pos, horse, heading):
+    if heading is None:
+        # Older bridges omit the heading. hunting1.c spawns this Shire here, facing 44.95619°.
+        if math.dist(horse[:2], (-113.717, -16.283)) > .25:
+            raise RuntimeError("The Shire moved from its authored starting position and the bridge has no horse heading")
+        heading = 44.95619
+    angle = math.radians(heading)
+    c, s = math.cos(angle), math.sin(angle)
+    dx, dy = pos[0] - horse[0], pos[1] - horse[1]
+    side, forward = c * dx + s * dy, -s * dx + c * dy
+    def offset(right, ahead):
+        return (horse[0] + right * c - ahead * s, horse[1] + right * s + ahead * c, horse[2])
+
+    # On the opposite flank, walk past the nearer end before crossing to the left.
+    if side > -.8:
+        end = 2.5 if forward > 0 else -2.5
+        return offset(1.25 if abs(forward) < 1.9 else -1.25, end)
+    contact = offset(-1.02, .2)
+    if math.dist(pos[:2], contact[:2]) > .32 or math.dist(pos, horse) >= 1.15:
+        return contact
+    return None
+
+
 def stable_menu_ready(state, story):
     # shop_horse_shop_sp owns input during the sale, purchase and exit tutorial.
     # The ordinary locomotion check cannot hand that menu back to the route driver.
@@ -178,10 +201,20 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                     prompt("INPUT_GAME_MENU_CANCEL", 230, "leave the stable")
             elif not player["control"] or task is None:
                 pass
-            elif cp == 0 and task in (0, 1, 2, 3, 4):
-                source = "saddleHorse" if task <= 2 else "horse"
+            elif cp == 0 and task in (3, 4) and native.get("horse"):
+                approach = shire_saddle_approach(pos, native["horse"], native.get("horseHeading"))
+                if approach is not None:
+                    move("approach Shire's left flank", approach, speed=1.4, stop=.14)
+                elif task == 4 and (last_request != "saddle horse" or time.monotonic() - last_action > 3):
+                    call("POST", "/act/interact", dict(action="face", target=native["horseHandle"]))
+                    call("POST", "/act/prompt", dict(control="INPUT_CONTEXT_LT", ms=2800))
+                    call("POST", "/act/prompt", dict(control="INPUT_SADDLE_TRANSFER", ms=1600))
+                    last_request, last_action = "saddle horse", time.monotonic()
+                    record(action=last_request, task=task, pos=pos, horse=native["horse"], horseHeading=native.get("horseHeading"))
+            elif cp == 0 and task in (0, 1, 2):
+                source = "saddleHorse"
                 horse = native.get(source)
-                if horse and math.dist(pos, horse) > (2.2 if task <= 2 else 1.1):
+                if horse and math.dist(pos, horse) > 2.2:
                     move("approach " + source, horse, speed=1.4, stop=.45)
                 elif horse and (last_request != "saddle " + source or time.monotonic() - last_action > 3):
                     call("POST", "/act/interact", dict(action="face", target=native[source + "Handle"]))
@@ -189,8 +222,6 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                         focus_original_saddle()
                     else:
                         call("POST", "/act/prompt", dict(control="INPUT_CONTEXT_LT", ms=2800))
-                        if task == 4:
-                            call("POST", "/act/prompt", dict(control="INPUT_SADDLE_TRANSFER", ms=1600))
                     last_request, last_action = "saddle " + source, time.monotonic()
                     record(action=last_request, task=task)
             elif cp == 1 and math.dist(pos, VALENTINE[-1]) < 6.5:

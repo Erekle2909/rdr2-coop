@@ -484,6 +484,7 @@ namespace RDR2Coop.Mod
                 int me = PLAYER.PLAYER_PED_ID();
                 int current = PED.IS_PED_ON_MOUNT(me) && RideDouble.With == 0 ? PED.GET_MOUNT(me) : 0;
                 j.Key("horse").Vec(ToNet(Peds.Position(horse))).Key("horseHandle").Num(horse)
+                    .Key("horseHeading").Num(ENTITY.GET_ENTITY_HEADING(horse), "0.##")
                     .Key("horseWorldId").Num(_owned.IdOf(horse)).Key("horseModel").Num(ENTITY.GET_ENTITY_MODEL(horse))
                     .Key("horseIsStandIn").Bool(_horseStow.StandInMount(me, current) == horse);
             }

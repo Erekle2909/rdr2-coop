@@ -1,5 +1,6 @@
 import contextlib
 import io
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -11,6 +12,48 @@ import replay_checkpoint
 
 
 class HuntingReplayRoute(unittest.TestCase):
+    def test_saddle_approach_uses_the_shires_live_left_flank(self):
+        # Task 4 from the two retained hunting1 replays.
+        horse = (-113.711, -16.291, 96.069)
+        success = (-114.655, -16.899, 95.930)
+        stalled = (-112.606, -16.150, 95.882)
+        self.assertIsNone(hunt.shire_saddle_approach(success, horse, 44.95619))
+        around = hunt.shire_saddle_approach(stalled, horse, 44.95619)
+        across = hunt.shire_saddle_approach(around, horse, 44.95619)
+        contact = hunt.shire_saddle_approach(across, horse, 44.95619)
+        self.assertLess(math.dist(contact, success), .24)
+        self.assertGreater(math.dist(around, horse), 2)
+        self.assertGreater(math.dist(across, horse), 2)
+        self.assertIsNone(hunt.shire_saddle_approach(contact, horse, 44.95619))
+        self.assertEqual(hunt.shire_saddle_approach(stalled, horse, None), around)
+        with self.assertRaisesRegex(RuntimeError, "heading"):
+            hunt.shire_saddle_approach(stalled, (0, 0, 0), None)
+        self.assertIsNone(hunt.shire_saddle_approach((.2, 1.02, 0), (0, 0, 0), 270))
+        self.assertIsNotNone(hunt.shire_saddle_approach((-.2, -1.02, 0), (0, 0, 0), 270))
+
+    def test_shire_transfer_waits_for_task_four_on_the_left(self):
+        left = (-114.655, -16.899, 95.930)
+        frames = iter([(0, 4, (-112.606, -16.150, 95.882)), (0, 3, left), (0, 4, left), (4, 0, left)])
+        posts = []
+        cp = task = None
+        def game(method, path, params=None):
+            nonlocal cp, task
+            if path == "/state":
+                cp, task, pos = next(frames)
+                return dict(player=dict(pos=pos, mount=0, control=True), mission=dict(checkpoint=cp, objectives=[]),
+                            screen=dict(cutscene=False, cutsceneName=None, loading=False, fadedOut=False, fadingOut=False))
+            if path == "/mission/story":
+                return dict(running="hunting1", failScreen=False, huntingRabbit=dict(
+                    task=task, horse=(-113.711, -16.291, 96.069), horseHeading=44.95619, horseHandle=187,
+                    stage=1, rabbits=[dict(worldId=12, dead=False)]))
+            posts.append((task, path, params))
+        with (TemporaryDirectory() as output, patch.object(hunt, "call", game), patch.object(hunt.time, "sleep")):
+            hunt.drive_to_rabbits(Path(output), 20)
+        self.assertEqual([(task, path) for task, path, _ in posts],
+                         [(4, "/act/move"), (4, "/act/interact"), (4, "/act/prompt"), (4, "/act/prompt")])
+        self.assertEqual(posts[1][2], dict(action="face", target=187))
+        self.assertEqual(posts[-1][2]["control"], "INPUT_SADDLE_TRANSFER")
+
     def test_each_cli_mode_uses_only_its_offered_ride_edges(self):
         for flag, edges in [(None, []), ("--skip-valentine-ride", [(1, 2)]), ("--skip-rides", [(1, 2), (3, 4)])]:
             with self.subTest(flag=flag), TemporaryDirectory() as output:
