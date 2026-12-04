@@ -1,59 +1,65 @@
-# RDR2 Co-op (Erekle fork)
+# RDR2 Co-op (Enzo's fork)
 
-This fork is based on [Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21.
-
-**Play Red Dead Redemption 2's story mode with up to 3 friends.** Join the host's world and
+Play Red Dead Redemption 2's story mode with up to 3 friends. Join the host's world and
 story missions: ride together, fight side by side, join mission parties and revive each other.
 Unofficial mod, early beta. Built on ScriptHookRDR2DotNet V2, so it runs alongside other
 script mods such as enRage.
 
-[![Latest release](https://img.shields.io/github/v/release/Erekle2909/rdr2-coop?label=download&color=b22222)](https://github.com/Erekle2909/rdr2-coop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Erekle2909/rdr2-coop/total?color=8b5a2b)](https://github.com/Erekle2909/rdr2-coop/releases)
+This fork is maintained by [enzoCayetano](https://github.com/enzoCayetano). It is based on
+[Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21, which in turn is
+built on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop). All credit
+for the original mod to its author.
+
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-555)](LICENSE)
 
-> **Not familiar with GitHub?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** instead (direct Windows download + Host/Friend & Playit/Tailscale tabs).
+> **No packaged release yet.** Build it yourself ([BUILDING.md](BUILDING.md)) or install by
+> hand (see **Install** below). Releases, when made, come from this repository's Releases page.
 
 ![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
 
 ## What this fork adds
-Everything from upstream, plus:
-- **Mission dialogue for guests**: the talk during the host's story missions
-  (the ride to a job, the banter, the orders) plays in guests' games too, with voices and subtitles.
-- **Mission objectives on guests' maps**: where the host's mission sends you
-  shows as a yellow marker, with a GPS route to it.
-- **Play over the internet without opening a port**: automatic **UDP hole punching** across most
-  CGNATs and double routers (contributed by [@RAZORRZR0](https://github.com/RAZORRZR0)), plus
-  built-in **Playit** and **Tailscale** support when an ISP uses strict symmetric NAT.
-- **Friendly fire** (optional, both players opt in), **tackling and grappling** a partner.
-- **Shared campfires**, pelts and bodies on a partner's horse, saddle changes, horse stowing.
-- **Cutscenes stay in sync**, with the scene's own actors standing in when needed.
-- **One-press, signed updates** from this fork's releases, and a Windows installer that sets up
-  ScriptHookRDR2 for you.
+Everything from upstream and Erekle's fork, plus:
 
-Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and why: [FORK.md](FORK.md).
+- **A menu in the game's own style**: the F10 side panel uses the game's ink, selection frame,
+  tick boxes and scroll arrows, and its own fonts; co-op notes arrive as the game's right-side
+  notifications, and partners' names sit over their heads as the game's own markers.
+- **Settings in the menu**: the everyday ini settings are rows in the F10 Settings tab and save
+  as you change them.
+- **Partners see me as**: pick the story character your partners see you as.
+- **Shared slow motion**: one player's Dead Eye or weapon wheel slows every game.
+
+Inherited from Erekle's fork: mission dialogue for guests, mission objectives on their maps,
+UDP hole punching and Playit/Tailscale support, friendly fire, tackling, shared campfires.
+
+Full list: [CHANGELOG.md](CHANGELOG.md). How this fork differs from upstream and why: [FORK.md](FORK.md).
 
 ## Quick start
-> **New here or stuck on CGNAT / blocked port forwarding?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** or read **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (also inside the zip as `INSTALL-GUIDE.txt`).
+> **New here or stuck on CGNAT / blocked port forwarding?** Read **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)**.
 
-1. Download `RDR2-Coop-<version>.zip` from [the setup page](https://erekle2909.github.io/rdr2-coop/) or [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest) (do **not** download `Source code`).
-2. Right-click the zip -> **Extract All** to a normal folder (not inside the game folder), then double-click `RDR2CoopSetup.exe`: pick **Hosting** or **Joining**, enter your name, password, and Playit/host address, and click **Install / Update**. Every player does this; the one whose story you play hosts.
+1. Build the mod ([BUILDING.md](BUILDING.md)) or, once a release exists, download
+   `RDR2-Coop-<version>.zip` from this repository's Releases (not `Source code`).
+2. Install it (see **Install** below). Every player does this; the one whose story you play hosts.
 3. Load a story save (past Chapter 1 to join someone). Friends join via the saved address or press `F10` twice -> `F` to type the host's address.
 
-Something wrong? [Open an issue](https://github.com/Erekle2909/rdr2-coop/issues) with
+Something wrong? [Open an issue](https://github.com/enzoCayetano/rdr2-coop/issues) with
 `scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
 
 **Community Discord:** setup help and finding a posse: https://discord.gg/tYCKrxd7au
 
 ## Credits
-Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop)
-0.9.0-beta.8.7; this fork is maintained by Erekle Macharadze. All credit for the
-original mod to its author; this fork isn't made or supported by them, so please
-report its problems here, not upstream.
+Maintained by [enzoCayetano](https://github.com/enzoCayetano). Based on
+[Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21, which is based on
+[BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop) 0.9.0-beta.8.7.
+All credit for the original mod to its author; please report this fork's problems here, not
+upstream.
 
-- **Huge shout-out to [@RAZORRZR0](https://github.com/RAZORRZR0)** ([PR #4](https://github.com/Erekle2909/rdr2-coop/pull/4)) for designing and building direct CGNAT UDP hole punching (`src/Net/Punch.cs`), `:`-free address entry for in-game keyboards, password-box address guards, and the 20-second no-answer check — letting most CGNAT and double-NAT groups connect directly with zero extra software.
+- **Huge shout-out to [@RAZORRZR0](https://github.com/RAZORRZR0)** ([PR #4](https://github.com/Erekle2909/rdr2-coop/pull/4)) for designing and building direct CGNAT UDP hole punching (`src/Net/Punch.cs`), `:`-free address entry for in-game keyboards, password-box address guards, and the 20-second no-answer check, letting most CGNAT and double-NAT groups connect directly with zero extra software.
+- The text alignment and selection frame in the menu are adapted from [RDR2-Native-Menu-Base](https://github.com/Halen84/RDR2-Native-Menu-Base) (MIT; licence in `NOTICE`).
 
 ## Download
-From [Releases](https://github.com/Erekle2909/rdr2-coop/releases):
+No packaged release yet. When one is made here it comes from
+[Releases](https://github.com/enzoCayetano/rdr2-coop/releases), built with
+`python tools/pack-release.py`:
 - `RDR2-Coop-<version>.zip`: the mod, with the Windows installer (`RDR2CoopSetup.exe`) inside.
 - `RDR2-Coop-Server-<version>.zip`: the standalone server.
 - `RDR2-Coop-Linux-Installer-<version>.zip`: the Linux installer (`python3 setup.py`).
@@ -67,48 +73,36 @@ ScriptHookRDR2 up if it's missing. Don't install ScriptHookRDR2DotNet
 co-op link is off.
 
 ### Is it safe?
-- Everything in the downloads is built from the source in this repository (GPL-3.0); you can
-  read it, build it yourself (BUILDING.md) and compare.
-- `RDR2CoopSetup.exe` does not have a paid code-signing certificate, and Windows may show
-  a warning. Pause and confirm that you downloaded it from [this fork's release page](https://github.com/Erekle2909/rdr2-coop/releases/latest),
-  then review the release notes and version-specific security information before deciding
-  whether to run it. It writes to the game folder you pick; ScriptHookRDR2 it downloads from
-  its author's site, checks against a known checksum and keeps a copy in `%LOCALAPPDATA%\rdr2-coop`.
-- The in-game update installs only files signed with this fork's key, so a changed or
-  swapped download is refused.
-- **Historical VirusTotal results for 0.9.0-beta.12** (the rest of that zip is Microsoft's .NET
-  runtime). These results apply to the linked file hashes, not to later releases: [RDR2Coop.asi](https://www.virustotal.com/gui/file/776f69e16f771547f644ec80f678f59b4ecfd6515d1242471efb9668b59dfeba),
-  [RDR2Coop.dll](https://www.virustotal.com/gui/file/68d97b1e22365a988a074242a2f7ec8a60dc9e8f0e8afe7e743cc027f34d25b1),
-  [RDR2Coop.Core.dll](https://www.virustotal.com/gui/file/83b831c7ed144f685165da2b5410cc8002e1551d563d3e1cb4a2c4d0edfb3135) and
-  [RDR2Coop.Api.dll](https://www.virustotal.com/gui/file/4b880a6fa76c83ec9d52c1d67648e8ec8bd731f79d1f1fdbd63ff55777c83340):
-  nothing found. [RDR2CoopSetup.exe](https://www.virustotal.com/gui/file/7683dd6382c45ca37d859739cb18692de26371b959a6eade45ef27467f80abe0):
-  1 of 69 engines (VirIT: "Trojan.Win32.MSIL_Heur.A", reported to its maker as a false positive
-  on 1 Dec 2026); the other 68 found nothing. Its source is `tools/WinSetup/RDR2CoopSetup.cs`.
+- Everything is built from the source in this repository (GPL-3.0); you can read it, build it
+  yourself (BUILDING.md) and compare. There is no packaged download here yet, so nothing to
+  trust beyond the source.
+- This fork has **no update check, no automatic install and no log upload**: they are off, and
+  the mod does not contact a release or log server. `UpdateCheck` and `AutoUpdate` stay in the
+  ini for anyone who wants to turn the inherited updater back on, but a build from this repo
+  ships them off.
 - Besides the games you join or host, your router (UPnP) and a `ListServer=` you set yourself,
   the mod talks to public STUN (`stun.l.google.com` / `stun.cloudflare.com`) and a hashed
-  `ntfy.sh` signaling topic for direct CGNAT hole punching (`HolePunch=No` turns both off),
-  to GitHub (to check for and install signed updates; `AutoUpdate=No` makes updates manual and `UpdateCheck=No` turns checks off) and, if you
-  say yes when it asks, to the fork's log store: logs go with addresses, server names and user
-  folders removed (README-PLAYERS.txt, "IN GAME").
+  `ntfy.sh` signaling topic for direct CGNAT hole punching (`HolePunch=No` turns both off).
+  Logs stay on your PC (`scripts/RDR2Coop.log`), unless you save and share them yourself
+  (F10 > More > "Save logs to the Desktop").
 
 ## Install
-- **Windows:** extract the mod zip anywhere (not in the game folder) and double-click
-  `RDR2CoopSetup.exe` in it. The setup window finds the game (Steam, Rockstar or Epic), installs or updates
-  ScriptHookRDR2, installs the mod, and lets you pick Hosting/Joining, name, server/Playit address, and password. Run it again to change settings or click **Uninstall**. Details: `README-WINDOWS.txt`.
-
-  ![The Windows installer asking its questions](art/screenshots/windows-installer.png)
-- **Linux (Steam + Proton):** unpack the mod zip and the Linux installer zip in the same place and run `python3 setup.py` in
-  it. It finds the game, sets up the script hooks, asks your name, the server,
-  the room password and whether you usually host. Nothing to install in the Proton
-  prefix: the mod brings its own .NET (only the enRage option needs .NET 4.8 there). `python3 setup.py --uninstall`
-  takes it all out again. Then set the Steam launch options to
-  `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
-- **By hand (either):** put ScriptHookRDR2's `dinput8.dll` and `ScriptHookRDR2.dll`
+- **By hand (either OS):** put ScriptHookRDR2's `dinput8.dll` and `ScriptHookRDR2.dll`
   in the game folder (the one with RDR2.exe), then `RDR2Coop.asi` and the
-  `RDR2Coop` folder from the mod zip into the same folder, and
-  `scripts/RDR2Coop.ini` into the game's `scripts` folder (make it if it isn't
-  there; keep your old ini if you have one: your settings are in it). Details:
-  "INSTALL" in README-PLAYERS.txt.
+  `RDR2Coop` folder into the same folder, and `scripts/RDR2Coop.ini` into the game's
+  `scripts` folder (make it if it isn't there; keep your old ini if you have one: your
+  settings are in it). Details: "INSTALL" in README-PLAYERS.txt.
+- **Windows installer:** built by `python tools/pack-release.py` and shipped inside a release
+  zip as `RDR2CoopSetup.exe`. It finds the game (Steam, Rockstar or Epic), installs or updates
+  ScriptHookRDR2, installs the mod, and lets you pick Hosting/Joining, name, server/Playit
+  address, and password. Run it again to change settings or click **Uninstall**. Details:
+  `README-WINDOWS.txt`. It has no paid code-signing certificate, so Windows may warn.
+- **Linux (Steam + Proton):** unpack the mod zip and the Linux installer zip in the same place
+  and run `python3 setup.py` in it. It finds the game, sets up the script hooks, asks your name,
+  the server, the room password and whether you usually host. Nothing to install in the Proton
+  prefix: the mod brings its own .NET (only the enRage option needs .NET 4.8 there).
+  `python3 setup.py --uninstall` takes it all out again. Then set the Steam launch options to
+  `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
 
 Over the internet when the host's provider shares their address (CGNAT) or port forwarding is blocked: **Playit** (only the host installs it; create a **Custom UDP** tunnel to `127.0.0.1:27460` and put the address in `ShareAddress=`) or **Tailscale** (everyone installs it, signs in to their own account and accepts a private device-sharing invitation from the host; create a separate invitation for each friend). Guests join with `F10` twice -> `F` and the address. Full step-by-step walkthrough: **[INSTALL-GUIDE.md](INSTALL-GUIDE.md)** (and "PLAYING OVER THE INTERNET" in `README-PLAYERS.txt`).
 
@@ -147,9 +141,9 @@ game runs the area around its player and shares it when players are within 150 m
 with mono's csc against the .NET 4.8 reference assemblies, the .NET 9 build
 `dist/RDR2Coop.asi` (the loader, `host/`) + `dist/RDR2Coop/` (the API port `api/`, the
 mod and the runtime), builds `build/FakePlayer.exe` and runs the tests (no game needed).
-`dist/scripts/` holds only the ini. This fork's releases come from `python tools/pack-release.py`
+`dist/scripts/` holds only the ini. Releases made from this repo come from `python tools/pack-release.py`
 (Windows; `--draft` also makes the GitHub draft): the mod built here, the loader and runtime from
-an installed 0.9.0-beta.8.7, signed with the fork's key. Upstream's `tools/make-release.sh` needs
+an installed 0.9.0-beta.8.7, signed with the release key. Upstream's `tools/make-release.sh` needs
 the private enRage build.
 Solo test: start the game as host, then
 `mono build/FakePlayer.exe 127.0.0.1 27460 <password> partner walk|run|ride` (more modes at the top of
@@ -158,7 +152,7 @@ Solo test: start the game as host, then
 ## Help, ideas, bugs
 [Community Discord](https://discord.gg/tYCKrxd7au) for setup help, finding players and ideas.
 
-[Issues](https://github.com/Erekle2909/rdr2-coop/issues), with `scripts/RDR2Coop.log` from your game folder (and `RDR2Coop.Host.log` + `RDR2Coop.Core.log` if the mod didn't start).
+[Issues](https://github.com/enzoCayetano/rdr2-coop/issues), with `scripts/RDR2Coop.log` from your game folder (and `RDR2Coop.Host.log` + `RDR2Coop.Core.log` if the mod didn't start).
 
 ## Licence
 GPL-3.0 (see LICENSE; third-party notes in NOTICE). Building it yourself: BUILDING.md.
