@@ -3,8 +3,16 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.22 (beta, 4 Dec 2026) - protocol 14
 
+- Bigger gunfights for guests: up to 192 of the host's people (was 48), out to 424 m (was 120 m). People in a
+  fight are sent first, mission enemies take on guests too, and a body has to read alive twice before it gets up.
+- F10 > Settings: the everyday ini switches in the co-op menu. Changing one there writes only inside its own
+  section of RDR2Coop.ini.
+- A pause pauses everyone: any player's pause menu holds every game, with "<name> paused the game" on screen.
+  Play goes on when the menu closes, or 3 s after that player goes quiet. [Gameplay] HostPauseForAll.
+- Shared slow motion: one player's Dead Eye or weapon wheel slows every game together. [Gameplay] SharedSlowMotion.
+- Playing as a companion: a guest wears the companion's face and outfit only while their own saves are guarded.
 - Two to four players can take a repeatable free-roam job from the co-op menu. Clear a gang hideout for $35 each, or bring a wanted outlaw to the sheriff for $45 dead or $60 alive. A guest can request a job, finish the fight and deliver the bounty. Starting a story mission clears the encounter.
 - The posse HUD shows partner health, distance, downed alerts and companion roles. It displays the host's current short mission objective when the game supplies one. Routine co-op updates use the feed.
 - Guests can see an assigned companion's appearance on their own character. The mod restores their original appearance at cutscene handoff, on mission end or on disconnect.
