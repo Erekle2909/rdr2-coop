@@ -9,6 +9,10 @@ import time
 import rdr2_mcp as bridge
 
 
+class ReplaySkipUnavailable(RuntimeError):
+    """An older bridge or a fail menu that is still opening cannot confirm the clipped label."""
+
+
 def remaining(deadline, maximum):
     seconds = maximum if deadline is None else min(maximum, deadline - time.monotonic())
     if seconds <= 0:
@@ -97,6 +101,28 @@ def matches_keycap(image, word, action):
     return glyph(0, 20, side_r, .80) and glyph(20, 45, shift, .65)
 
 
+def covered_skip_word(image, words):
+    """Only Skip and Retry end in 'Checkpoint' among short_update's four native fail-menu buttons."""
+    matches = []
+    for i in range(len(words) - 4):
+        row = words[i:i + 5]
+        if [w["text"].strip().upper() for w in row] != ["HECKPOINT", "RETRY", "CHECKPOINT", "CANCEL", "MISSION"]:
+            continue
+        fragment, checkpoint = row[0], row[2]
+        height = checkpoint["height"]
+        bottom = checkpoint["y"] + height
+        if height < 5 or any(abs(w["y"] + w["height"] - bottom) > height / 4 for w in row):
+            continue
+        gaps = [b["x"] - (a["x"] + a["width"]) for a, b in zip(row, row[1:])]
+        if not (2 * height < gaps[0] < 6 * height and 0 <= gaps[1] <= height
+                and 2 * height < gaps[2] < 6 * height and 0 <= gaps[3] <= height):
+            continue
+        if matches_keycap(image, checkpoint, "Retry"):
+            # Both labels use the same font. The clipped word retains its right edge and baseline.
+            matches.append(dict(fragment, y=checkpoint["y"], height=height))
+    return matches[0] if len(matches) == 1 else None
+
+
 def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline):
     image = winshot.capture(hwnd)
     if winshot.last_method != "dxgi":
@@ -110,7 +136,7 @@ def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline):
                                        text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=remaining(deadline, 12))
     except subprocess.SubprocessError as exc:
         raise RuntimeError(f"Could not read the native skip button on {path.name}: {exc}") from exc
-    return image, path, button_words(json.loads(rows), action)
+    return image, path, json.loads(rows)
 
 
 def hold_button(u, action, focused, deadline):
@@ -131,7 +157,7 @@ def hold_button(u, action, focused, deadline):
         u.keybd_event(vk, scan, 2, 0)
 
 
-def press_button(action, out, checkpoint, verify_offer, deadline):
+def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_covered_skip=None):
     import winshot
     hwnd = winshot.find("Red Dead Redemption 2")
     u = winshot.user32
@@ -162,18 +188,29 @@ def press_button(action, out, checkpoint, verify_offer, deadline):
                 verify_offer()
                 focused()
                 remaining(read_deadline, 1)
-            image, path, match = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline)
+            image, path, words = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline)
             focused()
             rect = wintypes.RECT()
             if not u.GetWindowRect(hwnd, ctypes.byref(rect)) or image.size != (rect.right - rect.left, rect.bottom - rect.top):
                 raise RuntimeError("Game viewport changed after reading the checkpoint keycap")
-            if match is not None:
-                if not matches_keycap(image, match[1], action):
+            match = button_words(words, action)
+            word = match[1] if match else None
+            confirm = verify_offer
+            if word is None and action == "Skip" and verify_covered_skip is not None:
+                word = covered_skip_word(image, words)
+                confirm = verify_covered_skip
+            if word is not None:
+                if not matches_keycap(image, word, action):
                     raise RuntimeError(f"{action} Checkpoint keycap does not show the expected keyboard binding in {path.name}")
-                verify_offer()
-                focused()
-                hold_button(u, action, focused, deadline)
-                return
+                try:
+                    confirm()
+                except ReplaySkipUnavailable:
+                    if match is not None:
+                        raise
+                else:
+                    focused()
+                    hold_button(u, action, focused, deadline)
+                    return
             if attempt == 6:
                 raise RuntimeError(f"{action} Checkpoint label was not identified in {path.name} after {attempt} frames")
             if parked is None:
@@ -209,7 +246,7 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
             raise RuntimeError(f"Expected duo host {host}, guest {guest}, party {party}; observed session {session}")
         party = session["partyId"]
 
-    def source_active(offer=None):
+    def source_active(offer=None, require_replay_skip=False):
         state = call("GET", "/state", deadline)
         same_party(state)
         current = state["mission"]
@@ -227,6 +264,15 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
                 raise RuntimeError(f"Native fail offer changed at {mission} checkpoint {checkpoint}: "
                                    f"expected {offer}, observed {story.get('failChoices')}, "
                                    f"running={story['running']!r}, replay={replay.get('name')!r}")
+            if require_replay_skip:
+                record = replay.get("record")
+                if not story.get("replaySkip"):
+                    raise ReplaySkipUnavailable("An obscured Skip Checkpoint label requires the same active native replay and skip offer")
+                if (not offer.get("skip") or replay.get("name") != mission or replay.get("state") != "running"
+                        or not isinstance(record, int) or record <= 0
+                        or story["replaySkip"] != dict(mission=mission, record=record, message=offer["message"],
+                                                       source=checkpoint, next=expected, party=party, host=host, guest=guest)):
+                    raise RuntimeError("An obscured Skip Checkpoint label requires the same active native replay and skip offer")
             return story["running"]
         return current
 
@@ -252,7 +298,8 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
             if skipping:
                 if failed["nextCheckpoint"] != expected:
                     raise RuntimeError(f"The offered destination {failed['nextCheckpoint']} differs from the requested checkpoint {expected}")
-                press_button("Skip", out, checkpoint, lambda: source_active(failed), deadline)
+                press_button("Skip", out, checkpoint, lambda: source_active(failed), deadline,
+                             verify_covered_skip=lambda: source_active(failed, require_replay_skip=True))
             elif running is None:
                 press_button("Retry", out, checkpoint, lambda: source_active(failed), deadline)
             else:

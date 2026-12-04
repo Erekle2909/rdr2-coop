@@ -23,6 +23,7 @@ class SkipCheckpointTest(unittest.TestCase):
         self.destination_control = True
         self.destination_story = {}
         self.destination_screen = {}
+        self.replay_skip = None
         self.party = dict(role="host", players=2, partyHost=True, partyMembers=[2], partyId=9, myId=1, hostId=1)
         self.requests = []
         self.guest = Mock()
@@ -40,11 +41,13 @@ class SkipCheckpointTest(unittest.TestCase):
         if path == "/net":
             return dict(roster=[dict(id=2, downed=True)])
         if path == "/mission/story":
-            value = {"failScreen": self.failed, "running": self.running(), "replay": {"name": "hunting1"}}
+            value = {"failScreen": self.failed, "running": self.running(), "replay": {"name": "hunting1", "record": 22, "state": "running"}}
             if self.cp == self.destination:
                 value.update(self.destination_story)
             if self.failed:
                 value["failChoices"] = dict(message=self.attempt, skip=self.attempt >= 3, nextCheckpoint=self.destination)
+                if self.replay_skip:
+                    value["replaySkip"] = self.replay_skip
             return value
         if path == "/mission/fail":
             self.failed = True
@@ -65,9 +68,14 @@ class SkipCheckpointTest(unittest.TestCase):
             self.assertEqual(action, "Retry")
             self.serial += 1
 
-    def run_fixture(self, press, **options):
+    def run_fixture(self, press, covered=False, **options):
         rows = []
-        with patch.object(fixture, "call", side_effect=self.game), patch.object(fixture, "press_button", side_effect=press):
+        def button(action, out, cp, verify, deadline, *, verify_covered_skip=None):
+            if covered and action == "Skip":
+                self.assertIsNotNone(verify_covered_skip)
+                verify = verify_covered_skip
+            return press(action, out, cp, verify, deadline)
+        with patch.object(fixture, "call", side_effect=self.game), patch.object(fixture, "press_button", side_effect=button):
             fixture.skip_offered_checkpoint(self.guest, "hunting1", 1, 2, Path("."), lambda **fields: rows.append(fields), **options)
         return rows
 
@@ -84,6 +92,36 @@ class SkipCheckpointTest(unittest.TestCase):
         self.assertEqual([r["runningOnOffer"] for r in rows if "offered" in r], [None, "hunting1", None])
         self.assertEqual(self.requests.count(("POST", "/mission/retry-checkpoint")), 1)
         self.assertEqual(rows[-1]["restoredCheckpoint"], 2)
+
+    def test_covered_skip_requires_the_current_replays_exact_source_and_native_offer(self):
+        expected = dict(mission="hunting1", record=22, source=1, next=2, message=3, party=9, host=1, guest=2)
+        for change in (None, {"record": 21}, {"mission": "mudtown2"}, {"source": 0}, {"next": 3}, {"message": 2},
+                       {"party": 10}, {"host": 2}, {"guest": 3}, {}):
+            self.setUp()
+            self.replay_skip = dict(expected, **change) if change is not None else None
+            with self.subTest(change=change):
+                if change == {}:
+                    self.assertEqual(self.run_fixture(self.press, covered=True)[-1]["restoredCheckpoint"], 2)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "same active native replay"):
+                        self.run_fixture(self.press, covered=True)
+                    self.assertEqual(self.cp, 1)
+                    self.assertEqual(self.guest.send.call_args.args[0], {"cmd": "up"})
+
+    def test_withdrawn_native_skip_never_uses_the_displayed_key(self):
+        game = self.game
+        def withdraw(action, out, cp, verify, deadline):
+            def no_skip(method, path, deadline):
+                state = game(method, path, deadline)
+                if path == "/mission/story" and state.get("failChoices"):
+                    state["failChoices"]["skip"] = False
+                return state
+            with patch.object(fixture, "call", side_effect=no_skip):
+                verify()
+            self.fail("pressed an unoffered skip")
+        with self.assertRaisesRegex(RuntimeError, "Native fail offer changed"):
+            self.run_fixture(withdraw, covered=True)
+        self.assertEqual(self.cp, 1)
 
     def test_skip_to_native_stable_menu_can_hand_off_without_locomotion(self):
         self.destination_control = False
@@ -200,10 +238,28 @@ class CheckpointKeyTest(unittest.TestCase):
             distant = dict(self.words(action)[1], x=3)
             self.assertFalse(fixture.matches_keycap(self.menu("enter" if action == "Retry" else "right shift"), distant, action))
 
+    def test_only_the_clipped_label_beside_the_other_native_fail_options_qualifies(self):
+        words = [dict(text=t, x=x, width=w, y=y, height=h) for t, x, w, y, h in (
+            ("HECKPOINT", 12, 108, 36, 15), ("RETRY", 200, 40, 33, 18), ("CHECKPOINT", 246, 80, 33, 18),
+            ("CANCEL", 390, 40, 33, 18), ("MISSION", 436, 56, 33, 18))]
+        def image(skip, retry):
+            picture = Image.new("L", (560, 100))
+            picture.paste(self.menu(skip).crop((130, 28, 175, 57)), (130, 28))
+            picture.paste(self.menu(retry).crop((130, 28, 160, 57)), (336, 28))
+            return picture
+        normal = image("right shift", "enter")
+        fragment = fixture.covered_skip_word(normal, words)
+        self.assertTrue(fixture.matches_keycap(normal, fragment, "Skip"))
+        self.assertFalse(fixture.matches_keycap(image("left shift", "enter"), fragment, "Skip"))
+        self.assertIsNone(fixture.covered_skip_word(image("right shift", "blank"), words))
+        for changed in (words[:-1], [dict(words[0], text="POINT")] + words[1:],
+                        [dict(words[0], y=18)] + words[1:], words + words):
+            self.assertIsNone(fixture.covered_skip_word(normal, changed))
+
     def test_guarded_keypress_releases_the_same_key_and_never_clicks(self):
         for case in ("retry", "skip", "changed offer", "focus lost", "held", "remapped", "deadline",
                      "overlay clears", "overlay persists", "overlay then remap", "overlay offer changes",
-                     "overlay loses focus", "overlay user moves", "overlay deadline"):
+                     "overlay loses focus", "overlay user moves", "overlay deadline", "overlay older bridge"):
             with self.subTest(case=case), TemporaryDirectory() as output:
                 action = "Retry" if case == "retry" else "Skip"
                 vk, scan = (0x0D, 0x1C) if action == "Retry" else (0xA1, 0x36)
@@ -244,6 +300,8 @@ class CheckpointKeyTest(unittest.TestCase):
                     if case == "changed offer" or (case == "overlay offer changes" and elapsed >= .35):
                         raise RuntimeError("changed offer")
                 verify = Mock(side_effect=verify_offer)
+                covered = (Mock(side_effect=fixture.ReplaySkipUnavailable("old bridge"))
+                           if case == "overlay older bridge" else None)
                 def ocr(*args, **kwargs):
                     if case.startswith("overlay") and (window.capture.call_count == 1 or case == "overlay persists"):
                         return json.dumps([dict(self.words(action)[1], text="HECKPOINT")])
@@ -252,6 +310,7 @@ class CheckpointKeyTest(unittest.TestCase):
                     return json.dumps(self.words(action))
                 with (patch.dict(sys.modules, winshot=window), patch.object(fixture.time, "monotonic", lambda: elapsed),
                       patch.object(fixture.time, "sleep", sleep), patch.object(fixture.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                      patch.object(fixture, "covered_skip_word", return_value=self.words(action)[1]),
                       patch.object(fixture.subprocess, "check_output", side_effect=ocr)):
                     errors = {"changed offer": "changed offer", "focus lost": "focus", "held": "held",
                               "remapped": "keycap", "deadline": "time", "overlay persists": "label",
@@ -262,8 +321,10 @@ class CheckpointKeyTest(unittest.TestCase):
                             limit = .15 if case == "overlay deadline" else 1 if case == "deadline" else 20
                             fixture.press_button(action, Path(output), 1, verify, limit)
                     else:
-                        fixture.press_button(action, Path(output), 1, verify, 20)
-                if case in ("retry", "skip", "focus lost", "overlay clears", "overlay user moves"):
+                        fixture.press_button(action, Path(output), 1, verify, 20, verify_covered_skip=covered)
+                if covered is not None:
+                    covered.assert_called_once_with()
+                if case in ("retry", "skip", "focus lost", "overlay clears", "overlay user moves", "overlay older bridge"):
                     self.assertEqual([args for args, _ in events], [(vk, scan, 0, 0), (vk, scan, 2, 0)])
                     if case != "focus lost":
                         self.assertGreaterEqual(events[1][1] - events[0][1], 1.6)

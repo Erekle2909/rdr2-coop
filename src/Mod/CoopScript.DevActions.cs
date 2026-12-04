@@ -176,8 +176,7 @@ namespace RDR2Coop.Mod
                     Log($"dev bridge: failing {_missionProbe.Running} (player killed)");
                     return Ok(new Json().Obj().Key("ok").Bool(true).Key("failing").Str(_missionProbe.Running).End());
                 case "/mission/skip-checkpoint":
-                    return new DevBridge.Answer(501, DevHttp.Error("not built yet: the retail game has no debug skip; the safe way (the game's own " +
-                        "'skip checkpoint' after repeated fails) still needs mapping from the decompiled mission scripts"));
+                    return new DevBridge.Answer(501, DevHttp.Error("use the native Skip Checkpoint button; /mission/story reports the current replay offer"));
             }
             return null;
         }
@@ -577,9 +576,26 @@ namespace RDR2Coop.Mod
                 .Key("finished").Num(story.Count(m => m.state == 5)).Key("of").Num(story.Count)
                 .Key("failScreen").Bool(failMessage != 0);
             if (failMessage != 0)
+            {
+                const int stage = 1572864, fail = 1347343;
+                int flags = MissionProbe.GInt(FailFlags), source = MissionProbe.GInt(stage + 9), next = MissionProbe.GInt(stage + 10);
                 j.Key("failChoices").Obj().Key("message").Num(failMessage)
-                    .Key("skip").Bool((MissionProbe.GInt(FailFlags) & 8) != 0)
-                    .Key("nextCheckpoint").Num(MissionProbe.GInt(1572864 + 10)).End();
+                    .Key("skip").Bool((flags & 8) != 0).Key("nextCheckpoint").Num(next).End();
+                // short_update func_1067/2313: the choice menu is active only in fail state 2, before a selection.
+                // pause_menu_replay_launcher sets stage.f_3 bit 15 for the duration of its replay.
+                var replay = _lastReplay;
+                if (Connected && _link.IAmHost && _link.Roster.Count == 2 && _party.IsHosting && _party.Id != 0
+                    && _party.Members.Count == 1 && _link.Roster.Any(p => p.Id != _link.HostId && _party.Members.Contains(p.Id))
+                    && replay != null && _replay == null && replay.State == "running" && replay.Error == null
+                    && (_missionProbe.Running == null || _missionProbe.Running == replay.Name)
+                    && (MissionProbe.GInt(stage + 3) & (1 << 15)) != 0 && MissionProbe.GInt(fail) == 2
+                    && MissionProbe.GInt(stage + 8) == replay.Record && MissionProbe.GInt(fail + 2) == replay.Record
+                    && (flags & (8 | 38)) == 8 && source >= 0 && next > source && next < 26
+                    && story.Any(m => m.kind == 1 && m.record == replay.Record && m.name == replay.Name))
+                    j.Key("replaySkip").Obj().Key("mission").Str(replay.Name).Key("record").Num(replay.Record)
+                     .Key("message").Num(failMessage).Key("source").Num(source).Key("next").Num(next)
+                     .Key("party").Num(_party.Id).Key("host").Num(_link.HostId).Key("guest").Num(_party.Members.First()).End();
+            }
             j.Key("missions").Arr();
             foreach (var m in story)
                 j.Obj().Key("name").Str(m.name).Key("record").Num(m.record).Key("state").Num(m.state).Key("done").Bool(m.state == 5)
