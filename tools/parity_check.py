@@ -130,7 +130,7 @@ def main():
         ingame.press("escape")
         time.sleep(4)
         wait(r"\Zx", 1)
-        ours = [l for l in lines[mark:] if l.split(" ", 2)[-1].startswith("pause: we")]
+        ours = [l for l in lines[mark:] if l.split(" ", 2)[-1].startswith(("pause: we", "pause: our game stood still"))]
         # The game's menu stops our scripts, so the in-tick lines may never come: the beacon's line says the same.
         ok = (any("we paused" in l for l in ours) and any("we're back" in l for l in ours)) or any("pause: our game stood still" in l and "words sent" in l for l in ours)
         check("own-pause-seen", ok, " | ".join(x[11:] for x in ours) or "no own pause lines")
