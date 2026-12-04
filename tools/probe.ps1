@@ -9,7 +9,7 @@ param([Parameter(Mandatory = $true, Position = 0)][string]$Command, [int]$WaitSe
 $scripts = Join-Path 'C:\Program Files (x86)\Steam\steamapps\common\Red Dead Redemption 2' 'scripts'
 $log = Join-Path $scripts 'RDR2Coop.log'
 $cmd = Join-Path $scripts 'RDR2Coop.cmd'
-if (-not (Test-Path $log)) { throw "no mod log at $log: is the game running with the mod?" }
+if (-not (Test-Path $log)) { throw "no mod log at ${log}: is the game running with the mod?" }
 $before = (Get-Item $log).Length
 Set-Content -Path $cmd -Value $Command -Encoding ASCII
 
