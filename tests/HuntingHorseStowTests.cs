@@ -4,6 +4,19 @@ using RDR2Coop.Net;
 
 static partial class NetTests
 {
+    static void HuntingRabbitStowRetry()
+    {
+        const int me = 123, other = 321;
+        var held = new GuestRabbitPickup { Owner = 1, RabbitId = 73, Handle = 4501, HeldAt = 12000 };
+        Check(!held.TookBackFromHorse(1, 73, me, me, true), "overlapping shoulder and old cargo during animation cannot trigger a retry");
+        Check(!held.TookBackFromHorse(1, 73, me, 0, false) && !held.TookBackFromHorse(1, 73, me, other, false),
+            "unattached bodies and another player's pickup never release our first receipt");
+        Check(!held.TookBackFromHorse(2, 73, me, me, false) && !held.TookBackFromHorse(1, 74, me, me, false)
+            && !held.TookBackFromHorse(1, 0, me, me, false), "another owner or another copy of that model cannot rearm the sent body");
+        Check(held.TookBackFromHorse(1, 73, me, me, false), "the original recipient, exact entity and newly observed local shoulder rearm the sent body");
+        Check(!default(GuestRabbitPickup).TookBackFromHorse(0, 0, 0, 0, false), "missing native identities cannot rearm any stow");
+    }
+
     static void HuntingRabbitWithVisualsOff()
     {
         const uint rabbit = HuntingRabbitStow.RabbitModel;

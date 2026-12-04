@@ -48,6 +48,7 @@ static partial class NetTests
         Run("guest stow on a mirrored hunting horse requires the exact rabbit and mount", GuestHuntingHorseStow);
         Run("a displayed horse load releases its native stow lock for the guest's rabbit", DisplayedHorseCargoPrompt);
         Run("the mission rabbit can be stowed with carry visuals disabled on either client", HuntingRabbitWithVisualsOff);
+        Run("taking back the same mission rabbit permits a fresh physical stow", HuntingRabbitStowRetry);
         Run("hunting mission carcasses stay streamed during transport", HuntingRabbitTransport);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);

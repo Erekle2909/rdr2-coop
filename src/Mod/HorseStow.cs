@@ -24,7 +24,8 @@ namespace RDR2Coop.Mod
         {
             public int Horse;
             public uint Model;
-            public bool Copy;   // our copy of the horse owner's own NPC: the mirror world keeps it, we never delete it
+            public byte Recipient;
+            public ushort OwnerId;   // a mirrored NPC belongs to the recipient and is never ours to delete
         }
 
         sealed class PendingStow
@@ -77,7 +78,7 @@ namespace RDR2Coop.Mod
                 if (kv.Value.Horse != horse || kv.Value.Model != model) continue;
                 int e = kv.Key;
                 _sentEntities.Remove(e);
-                if (kv.Value.Copy)
+                if (kv.Value.OwnerId != 0)
                 {
                     // The owner's real one is on their horse now; our copy follows the owner's world again.
                     if (ENTITY.DOES_ENTITY_EXIST(e)) ENTITY.DETACH_ENTITY(e, true, true);
@@ -227,7 +228,16 @@ namespace RDR2Coop.Mod
                     && ENTITY.IS_ENTITY_DEAD(held) && !Carrying.Copies.Contains(held))
                 {
                     ushort id = copyOf(host, held, Visuals.Carrying);
-                    if (id != 0) _pickup = new GuestRabbitPickup { Owner = host, RabbitId = id, Handle = held, HeldAt = now };
+                    if (id != 0)
+                    {
+                        _pickup = new GuestRabbitPickup { Owner = host, RabbitId = id, Handle = held, HeldAt = now };
+                        // A rejected stand-in stow has no host cargo echo. Re-arm it only after this player
+                        // physically takes the exact story rabbit back out of the old horse's inventory.
+                        if (_sentEntities.TryGetValue(held, out var sent) && sent.Model == HuntingRabbitStow.RabbitModel
+                            && copyOf(host, held, false) == id && Peds.Exists(sent.Horse)
+                            && _pickup.TookBackFromHorse(sent.Recipient, sent.OwnerId, me, PED._GET_CARRIER_AS_PED(held), Carries(sent.Horse, held)))
+                            _sentEntities.Remove(held);
+                    }
                 }
                 return;
             }
@@ -286,7 +296,7 @@ namespace RDR2Coop.Mod
                                 : HorseStowKind.Object;
                             ushort ownerId = kind == HorseStowKind.Object ? (ushort)0 : copyOf?.Invoke(partnerId, e, true) ?? 0;
                             Send(link, partnerId, model, kind, ownerId);
-                            _sentEntities[e] = new SentEntity { Horse = horse, Model = model, Copy = ownerId != 0 };
+                            _sentEntities[e] = new SentEntity { Horse = horse, Model = model, Recipient = partnerId, OwnerId = ownerId };
                             CoopScript.Log($"horse stow: sent {kind} {model:X8} put on {link.NameOf(partnerId)}'s horse"
                                            + (ownerId != 0 ? $" (their own, id {ownerId})" : ""));
                         }

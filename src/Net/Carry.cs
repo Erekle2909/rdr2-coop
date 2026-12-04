@@ -105,6 +105,10 @@ namespace RDR2Coop.Net
         public bool CanUseWaitingHorse(byte horseOwner, float distance) =>
             Handle != 0 && RabbitId != 0 && Owner != 0 && Owner == horseOwner && distance >= 0 && distance <= 5f;
 
+        public bool TookBackFromHorse(byte sentTo, ushort sentRabbit, int localPlayer, int nativeCarrier, bool stillOnHorse) =>
+            Handle != 0 && Owner != 0 && Owner == sentTo && RabbitId != 0 && RabbitId == sentRabbit
+            && localPlayer != 0 && nativeCarrier == localPlayer && !stillOnHorse;
+
         // The general horse scan already sends native attachments on the stand-in when carrying is enabled.
         public static bool TryHorseId(int horse, int waitingHorse, ushort worldId, bool generalScan, out ushort id)
         {
