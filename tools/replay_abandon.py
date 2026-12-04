@@ -157,11 +157,12 @@ def _window(bound):
     u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
-    def focused():
+    def focused(require_foreground=True):
         pid = wintypes.DWORD()
         u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value != bound.process_id or u.GetForegroundWindow() != hwnd:
+        if pid.value != bound.process_id or (require_foreground and u.GetForegroundWindow() != hwnd):
             raise RuntimeError("The reserved Story window lost foreground")
+        return True
     focused()
     return winshot, hwnd, focused
 
@@ -170,23 +171,29 @@ def _press_visible(bound, out, phase, verify, deadline):
     winshot, hwnd, focused = _window(bound)
     u = winshot.user32
     bounds = ui.client_bounds(u, hwnd)
+    def compose(capture):
+        return ui.capture_while_composed(u, hwnd, bounds, deadline, lambda: focused(False), verify, capture)
+
     key = None
     for attempt in (1, 2):
         verify()
         image, path, words = ui.read_button(winshot, hwnd, "abandon-"+phase, Path(out), bound.record, attempt,
-                                           deadline, bounds, focused, compose=None)
+                                           deadline, bounds, focused, compose=compose)
         seen = menu_key(image, words, phase, bound.title)
         if seen is None or (key is not None and key != seen):
             raise RuntimeError(f"Cannot verify the English {phase} action and displayed binding in {path.name}")
         key = seen
     verify()
     focused()
-    if ui.client_bounds(u, hwnd) != bounds or u.GetAsyncKeyState(key) & 0x8000 or ui.remaining(deadline, 1.6) < 1.6:
+    # A held Enter from the Log could carry into Retry on the next modal. Give the Log
+    # one tap; if the template requires a hold, its native fail message will stay absent.
+    duration = .10 if phase == "log" else 1.6
+    if ui.client_bounds(u, hwnd) != bounds or u.GetAsyncKeyState(key) & 0x8000 or ui.remaining(deadline, duration) < duration:
         raise RuntimeError("Viewport, keyboard or deadline changed before the menu input")
     scan = u.MapVirtualKeyW(key, 0)
     u.keybd_event(key, scan, 0, 0)
     try:
-        until = time.monotonic() + 1.6
+        until = time.monotonic() + duration
         while time.monotonic() < until:
             focused()
             time.sleep(.025)

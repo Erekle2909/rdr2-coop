@@ -130,6 +130,25 @@ class MenuProof(unittest.TestCase):
     def test_cancel_must_have_both_native_buttons(self):
         self.words[-2] = word("Cancel",315,251,63)
         self.assertIsNone(a.menu_key(self.image, self.words, "fail", BOUND.title))
+        self.words = [word("Retry", 42, 251, 43), word("Checkpoint", 92, 251, 92)] + self.words[-2:]
+        x, y = 194, 245
+        self.draw.rectangle((x, y, x+29, y+28), fill=255)
+        self.draw.rectangle((x+24, y+8, x+25, y+19), fill=0)
+        self.draw.rectangle((x+6, y+18, x+25, y+19), fill=0)
+        self.draw.polygon([(x+5,y+18),(x+10,y+14),(x+10,y+21)], fill=0)
+        self.assertEqual(a.menu_key(self.image, self.words, "fail", BOUND.title), 0x08)
+
+    def test_missing_label_on_second_frame_prevents_input(self):
+        from pathlib import Path
+        winshot, focused = Mock(), Mock()
+        frames = [(self.image, Path("first.png"), self.words), (self.image, Path("second.png"), [])]
+        with patch.object(a, "_window", return_value=(winshot, 123, focused)), \
+             patch.object(a.ui, "client_bounds", return_value=(0,0,620,300)), \
+             patch.object(a.ui, "read_button", autospec=True, side_effect=frames) as capture:
+            with self.assertRaisesRegex(RuntimeError, "second.png"):
+                a._press_visible(BOUND, ".", "log", Mock(), time.monotonic()+20)
+        self.assertEqual(capture.call_count, 2)
+        winshot.user32.keybd_event.assert_not_called()
 
 
 class NativeCleanup(unittest.TestCase):
