@@ -97,24 +97,12 @@ def matches_keycap(image, word, action):
     return glyph(0, 20, side_r, .80) and glyph(20, 45, shift, .65)
 
 
-def press_button(action, out, checkpoint, verify_offer, deadline):
-    import winshot
-    hwnd = winshot.find("Red Dead Redemption 2")
-    u = winshot.user32
-    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    def window_pid():
-        pid = wintypes.DWORD()
-        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        return pid.value
-    original_pid = window_pid()
-    def focused():
-        if not original_pid or window_pid() != original_pid or u.GetForegroundWindow() != hwnd:
-            raise RuntimeError(f"Game focus or process changed before completing {action} Checkpoint")
-    focused()
+def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline):
     image = winshot.capture(hwnd)
     if winshot.last_method != "dxgi":
         raise RuntimeError("A current DXGI game frame is required to locate Skip Checkpoint; install dxcam for winshot")
-    path = out / f"checkpoint-{checkpoint}-{action.lower()}.png"
+    suffix = "" if attempt == 1 else f"-{attempt}"
+    path = out / f"checkpoint-{checkpoint}-{action.lower()}{suffix}.png"
     image.save(path)
     helper = Path(__file__).with_name("read_game_text.ps1")
     try:
@@ -122,18 +110,10 @@ def press_button(action, out, checkpoint, verify_offer, deadline):
                                        text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=remaining(deadline, 12))
     except subprocess.SubprocessError as exc:
         raise RuntimeError(f"Could not read the native skip button on {path.name}: {exc}") from exc
-    match = button_words(json.loads(rows), action)
-    if match is None:
-        raise RuntimeError(f"{action} Checkpoint label was not identified in {path.name}")
-    if not matches_keycap(image, match[1], action):
-        raise RuntimeError(f"{action} Checkpoint keycap does not show the expected keyboard binding in {path.name}")
-    focused()
-    rect = wintypes.RECT()
-    u.GetWindowRect(hwnd, ctypes.byref(rect))
-    if image.size != (rect.right - rect.left, rect.bottom - rect.top):
-        raise RuntimeError("Game viewport changed after reading the checkpoint keycap")
-    verify_offer()
-    focused()
+    return image, path, button_words(json.loads(rows), action)
+
+
+def hold_button(u, action, focused, deadline):
     vk = 0x0D if action == "Retry" else 0xA1  # Enter or Right Shift, as verified above.
     if u.GetAsyncKeyState(vk) & 0x8000:
         raise RuntimeError(f"The key for {action} Checkpoint is already held")
@@ -149,6 +129,67 @@ def press_button(action, out, checkpoint, verify_offer, deadline):
             time.sleep(min(.025, max(0, end - time.monotonic())))
     finally:
         u.keybd_event(vk, scan, 2, 0)
+
+
+def press_button(action, out, checkpoint, verify_offer, deadline):
+    import winshot
+    hwnd = winshot.find("Red Dead Redemption 2")
+    u = winshot.user32
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+    def window_pid():
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    original_pid = window_pid()
+
+    def focused():
+        if not original_pid or window_pid() != original_pid or u.GetForegroundWindow() != hwnd:
+            raise RuntimeError(f"Game focus or process changed before completing {action} Checkpoint")
+
+    def cursor():
+        pos = wintypes.POINT()
+        return (pos.x, pos.y) if u.GetCursorPos(ctypes.byref(pos)) else None
+
+    original_cursor = parked = None
+    read_deadline = time.monotonic() + remaining(deadline, 10)
+    try:
+        for attempt in range(1, 7):
+            remaining(read_deadline, 1)
+            focused()
+            if attempt > 1:
+                verify_offer()
+                focused()
+                remaining(read_deadline, 1)
+            image, path, match = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline)
+            focused()
+            rect = wintypes.RECT()
+            if not u.GetWindowRect(hwnd, ctypes.byref(rect)) or image.size != (rect.right - rect.left, rect.bottom - rect.top):
+                raise RuntimeError("Game viewport changed after reading the checkpoint keycap")
+            if match is not None:
+                if not matches_keycap(image, match[1], action):
+                    raise RuntimeError(f"{action} Checkpoint keycap does not show the expected keyboard binding in {path.name}")
+                verify_offer()
+                focused()
+                hold_button(u, action, focused, deadline)
+                return
+            if attempt == 6:
+                raise RuntimeError(f"{action} Checkpoint label was not identified in {path.name} after {attempt} frames")
+            if parked is None:
+                # A Windows taskbar thumbnail can cover the leftmost button on a fully drawn fail screen.
+                verify_offer()
+                focused()
+                remaining(read_deadline, 1)
+                original_cursor = cursor()
+                target = (rect.left + image.width // 2, rect.top + image.height // 3)
+                if original_cursor is None or not u.SetCursorPos(*target):
+                    raise RuntimeError("Could not park the pointer away from the checkpoint menu")
+                parked = target
+            time.sleep(remaining(read_deadline, .4))
+    finally:
+        if parked is not None and window_pid() == original_pid and u.GetForegroundWindow() == hwnd and cursor() == parked:
+            u.SetCursorPos(*original_cursor)
 
 
 def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None):

@@ -201,13 +201,16 @@ class CheckpointKeyTest(unittest.TestCase):
             self.assertFalse(fixture.matches_keycap(self.menu("enter" if action == "Retry" else "right shift"), distant, action))
 
     def test_guarded_keypress_releases_the_same_key_and_never_clicks(self):
-        for case in ("retry", "skip", "changed offer", "focus lost", "held", "remapped", "deadline"):
+        for case in ("retry", "skip", "changed offer", "focus lost", "held", "remapped", "deadline",
+                     "overlay clears", "overlay persists", "overlay then remap", "overlay offer changes",
+                     "overlay loses focus", "overlay user moves", "overlay deadline"):
             with self.subTest(case=case), TemporaryDirectory() as output:
                 action = "Retry" if case == "retry" else "Skip"
                 vk, scan = (0x0D, 0x1C) if action == "Retry" else (0xA1, 0x36)
                 window = Mock(last_method="dxgi")
                 window.find.return_value = 81
-                image = self.menu("left shift" if case == "remapped" else "enter" if action == "Retry" else "right shift")
+                image = self.menu("left shift" if case in ("remapped", "overlay then remap") else
+                                  "enter" if action == "Retry" else "right shift")
                 window.capture.return_value = image
                 u = window.user32
                 elapsed = 0
@@ -215,7 +218,20 @@ class CheckpointKeyTest(unittest.TestCase):
                     nonlocal elapsed
                     elapsed += duration
                 events = []
-                u.GetForegroundWindow.side_effect = lambda: 92 if case == "focus lost" and events and elapsed > .1 else 81
+                cursor = [(105, 95)]
+                def foreground():
+                    if case == "overlay loses focus" and elapsed >= .35:
+                        return 92
+                    return 92 if case == "focus lost" and events and elapsed > .1 else 81
+                u.GetForegroundWindow.side_effect = foreground
+                def cursor_position(out):
+                    out._obj.x, out._obj.y = cursor[0]
+                    return 1
+                def move(x, y):
+                    cursor[0] = (x, y)
+                    return 1
+                u.GetCursorPos.side_effect = cursor_position
+                u.SetCursorPos.side_effect = move
                 u.GetWindowThreadProcessId.side_effect = lambda hwnd, out: setattr(out._obj, "value", 45)
                 def rect(hwnd, out):
                     out._obj.right, out._obj.bottom = image.size
@@ -224,26 +240,55 @@ class CheckpointKeyTest(unittest.TestCase):
                 u.MapVirtualKeyW.return_value = scan
                 u.GetAsyncKeyState.return_value = 0x8000 if case == "held" else 0
                 u.keybd_event.side_effect = lambda *args: events.append((args, elapsed))
-                verify = Mock(side_effect=RuntimeError("changed offer") if case == "changed offer" else None)
+                def verify_offer():
+                    if case == "changed offer" or (case == "overlay offer changes" and elapsed >= .35):
+                        raise RuntimeError("changed offer")
+                verify = Mock(side_effect=verify_offer)
+                def ocr(*args, **kwargs):
+                    if case.startswith("overlay") and (window.capture.call_count == 1 or case == "overlay persists"):
+                        return json.dumps([dict(self.words(action)[1], text="HECKPOINT")])
+                    if case == "overlay user moves":
+                        cursor[0] = (87, 52)
+                    return json.dumps(self.words(action))
                 with (patch.dict(sys.modules, winshot=window), patch.object(fixture.time, "monotonic", lambda: elapsed),
                       patch.object(fixture.time, "sleep", sleep), patch.object(fixture.subprocess, "CREATE_NO_WINDOW", 0, create=True),
-                      patch.object(fixture.subprocess, "check_output", return_value=json.dumps(self.words(action)))):
+                      patch.object(fixture.subprocess, "check_output", side_effect=ocr)):
                     errors = {"changed offer": "changed offer", "focus lost": "focus", "held": "held",
-                              "remapped": "keycap", "deadline": "time"}
+                              "remapped": "keycap", "deadline": "time", "overlay persists": "label",
+                              "overlay then remap": "keycap", "overlay offer changes": "changed offer",
+                              "overlay loses focus": "focus", "overlay deadline": "deadline"}
                     if case in errors:
                         with self.assertRaisesRegex(RuntimeError, errors[case]):
-                            fixture.press_button(action, Path(output), 1, verify, 1 if case == "deadline" else 20)
+                            limit = .15 if case == "overlay deadline" else 1 if case == "deadline" else 20
+                            fixture.press_button(action, Path(output), 1, verify, limit)
                     else:
                         fixture.press_button(action, Path(output), 1, verify, 20)
-                if case in ("retry", "skip", "focus lost"):
-                    verify.assert_called_once_with()
+                if case in ("retry", "skip", "focus lost", "overlay clears", "overlay user moves"):
                     self.assertEqual([args for args, _ in events], [(vk, scan, 0, 0), (vk, scan, 2, 0)])
                     if case != "focus lost":
                         self.assertGreaterEqual(events[1][1] - events[0][1], 1.6)
                 else:
                     self.assertEqual(events, [])
                 u.mouse_event.assert_not_called()
-                u.SetCursorPos.assert_not_called()
+                if case.startswith("overlay"):
+                    self.assertTrue(u.SetCursorPos.called)
+                    parked = u.SetCursorPos.call_args_list[0].args
+                    self.assertLess(parked[1], image.height // 2)
+                    if case == "overlay user moves":
+                        self.assertEqual(cursor[0], (87, 52))
+                    elif case == "overlay loses focus":
+                        self.assertEqual(cursor[0], parked)
+                    else:
+                        self.assertEqual(cursor[0], (105, 95))
+                    if case in ("overlay offer changes", "overlay loses focus", "overlay deadline"):
+                        self.assertEqual(window.capture.call_count, 1)
+                    if case == "overlay persists":
+                        self.assertLessEqual(window.capture.call_count, 6)
+                    if case == "overlay then remap":
+                        self.assertEqual(window.capture.call_count, 2)
+                else:
+                    self.assertEqual(window.capture.call_count, 1)
+                    u.SetCursorPos.assert_not_called()
 
 
 if __name__ == "__main__":
