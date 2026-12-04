@@ -19,9 +19,16 @@ CLEARING = [
     (-145, 1023, 148), (-70, 1054, 163), (-6, 1100, 173), (81, 1092, 180),
     (161, 1116, 176), (667, 1410, 182), (754, 1387, 169), (1232, 1226, 154),
     (1306, 1194, 152), (1654, 1154, 222), (1730, 1192, 219), (1809, 1207, 217),
-    (1845, 1283, 206), (1804, 1270, 194),
+]
+# After the final scripted shortcut, the completed ride rounded the north end of
+# the ridge before descending its west side. Hosea can be close across the slope.
+SWITCHBACK_START = len(CLEARING)
+CLEARING += [
+    (1844, 1254, 211), (1845, 1283, 206), (1844, 1293, 205), (1834, 1306, 204),
+    (1825, 1307, 203), (1821, 1293, 201), (1812, 1274, 195), (1804, 1270, 194),
 ]
 CAMP = (1776.4, 1248.1, 191.2)
+CAMP_APPROACH = [(1796, 1269, 193), (1784, 1268, 191), (1778, 1256, 191), CAMP]
 RABBITS = (1709.959, 1264.478, 173.585)
 
 
@@ -32,11 +39,12 @@ def call(method, path, params=None):
     return reply
 
 
-def next_ride_point(pos, route, index):
-    closest = min(range(index, len(route)), key=lambda i: math.dist(pos, route[i]))
+def next_ride_point(pos, route, index, *, last_shortcut=None, arrival=13):
+    end = len(route) if last_shortcut is None else max(index, last_shortcut) + 1
+    closest = min(range(index, end), key=lambda i: math.dist(pos, route[i]))
     if closest > index and math.dist(pos, route[closest]) < 25:
         index = closest
-    if index + 1 < len(route) and math.dist(pos, route[index]) < 13:
+    if index + 1 < len(route) and math.dist(pos, route[index]) < arrival:
         index += 1
     return index
 
@@ -158,7 +166,8 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
             player, screen, mission = state["player"], state["screen"], state["mission"]
             cp = mission["checkpoint"]
             task, shop = native.get("task"), native.get("stableTask")
-            signature = (cp, task, shop, native.get("stage"), screen["cutsceneName"])
+            signature = (cp, task, shop, native.get("stage"), screen["cutsceneName"],
+                         native.get("playerInsideStable"), native.get("horseInsideStable"), native.get("areaMarker"))
             if cp != checkpoint:
                 checkpoint, ride_index, last_request = cp, 0, None
             pos = player["pos"]
@@ -168,6 +177,8 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                     stable_tries = 0
                 last_signature = signature
                 record(checkpoint=cp, task=task, stableTask=shop, rabbitStage=native.get("stage"),
+                       playerInsideStable=native.get("playerInsideStable"), horseInsideStable=native.get("horseInsideStable"),
+                       areaMarker=native.get("areaMarker"),
                        scene=screen["cutsceneName"], pos=pos, goals=mission["objectives"], mount=player["mount"])
             if time.monotonic() - last_progress > 105:
                 raise RuntimeError(f"Hunting replay stopped advancing at {signature}, position {pos}, last action {last_request}")
@@ -224,11 +235,22 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                         call("POST", "/act/prompt", dict(control="INPUT_CONTEXT_LT", ms=2800))
                     last_request, last_action = "saddle " + source, time.monotonic()
                     record(action=last_request, task=task)
-            elif cp == 1 and math.dist(pos, VALENTINE[-1]) < 6.5:
-                # The stock HorseShop volume requires both horse and player
-                # inside, and the player dismounted before its first cutscene.
-                if player["mount"]:
+            elif cp == 1 and (math.dist(pos, VALENTINE[-1]) < 28 or native.get("horseInsideStable") or native.get("playerInsideStable")):
+                inside, horse_inside = native.get("playerInsideStable"), native.get("horseInsideStable")
+                horse = native.get("horse")
+                if inside is None or horse_inside is None or not horse or not native.get("horseHandle"):
+                    raise RuntimeError("Valentine entrance requires the current hunting1 HorseShop volume and mission horse")
+                if player["mount"] and player["mount"] != native["horseHandle"]:
+                    send("leave other mount at stable", "/act/interact", dict(action="dismount"), 5)
+                elif player["mount"] and inside and horse_inside:
                     send("dismount inside Valentine stable", "/act/interact", dict(action="dismount"), 5)
+                elif player["mount"] or (horse_inside and not inside):
+                    move("enter Valentine stable", VALENTINE[-1], speed=1.4)
+                elif not horse_inside:
+                    if math.dist(pos, horse) > 3:
+                        move("recover mission horse at stable", horse, speed=1.4, stop=1)
+                    else:
+                        send("remount Shire at stable", "/act/interact", dict(action="mount", target=native["horseHandle"]), 8)
             elif cp in (0, 1, 3) and not player["mount"] and native.get("horse") and (cp != 0 or task in (5, 51)):
                 if math.dist(pos, native["horse"]) > 3:
                     move("approach mount", native["horse"], stop=1)
@@ -236,14 +258,16 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                     send("mount mission horse", "/act/interact", dict(action="mount", target=native["horseHandle"]), 8)
             elif cp in (1, 3) and player["mount"]:
                 route = VALENTINE if cp == 1 else CLEARING
-                ride_index = next_ride_point(pos, route, ride_index)
+                ride_index = next_ride_point(pos, route, ride_index, last_shortcut=SWITCHBACK_START if cp == 3 else None,
+                                             arrival=7 if cp == 3 and ride_index >= SWITCHBACK_START else 13)
                 hosea = native.get("hosea")
+                on_switchback = cp == 3 and ride_index >= SWITCHBACK_START
                 now = time.monotonic()
                 if moving_position is None or math.dist(pos, moving_position) > 3:
                     moving_position, moving_since = pos, now
                 if now < recovery_until:
                     pass
-                elif now - moving_since > 18:
+                elif not on_switchback and now - moving_since > 18:
                     # A tree can block a mounted movement task while Hosea waits
                     # on the road. Give the horse a short sideways approach.
                     toward = hosea or route[ride_index]
@@ -253,20 +277,24 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                             pos[1] - recovery_side * dx / length * 10, pos[2])
                     move("ride around obstacle", side)
                     moving_since, recovery_until, recovery_side = now, now + 5, -recovery_side
-                elif hosea and math.dist(pos, hosea) > 22:
+                elif not on_switchback and hosea and math.dist(pos, hosea) > 22:
                     move("rejoin Hosea", hosea)
                 else:
                     move(f"ride {cp}.{ride_index}", route[ride_index])
             elif cp == 4:
-                if player["mount"] and math.dist(pos, CAMP) > 8:
-                    move("ride to camp", CAMP)
+                marker = native.get("areaMarker")
+                rabbit_goal = marker is not None and math.dist(marker, RABBITS) < 1
+                if player["mount"] and math.dist(pos, CAMP) > 3:
+                    ride_index = next_ride_point(pos, CAMP_APPROACH, ride_index, arrival=6)
+                    move(f"ride to camp {ride_index}", CAMP_APPROACH[ride_index])
                 elif player["mount"]:
-                    send("dismount at camp", "/act/interact", dict(action="dismount"), 6)
+                    if rabbit_goal:
+                        send("dismount at rabbit objective", "/act/interact", dict(action="dismount"), 6)
                 elif native.get("stage") in (1, 2) and any(
                         r["worldId"] and not r["dead"] for r in native.get("rabbits", [])):
                     record(guestHandoff=native)
                     return
-                elif any(math.dist(goal, RABBITS) < 35 for goal in mission["objectives"]) or native.get("stage") in (1, 2):
+                elif rabbit_goal or native.get("stage") in (1, 2):
                     move("enter the rabbit area", RABBITS, speed=1.6)
             time.sleep(.8)
     raise RuntimeError(f"Hunting replay timed out after {seconds}s at {last_signature}, last action {last_request}")

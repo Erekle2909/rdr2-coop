@@ -496,9 +496,25 @@ namespace RDR2Coop.Mod
             int hosea = (int)slots[174 - HuntingRabbitStow.FirstSlot];
             if (Peds.Exists(hosea) && ENTITY.GET_ENTITY_MODEL(hosea) == MISC.GET_HASH_KEY("CS_HOSEAMATTHEWS"))
                 j.Key("hosea").Vec(ToNet(Peds.Position(hosea)));
-            // The stable shop owns this tutorial step (Local_38.f_139). Observe it only during the store checkpoint.
-            if (MissionProbe.GInt(1572864 + 9) == 2 && ScriptMemory.Read(MISC.GET_HASH_KEY("shop_horse_shop_sp"), 177, single) > 0)
+            int checkpoint = MissionProbe.GInt(1572864 + 9);
+            // hunting1 func_1879 checks Arthur and the Shire in Local_30.f_254[0].
+            if (checkpoint == 1 && hasHorse && ScriptMemory.Read(script, 285, single) == thread)
+            {
+                int volume = (int)single[0];
+                if (volume != 0 && VOLUME.DOES_VOLUME_EXIST(volume))
+                    j.Key("playerInsideStable").Bool(ENTITY.IS_ENTITY_IN_VOLUME(PLAYER.PLAYER_PED_ID(), volume, true, 0))
+                     .Key("horseInsideStable").Bool(ENTITY.IS_ENTITY_IN_VOLUME(horse, volume, true, 0));
+            }
+            // The stable shop owns this tutorial step (Local_38.f_139).
+            if (checkpoint == 2 && ScriptMemory.Read(MISC.GET_HASH_KEY("shop_horse_shop_sp"), 177, single) > 0)
                 j.Key("stableTask").Num((int)single[0]).Key("keyboardOpen").Bool(MISC.UPDATE_ONSCREEN_KEYBOARD() == 0);
+            // hunting1 task 20 creates the rabbit-area blip in Local_30.f_167.
+            if (checkpoint == 4 && ScriptMemory.Read(script, 197, single) == thread)
+            {
+                int blip = MissionMap.Handle(single[0]);
+                if (blip != 0 && MAP.DOES_BLIP_EXIST(blip) && !MAP._IS_BLIP_ATTACHED_TO_ANY_ENTITY(blip))
+                    j.Key("areaMarker").Vec(ToNet(MAP.GET_BLIP_COORDS(blip)));
+            }
             j.Key("rabbits").Arr();
             for (int i = 0; i < 3; i++)
             {

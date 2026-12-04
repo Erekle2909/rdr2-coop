@@ -12,6 +12,65 @@ import replay_checkpoint
 
 
 class HuntingReplayRoute(unittest.TestCase):
+    def drive_frames(self, frames):
+        # One host state and its corresponding mission observation per tick.
+        handoff = (4, hunt.CAMP, 0, dict(stage=1, rabbits=[dict(worldId=11, dead=False)]))
+        frames = iter([*frames, handoff])
+        actions = []
+        native = {}
+        def game(method, path, params=None):
+            nonlocal native
+            if path == "/state":
+                cp, pos, mount, native = next(frames)
+                return dict(player=dict(pos=pos, mount=mount, control=True),
+                            mission=dict(checkpoint=cp, objectives=[hunt.RABBITS]),
+                            screen=dict(cutscene=False, cutsceneName=None, loading=False, fadedOut=False, fadingOut=False))
+            if path == "/mission/story":
+                return dict(running="hunting1", failScreen=False, huntingRabbit=dict(task=0, **native))
+            actions.append((path, params))
+        with (TemporaryDirectory() as output, patch.object(hunt, "call", game), patch.object(hunt.time, "sleep")):
+            hunt.drive_to_rabbits(Path(output), 30)
+        return actions
+
+    def test_stable_uses_both_native_entities_and_recovers_premature_dismount(self):
+        inside = (-362.701, 786.366, 116.185)  # on foot before RCHNT1_MCS1A in the completed run
+        outside = (-355.209, 787.448, 116.696)
+        def frame(pos, mount, horse, player_in, horse_in):
+            return (1, pos, mount, dict(horse=horse, horseHandle=71, playerInsideStable=player_in, horseInsideStable=horse_in))
+        actions = self.drive_frames([
+            frame(inside, 0, outside, True, False), frame(outside, 0, outside, False, False),
+            frame(inside, 71, inside, True, False), frame(inside, 71, inside, True, True),
+            frame(inside, 0, inside, True, True),
+        ])
+        self.assertEqual(actions[0][1]["x"], outside[0])
+        self.assertEqual(actions[1], ("/act/interact", dict(action="mount", target=71)))
+        self.assertEqual(actions[2][1]["x"], hunt.VALENTINE[-1][0])
+        self.assertEqual(actions[3:], [("/act/interact", dict(action="dismount"))])
+        self.assertEqual(self.drive_frames([frame(outside, 0, inside, False, True)])[0][0], "/act/move")
+        self.assertEqual(self.drive_frames([frame(inside, 92, inside, True, True)])[0][1], dict(action="dismount"))
+        with self.assertRaisesRegex(RuntimeError, "HorseShop volume"):
+            self.drive_frames([(1, inside, 71, dict(horse=inside, horseHandle=71))])
+
+    def test_late_ride_keeps_the_hairpin_with_hosea_across_the_slope(self):
+        trail = hunt.CLEARING[hunt.SWITCHBACK_START:]
+        far_side = (1818.327, 1282.753, 197.774)
+        frames = [(3, point, 71, dict(hosea=far_side)) for point in trail[:-1]]
+        points = [(p["x"], p["y"], p["z"]) for path, p in self.drive_frames(frames) if path == "/act/move"]
+        self.assertEqual(points, trail[1:])
+        self.assertGreater(max(point[1] for point in points), 1305)
+
+    def test_camp_waits_for_the_native_rabbit_area_then_dismounts(self):
+        # The retained CP4 trace reached camp at 562s, still mounted. Its area
+        # blip appeared at 586.8s and the rider dismounted at 588.9s.
+        frames = [(4, (1803.747, 1270.002, 193.704), 71, {}),
+                  (4, hunt.CAMP, 71, {}), (4, hunt.CAMP, 71, dict(areaMarker=(1715, 1264, 174)))]
+        before = self.drive_frames(frames)
+        self.assertEqual(len(before), 1)
+        self.assertEqual(before[0][0], "/act/move")
+        self.assertEqual(before[0][1]["x"], hunt.CAMP_APPROACH[0][0])
+        self.assertEqual(self.drive_frames(frames + [(4, hunt.CAMP, 71, dict(areaMarker=hunt.RABBITS))]),
+                         before + [("/act/interact", dict(action="dismount"))])
+
     def test_saddle_approach_uses_the_shires_live_left_flank(self):
         # Task 4 from the two retained hunting1 replays.
         horse = (-113.711, -16.291, 96.069)
