@@ -152,6 +152,7 @@ class RabbitPickup(unittest.TestCase):
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
         self.assertEqual(evidence["bowHold"]["last"]["shots"], 0)
+        self.assertGreaterEqual(evidence["bowHold"]["elapsedMs"], 5000)
         self.assertEqual(evidence["bowRelease"]["shots"], 1)
         self.assertEqual(evidence["stowRoute"], "mirrored world horse")
         self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])

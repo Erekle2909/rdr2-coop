@@ -120,11 +120,11 @@ def hold_bow(bot, target, owner, guest):
         if first is None:
             first = peer
         elapsed = (peer["stateTimeMs"] - first["stateTimeMs"]) & 0xffffffff
-        if peer["stateSeq"] != first["stateSeq"] and 1000 <= elapsed <= 6000:
+        if peer["stateSeq"] != first["stateSeq"] and 5000 <= elapsed <= 10000:
             return dict(before=before, first=first, last=peer, elapsedMs=elapsed, point=point)
         return None
 
-    return wait(held, bool, 6, "one second of transmitted bow aim with the selected rabbit alive")
+    return wait(held, bool, 10, "five seconds of transmitted bow aim with the selected rabbit alive")
 
 
 def bow_released(peer, held):
