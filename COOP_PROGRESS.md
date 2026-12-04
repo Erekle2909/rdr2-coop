@@ -7,7 +7,7 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 | 0 · Developer bridge, watchdog and live bots | Passed | `93db072` |
 | 1 · Posse HUD and objective text | Passed | `b9655f2` |
 | 2 · Combat, aggro, lasso and difficulty | Passed | `bb01aab` |
-| 3 · Loot and shared law | Pending | Pending |
+| 3 · Loot and shared law | Passed | `5169105` |
 | 4 · Companion identity, revive and team interactions | Pending | Pending |
 | 5 · Posse jobs | Pending | Pending |
 
@@ -32,4 +32,11 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - In a running RDR2 host with two controllable guests, Balanced difficulty raised a spawned gunman's maximum health from 75 to 105 and accuracy from 60 to 68. It targeted both the host and a guest. A guest shot reduced its health to 85. The observer saw the live hogtie, the host released the captive at 75 HP, and the guest who finished it received exactly one kill confirmation.
 - The stand-in's native lasso throw missed. At 5.05 seconds the game confirmed a physical rope attached to both the guest's stand-in and the NPC, and the observer received the correct holder ID. Releasing it removed the rope at both ends and cleared the observer's holder. The combined run recorded 0 alerts across 42 watchdog samples and restored the installed DLL and INI. Local evidence is in `combat-20261204-051121/result.json`.
 
-Next work is Phase 3 in `src/Mod/PosseLoot.cs` and `src/Mod/Law.cs`. Share eligible free-roam loot and add optional witnessed-crime sharing, then verify payout deduplication, opt-in law behavior and the offline suite. Phases 4 and 5 follow.
+## Phase 3 verification
+
+- The offline harness reported `SCORECARD (offline): 10/10 PASSED`, `213 passed, 0 failed` network tests and `15 passed, 0 failed` core tests. The four-player lossy simulation dropped 226 of 4,944 packets. Both Release builds passed with zero warnings and errors.
+- On the Python and built-in relays, two simultaneous earners paid 750 and 325 cents to the same recipient. Retries after a lost acknowledgement paid zero extra. Range, opt-out, stale offers, witness provenance, reconnects and repeated crime reports passed. Both relays also passed with an actual Phase 2 executable in the fourth seat.
+- In the running game, a nearby test partner sent a 25-cent share that credited the native wallet exactly once. The distant partner and sender received zero. The live run restored the installed files and released the port. Local evidence is in `loot-20261204-053045/result.json`.
+- The native corpse and pickup fixtures did not yield a positive wallet change. Natural loot collection, register and safe interactions, and the visible law response to a witnessed crime remain for a gameplay check.
+
+Next work is Phase 4 in `src/Mod/MissionCompanion.cs`, `src/Mod/DownState.cs` and `src/Mod/Waypoints.cs`. Verify local companion appearance restoration, timed revive cancellation, supplies, travel voting and the host's route. Phase 5 covers posse jobs.
