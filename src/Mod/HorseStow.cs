@@ -97,7 +97,7 @@ namespace RDR2Coop.Mod
             if (_seenSeqs.Count >= 256) _seenSeqs.Clear();
             if (!_seenSeqs.Add(key)) return;
 
-            int horse = ResolveMyHorse(me, myMount);
+            int horse = ResolveMyHorse(me, myMount, senderState);
             if (horse == 0)
             {
                 CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (no horse)");
@@ -105,7 +105,8 @@ namespace RDR2Coop.Mod
             }
             if (senderState == null || !HorseStowMsg.WithinRange(senderState.Value.Position, CoopScript.ToNet(Peds.Position(horse))))
             {
-                CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (too far from our horse)");
+                CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (too far from our horse: "
+                                 + (senderState == null ? "no state from them yet" : $"{Vec3.Distance(senderState.Value.Position, CoopScript.ToNet(Peds.Position(horse))):0} m") + ")");
                 return;
             }
             if (_pending.Count >= MaxPending) return;
@@ -382,13 +383,17 @@ namespace RDR2Coop.Mod
             ENTITY.SET_ENTITY_VISIBLE(entity, true);
         }
 
-        static int ResolveMyHorse(int me, int myMount)
+        // The horse they stowed on: the one we ride, else of our horses (last ridden, owned, the game's active one) the
+        // nearest to them. The last ridden alone can be another horse far off (a mission's, a stolen one).
+        static int ResolveMyHorse(int me, int myMount, PlayerState? sender = null)
         {
             if (myMount != 0 && Peds.Exists(myMount)) return myMount;
-            int last = PED._GET_LAST_MOUNT(me);
-            if (last != 0 && Peds.Exists(last)) return last;
-            int owned = PLAYER.GET_MOUNT_OWNED_BY_PLAYER(PLAYER.PLAYER_ID());
-            return owned != 0 && Peds.Exists(owned) ? owned : 0;
+            var mine = new[] { PED._GET_LAST_MOUNT(me), PLAYER.GET_MOUNT_OWNED_BY_PLAYER(PLAYER.PLAYER_ID()), Game.Player.ActiveHorse?.Handle ?? 0 }
+                .Where(h => h != 0 && Peds.Exists(h)).Distinct().ToList();
+            if (mine.Count == 0) return 0;
+            if (sender == null) return mine[0];
+            var at = sender.Value.Position;
+            return mine.OrderBy(h => Vec3.Distance(at, CoopScript.ToNet(Peds.Position(h)))).First();
         }
 
         static void PruneSent()
