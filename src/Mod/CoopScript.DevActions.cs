@@ -125,6 +125,14 @@ namespace RDR2Coop.Mod
                         Log($"dev bridge: hid {n} stand-in(s)");
                         return Done("hidden", n);
                     }
+                case "/world/say":   // a test tool's word to the player at the keyboard (the mod's own feed line)
+                    {
+                        string text = (q.Body != null && q.Body.Length > 0 ? q.Body : q.Q("text", "")).Trim();
+                        if (text.Length == 0) return Bad("text is empty");
+                        if (text.Length > 200) text = text.Substring(0, 200);
+                        Say(text);
+                        return Done("said", text.Length);
+                    }
                 case "/world/fade":   // test aid: the screen black (out=1) or back (out=0), as a mission's scene change does
                     {
                         bool fadeOut = q.Q("out", "1") != "0";
