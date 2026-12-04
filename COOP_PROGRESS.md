@@ -9,7 +9,7 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 | 2 · Combat, aggro, lasso and difficulty | Passed | `bb01aab` |
 | 3 · Loot and shared law | Passed | `5169105` |
 | 4 · Companion identity, revive and team interactions | Offline gate passed | `692a24c` |
-| 5 · Posse jobs | Pending | Pending |
+| 5 · Posse jobs | Offline gate passed | `60e963b` |
 
 ## Phase 0 verification
 
@@ -46,4 +46,10 @@ Work takes place on `feat/true-coop-experience`. The branch starts at `f8eb7ab`,
 - In a two-client relay session, walking out of reach cancelled a revive. The patient stayed down, then recovered 3,032 ms into a second attempt. A tonic transfer moved each inventory by exactly one. The offline bot harness also checks interrupted revives, timing and supplies.
 - The first appearance trial exited RDR2 on a native call before the guest received a role. The corrected build removes the undocumented native from the inspection path. Fourteen focused appearance assertions passed, including the rejection of ambiguous head changes. In-game appearance, exact restoration, kneeling and inventory measurements are pending.
 
-Next work is Phase 5 in `src/Net/PosseJob.cs` and `src/Mod/PosseJobs.cs`. Run the final offline and live scorecards and a two-partner job, revive and reconnect soak.
+## Phase 5 verification
+
+- The standalone network suite reported `218 passed, 0 failed`. The Python relay suite reported `Ran 24 tests` and `OK`. The full offline scorecard passed `10/10`, including both Release targets and all 15 core tests.
+- Both four-player relay simulations ran for 17 seconds and reached four seats. The clean run received 159, 159, 52 and 62 snapshots. The lossy run received 136, 136, 40 and 53 snapshots with 226 of 4,952 packets dropped. Both invited participants received their invitation in each run.
+- The 113 focused job and custody assertions cover six camp-to-sheriff routes, scaled groups, guest requests, delivery of live and dead targets, courier movement and session identity, unilateral disconnects, host changes, story aborts and duplicate payouts. The controlled UDP guest also requested a hideout through the host's normal job receiver.
+
+Next verification is the running game. Exercise companion casting and restoration, a timed assist and supply exchange, `autotest.py --tier live`, then a guest-requested job, revive and reconnect on one relay.
