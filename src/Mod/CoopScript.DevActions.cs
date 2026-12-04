@@ -477,7 +477,14 @@ namespace RDR2Coop.Mod
             int horse = (int)slots[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot];
             bool hasHorse = Peds.Exists(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse));
             j.Key("huntingRabbit").Obj().Key("thread").Num(thread).Key("stage").Num((int)slots[0]);
-            if (hasHorse) j.Key("horse").Vec(ToNet(Peds.Position(horse))).Key("horseHandle").Num(horse);
+            if (hasHorse)
+            {
+                int me = PLAYER.PLAYER_PED_ID();
+                int current = PED.IS_PED_ON_MOUNT(me) && RideDouble.With == 0 ? PED.GET_MOUNT(me) : 0;
+                j.Key("horse").Vec(ToNet(Peds.Position(horse))).Key("horseHandle").Num(horse)
+                    .Key("horseWorldId").Num(_owned.IdOf(horse)).Key("horseModel").Num(ENTITY.GET_ENTITY_MODEL(horse))
+                    .Key("horseIsStandIn").Bool(_horseStow.StandInMount(me, current) == horse);
+            }
             var single = new ulong[1];
             // hunting1's tutorial step, original saddle horse and Hosea in its first companion slot.
             if (ScriptMemory.Read(script, 1406, single) > 0) j.Key("task").Num((int)single[0]);

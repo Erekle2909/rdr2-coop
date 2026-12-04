@@ -1766,6 +1766,7 @@ namespace RDR2Coop.Mod
                 s.Velocity = ToNet(horse.Velocity);
             }
             _ride.Fill(ref s);   // behind a partner on their horse: sent on foot, RidingWith set
+            if (s.Mounted && _link.Roster.Count > 1) _horseStow.PublishedMount = horse.Handle;
             s.Weapon = WeaponInHand(me.Handle);
             s.Health = _partyList.Health(me.Handle, now);
             s.Pose |= Stance.Read(me.Handle, now);

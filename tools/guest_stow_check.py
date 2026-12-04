@@ -45,6 +45,18 @@ def confirmed_shot(notice, owner, sequence, entity):
             and notice.get("text") == f"{sequence} {entity}")
 
 
+def stow_route(state, guest_world):
+    # A guest who joined on foot never saw the mounted snapshot that creates the waiting stand-in.
+    if (state.get("horseIsStandIn") and guest_world.get("hostMountModel") == state["horseModel"]
+            and 0 <= guest_world.get("hostMountAgeMs", -1) <= 600_000):
+        if math.dist(guest_world["hostMountPos"], state["horse"]) > 2:
+            raise RuntimeError("The observed waiting stand-in and the mission horse are in different positions")
+        return "stand-in horse", {}
+    if state.get("horseWorldId") and state.get("horseModel"):
+        return "mirrored world horse", dict(horse=state["horseWorldId"], horseModel=state["horseModel"])
+    raise RuntimeError("The guest has no represented mission horse for the stow")
+
+
 def exact_rabbit(state, target, stage):
     if (state.get("stage") != stage or state.get("thread") != target["thread"]
             or state.get("horseHandle") != target["horseHandle"]):
@@ -163,8 +175,15 @@ def run(bot, seconds, evidence):
     evidence["carryToHorse"] = at_horse
     evidence["beforeStow"] = at_horse["mission"]
     mark = len(bot.events)
-    bot.send(dict(cmd="stow", owner=owner, target=entity))
-    receipt = bot.wait_for("stow", 5, pred=selected, since=mark)
+    bot.send(dict(cmd="world", max=1))
+    world = bot.wait_for("world", 3, since=mark)
+    if not world:
+        raise RuntimeError("Guest world observation unavailable at the mission horse")
+    evidence["guestMount"] = {k: world.get(k) for k in ("hostMountModel", "hostMountPos", "hostMountAgeMs")}
+    evidence["stowRoute"], destination = stow_route(at_horse["mission"], world)
+    mark = len(bot.events)
+    bot.send(dict(cmd="stow", owner=owner, target=entity, **destination))
+    receipt = bot.wait_for("stow", 5, pred=lambda e: selected(e) and e.get("horse") == destination.get("horse", 0), since=mark)
     if not receipt:
         raise RuntimeError("Guest did not issue the stow notice for its carried mission rabbit")
     evidence["stow"] = receipt

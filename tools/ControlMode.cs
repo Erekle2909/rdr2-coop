@@ -9,7 +9,7 @@
 //   aim [x y z | player]           aim at a point or the real player; aim off with {"cmd":"aim","off":true}
 //   shoot target=<npc id>|nearest|hostile [damage=40] [head=false]   hit an NPC of the area owner's world
 //   pickup owner=<host id> target=<npc id>  shoulder the host's dead rabbit within 2 metres
-//   stow owner=<same> target=<same>         send its normal horse stow notice at the horse
+//   stow owner=<same> target=<same> [horse=<world id> horseModel=<model hash>]  stow on the stand-in or a received horse
 //   shootplayer [damage=35]        friendly fire on the real player (both games need [Gameplay] FriendlyFire)
 //   crime                          headshot the nearest calm townsperson (law reacts in the area owner's game)
 //   down | up                      lie downed waiting for a revive / get up
@@ -183,11 +183,17 @@ static class ControlMode
             state.CarryKind = Carry.Shoulder;
         }
 
-        public string Stow(byte owner, ushort id)
+        public string Stow(byte owner, ushort id, ushort horse, uint model, Vec3 pos, long now)
         {
             if (_rabbit == 0 || _owner != owner || id != _rabbit) return null;
+            if (horse != 0)
+            {
+                if (_source != owner || _world == null || now < _worldAt || now - _worldAt > 2000 || id == horse || model == 0) return null;
+                var mount = _world.FirstOrDefault(e => e.Id == horse);
+                if (mount.Id != horse || mount.Dead || mount.Model != model || !(Vec3.Distance(pos, mount.Position) <= 2f)) return null;
+            }
             if (++_stowSeq == 0) _stowSeq++;
-            string notice = HorseStowMsg.Write(_stowSeq, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, _rabbit);
+            string notice = HorseStowMsg.Write(_stowSeq, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, _rabbit, horse);
             Drop();
             return notice;
         }
@@ -229,10 +235,14 @@ static class ControlMode
         uint weapon = 0;
         byte health = 255;
         long lastStatus = 0;
+        uint hostMountModel = 0;
+        Vec3 hostMountPos = default;
+        long hostMountAt = 0;
 
         Action connect = () =>
         {
             rabbit.Reset();
+            hostMountModel = 0;
             link = new ServerLink(name, owner, password, server, port) { Build = "devbot" };
             var l = link;
             l.Joined += () => { rabbit.Reset(); Emit("joined", "id", (int)l.MyId, "host", (int)l.HostId); };
@@ -243,6 +253,12 @@ static class ControlMode
             l.StateReceived += (from, s, t) =>
             {
                 if (from == l.MyId) return;
+                if (from == l.HostId && s.Mounted)
+                {
+                    hostMountModel = s.MountModel;
+                    hostMountPos = s.MountPosition;
+                    hostMountAt = t;
+                }
                 if (other == 0 || other == from) { other = from; otherState = s; }
             };
             l.WorldReceived += (from, w, t) =>
@@ -374,12 +390,17 @@ static class ControlMode
                                 }
                                 else
                                 {
-                                    string notice = rabbit.Stow(giver, item);
+                                    ushort horseId = 0;
+                                    uint horseModel = 0;
+                                    if (c.ContainsKey("horse") && (!ushort.TryParse(S(c, "horse"), out horseId) || horseId == 0
+                                        || !uint.TryParse(S(c, "horseModel"), out horseModel)))
+                                    { Emit("error", "error", "stow needs a valid destination horse id and model"); break; }
+                                    string notice = rabbit.Stow(giver, item, horseId, horseModel, pos, now);
                                     if (notice == null)
-                                    { Emit("error", "error", "stow needs the exact rabbit currently on the shoulder"); break; }
+                                    { Emit("error", "error", "stow needs the held rabbit and the named world horse nearby"); break; }
                                     link.SendNotice(giver, NoticeKind.HorseStow, notice);
                                     link.SendNotice(giver, NoticeKind.HorseStow, notice);
-                                    Emit("stow", "owner", (int)giver, "entity", (int)item);
+                                    Emit("stow", "owner", (int)giver, "entity", (int)item, "horse", (int)horseId);
                                 }
                                 break;
                             }
@@ -404,7 +425,8 @@ static class ControlMode
                                 int max = (int)N(c, "max", 20);
                                 var list = (world ?? new List<EntityState>()).OrderBy(x => Vec3.Distance(x.Position, pos)).Take(max)
                                     .Select(x => $"{{\"id\":{x.Id},\"model\":\"0x{x.Model:X8}\",\"dist\":{F(Vec3.Distance(x.Position, pos))},\"hp\":{x.HealthPct},\"flags\":{Q(x.Flags.ToString())}}}");
-                                Emit("world", "count", world?.Count ?? 0, "npcs", new RawJson("[" + string.Join(",", list) + "]"));
+                                Emit("world", "count", world?.Count ?? 0, "npcs", new RawJson("[" + string.Join(",", list) + "]"),
+                                    "hostMountModel", (long)hostMountModel, "hostMountPos", hostMountPos, "hostMountAgeMs", now - hostMountAt);
                                 break;
                             }
                         case "status": lastStatus = 0; break;

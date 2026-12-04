@@ -42,6 +42,16 @@ class RabbitPickup(unittest.TestCase):
             self.assertFalse(stow.confirmed_shot(dict(receipt, **change), 1, 29, 44))
         self.assertFalse(stow.confirmed_shot(dict(receipt, text="0 44"), 1, 0, 44))
 
+    def test_stow_route_requires_a_real_destination(self):
+        standin = dict(horseIsStandIn=True, horseWorldId=66, horseModel=71, horse=[4, 5, 6])
+        mounted = dict(hostMountModel=71, hostMountPos=[4, 5, 5.5], hostMountAgeMs=1200)
+        self.assertEqual(stow.stow_route(standin, mounted), ("stand-in horse", {}))
+        self.assertEqual(stow.stow_route(standin, {}), ("mirrored world horse", dict(horse=66, horseModel=71)))
+        self.assertEqual(stow.stow_route(dict(standin, horseIsStandIn=False), mounted),
+                         ("mirrored world horse", dict(horse=66, horseModel=71)))
+        with self.assertRaisesRegex(RuntimeError, "no represented mission horse"):
+            stow.stow_route(dict(standin, horseIsStandIn=False, horseWorldId=0), mounted)
+
     def test_walk_to_horse_requires_in_transit_and_arrival_observations(self):
         bot = Mock()
         rows = [dict(id=2, pos=[x, 5, 6], hasState=True, stateSeq=i, heardAgeMs=2, carrying=0xDFB55C81,
@@ -85,13 +95,13 @@ class RabbitPickup(unittest.TestCase):
             entry = {"joined": dict(host=1, id=2), "world": dict(npcs=[dict(model="0xDFB55C81", id=44, dist=8)]),
                      "shot": dict(entity=44, owner=1, sequence=29), "notice": {"from": 1, "kind": "ConfirmedKill", "text": "29 44"},
                      "pickup": dict(entity=44, owner=1, dist=0.5),
-                     "stow": dict(entity=44, owner=1)}[name]
+                     "stow": dict(entity=44, owner=1, horse=67)}[name]
             self.assertTrue(pred is None or pred(entry))
             return entry
 
         def mission():
             rabbit = dict(self.rabbit, dead=stage != 1, stowed=stage == 5, worldId=0 if stage == 5 else 44)
-            return dict(self.state, stage=stage, rabbits=[rabbit])
+            return dict(self.state, stage=stage, rabbits=[rabbit], horseIsStandIn=False, horseWorldId=67, horseModel=80)
 
         def net(method, path):
             nonlocal seq, phase
@@ -112,6 +122,7 @@ class RabbitPickup(unittest.TestCase):
             stow.run(bot, 1, evidence)
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
+        self.assertEqual(evidence["stowRoute"], "mirrored world horse")
         self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])
 
 

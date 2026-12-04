@@ -76,6 +76,13 @@ namespace RDR2Coop.Net
         // A world horse has its own ID. Only the horse the guest actually used can receive the story carcass.
         public static bool MatchesDestination(int? scriptedHorse, int actualHorse) =>
             actualHorse != 0 && scriptedHorse == actualHorse;
+
+        // The guest's stand-in stays where the owner dismounted. A nearby active/saddle horse can be a different animal.
+        public static int StandInMount(int current, int lastRidden, int published)
+        {
+            int ridden = current != 0 ? current : lastRidden;
+            return ridden == published ? ridden : 0;
+        }
     }
 
     public struct GuestRabbitPickup

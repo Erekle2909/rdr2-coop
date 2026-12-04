@@ -60,6 +60,14 @@ static partial class NetTests
         Check(packet != null && HorseStowMsg.Read(packet.Notice.Text, out var msg) && msg.OwnerId == 73 && msg.HorseId == 5,
               "world horse and rabbit identities survive the relay packet");
         int? horse = HuntingRabbitStow.MissionHorse(slots, 7801);
+        Check(HuntingRabbitStow.StandInMount(6201, 6202, 6201) == 6201, "currently ridden and published mission horse");
+        Check(HuntingRabbitStow.StandInMount(0, 6201, 6201) == 6201, "the same published horse waits on dismount");
+        Check(!HuntingRabbitStow.MatchesDestination(horse, HuntingRabbitStow.StandInMount(6202, 6201, 6202)),
+              "riding a stolen horse cannot redirect the stow to the nearby mission horse");
+        Check(!HuntingRabbitStow.MatchesDestination(horse, HuntingRabbitStow.StandInMount(0, 6202, 6202)),
+              "dismounting the stolen horse still identifies its stand-in");
+        Check(HuntingRabbitStow.StandInMount(0, 6201, 6202) == 0 && HuntingRabbitStow.StandInMount(0, 0, 6201) == 0,
+              "a mount changed by the game or a missing last mount supplies no stand-in identity");
         Check(HuntingRabbitStow.MatchesDestination(horse, 6201), "host resolves exact native identities in its own world");
         Check(!HuntingRabbitStow.MatchesDestination(horse, 6202) && !HuntingRabbitStow.MatchesDestination(horse, 0), "another nearby horse or a retired world ID cannot substitute");
         Check(!HuntingRabbitStow.MatchesDestination(HuntingRabbitStow.MissionHorse(slots, 7802), 6201), "ambient rabbit of the same model has no scripted horse");

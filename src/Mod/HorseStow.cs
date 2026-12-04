@@ -51,6 +51,10 @@ namespace RDR2Coop.Mod
         readonly List<PendingStow> _pending = new List<PendingStow>();
         readonly ulong[] _huntSlots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
         GuestRabbitPickup _pickup;
+        internal int PublishedMount { private get; set; }
+
+        internal int StandInMount(int me, int current) =>
+            HuntingRabbitStow.StandInMount(current, current == 0 ? PED._GET_LAST_MOUNT(me) : 0, PublishedMount);
 
         // Entities we stowed on a partner's stand-in horse: kept out of OwnedWorld while waiting
         // for the partner's own horse state to echo back.
@@ -93,7 +97,6 @@ namespace RDR2Coop.Mod
         {
             if (!Visuals.Carrying) return;
             if (!HorseStowMsg.Read(text, out var msg)) return;
-            if (msg.HorseId != 0 && (!link.IAmHost || !missionMember)) return;
             if (!_gates.TryGetValue(from, out var gate)) _gates[from] = gate = new BlastGate();
             if (!gate.Allow(now)) return;
             ulong key = ((ulong)from << 32) | msg.Seq;
@@ -101,26 +104,22 @@ namespace RDR2Coop.Mod
             if (!_seenSeqs.Add(key)) return;
 
             int real = msg.OwnerId != 0 ? ourPed(msg.OwnerId) : 0;
-            int horse = 0;
             int? missionHorse = null;
-            if (mission == "hunting1" && msg.Hash == HuntingRabbitStow.RabbitModel && real != 0 && MissionProbe.GlobalsOk
+            bool huntingRabbit = mission == "hunting1" && msg.Hash == HuntingRabbitStow.RabbitModel && real != 0;
+            if (huntingRabbit && MissionProbe.GlobalsOk
                 && ScriptMemory.Check(ScriptMemory.GameDir()) && ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _huntSlots) > 0)
-            {
                 missionHorse = HuntingRabbitStow.MissionHorse(_huntSlots, real);
-                if (missionHorse.HasValue)
-                {
-                    horse = missionHorse.Value;
-                    if (!Peds.Exists(horse) || !PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse)))
-                    {
-                        CoopScript.Log("horse stow: the rabbit's mission horse is unavailable");
-                        return;
-                    }
-                }
+            int horse;
+            if (msg.HorseId != 0 || missionHorse.HasValue)
+            {
+                horse = msg.HorseId != 0 ? ourPed(msg.HorseId) : StandInMount(me, myMount);
+                if (!link.IAmHost || !missionMember || !HuntingRabbitStow.MatchesDestination(missionHorse, horse)
+                    || !Peds.Exists(horse) || !PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse))
+                    || !Peds.Exists(real) || !ENTITY.IS_ENTITY_DEAD(real) || msg.Kind != HorseStowKind.Dead) return;
             }
-            if (msg.HorseId != 0 && (!HuntingRabbitStow.MatchesDestination(missionHorse, ourPed(msg.HorseId))
-                || !Peds.Exists(real) || !ENTITY.IS_ENTITY_DEAD(real))) return;
-            if (horse == 0) horse = ResolveMyHorse(me, myMount, senderState);
-            if (horse == 0)
+            else if (huntingRabbit) horse = StandInMount(me, myMount);
+            else horse = ResolveMyHorse(me, myMount, senderState);
+            if (!Peds.Exists(horse))
             {
                 CoopScript.Log($"horse stow: ignored {msg.Kind} {msg.Hash:X8} from {link.NameOf(from)} (no horse)");
                 return;
@@ -161,6 +160,7 @@ namespace RDR2Coop.Mod
 
         public void OnRoster(HashSet<byte> ids)
         {
+            if (ids.Count <= 1) PublishedMount = 0;
             foreach (byte id in _gates.Keys.Where(k => !ids.Contains(k)).ToList())
                 _gates.Remove(id);
         }
@@ -503,6 +503,7 @@ namespace RDR2Coop.Mod
 
         public void Clear()
         {
+            PublishedMount = 0;
             foreach (var item in _pending) AbortPending(item);
             _pending.Clear();
             _pickup = default;
