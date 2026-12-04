@@ -196,6 +196,8 @@ static class FakePlayer
                 i += 4; continue;
             }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--crowd" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int cn)) { ParityTest.Crowd = Math.Max(1, Math.Min(250, cn)); i++; continue; }
+            if (rawArgs[i] == "--parity") { ParityTest.On = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
         }
@@ -512,6 +514,7 @@ static class FakePlayer
         while (true)
         {
             long now = clock.ElapsedMilliseconds;
+            if (owner && link.State == LinkState.Connected) ParityTest.Tick(link, now);
             if (maxSeconds > 0 && now >= maxSeconds * 1000L)
             {
                 emitSummary();
@@ -1177,14 +1180,16 @@ static class FakePlayer
                     var a = anchor.Value;
                     npcAngle += 1.4 / 10.0 * 0.05;
                     var list = new List<EntityState>();
-                    int walkerCount = gauntlet || crowd ? 13 : 4;
+                    int walkerCount = gauntlet ? 13 : crowd ? ParityTest.Crowd : 4;
                     for (ushort i = 1; i <= walkerCount; i++)
                     {
                         double t = npcAngle + i * (2 * Math.PI / walkerCount);
+                        float r = crowd && walkerCount > 13 ? 10f + (i % 8) * 8f : 10f;   // --crowd: rings 10-66 m out
                         var vel = new Vec3(-1.4f * (float)Math.Sin(t), 1.4f * (float)Math.Cos(t), 0);
-                        list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
+                        list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + r * (float)Math.Cos(t), a.Y + r * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
+                    if (crowd) ParityTest.Corpse(list, now);
                     bool hostileAlive = !gauntlet && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
                     if (brawl)
                     {
@@ -1700,6 +1705,45 @@ static class WeaponsMode
 }
 
 static class HostAt { public static Vec3? At; public static float Heading; }
+
+// owner crowd --parity: a timeline against the guest's game for the upstream-parity port (from the first world sent).
+//   10-25 s: copy 1 is dead, except one single "alive" snapshot at 15 s (the corpse must not get up), then alive again at 25 s
+//   40-48 s: our pause menu "open" (Pause "1" every second), then "0": the guest pauses, then runs again
+//   60 s:    one Pause "1", then silence: the guest must run again by itself after 3 s
+//   75-81 s: our slow motion x0.40 (SlowMo every 300 ms), then "1.00"
+static class ParityTest
+{
+    public static int Crowd = 13;
+    public static bool On;
+    static long _t0 = -1, _lastPause, _lastSlow;
+    static bool _pauseEnd, _lapseSent, _slowEnd;
+
+    static long T(long now) => _t0 < 0 ? -1 : now - _t0;
+
+    public static void Corpse(List<EntityState> list, long now)
+    {
+        if (!On) return;
+        if (_t0 < 0) { _t0 = now; Console.WriteLine($"{DateTime.Now:HH:mm:ss} parity: timeline starts, {list.Count} people"); }
+        long t = T(now);
+        if (t < 10000 || t >= 25000 || list.Count == 0) return;
+        bool flicker = t >= 15000 && t < 15050;   // one snapshot at 20 Hz
+        if (flicker) Console.WriteLine($"{DateTime.Now:HH:mm:ss} parity: copy 1 alive for one snapshot");
+        var e = list[0];
+        if (!flicker) { e.Flags |= EntityFlags.Dead; e.HealthPct = 0; e.Velocity = new Vec3(0, 0, 0); }
+        list[0] = e;
+    }
+
+    public static void Tick(ServerLink link, long now)
+    {
+        long t = T(now);
+        if (!On || t < 0) return;
+        if (t >= 40000 && t < 48000 && now - _lastPause >= 1000) { _lastPause = now; link.SendNotice(Protocol.Broadcast, NoticeKind.Pause, "1"); }
+        if (t >= 48000 && !_pauseEnd) { _pauseEnd = true; link.SendNotice(Protocol.Broadcast, NoticeKind.Pause, "0"); Console.WriteLine($"{DateTime.Now:HH:mm:ss} parity: pause over"); }
+        if (t >= 60000 && !_lapseSent) { _lapseSent = true; link.SendNotice(Protocol.Broadcast, NoticeKind.Pause, "1"); Console.WriteLine($"{DateTime.Now:HH:mm:ss} parity: one pause word, then silence"); }
+        if (t >= 75000 && t < 81000 && now - _lastSlow >= 300) { _lastSlow = now; link.SendNotice(Protocol.Broadcast, NoticeKind.SlowMo, SlowMoShare.Format(0.4f)); }
+        if (t >= 81000 && !_slowEnd) { _slowEnd = true; link.SendNotice(Protocol.Broadcast, NoticeKind.SlowMo, SlowMoShare.Format(1f)); Console.WriteLine($"{DateTime.Now:HH:mm:ss} parity: slow motion over"); }
+    }
+}
 
 static class ShopMode
 {
