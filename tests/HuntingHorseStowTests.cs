@@ -1,7 +1,49 @@
+using System.Collections.Generic;
+using System.Linq;
 using RDR2Coop.Net;
 
 static partial class NetTests
 {
+    static void HuntingRabbitTransport()
+    {
+        var pins = new HuntingRabbitPins();
+        var slots = new ulong[HuntingRabbitStow.RabbitSlots];
+        slots[0] = 1; slots[1] = 3; slots[2] = 91; slots[26] = 92; slots[50] = 93;
+        var world = new EntityIds();
+        ushort rabbitId = world.IdFor(91, 0);
+        var party = new[] { new Vec3(100, 0, 0) }; // the players walked away from the body in the host's world
+        for (ulong phase = 1; phase <= 3; phase++)
+        {
+            slots[0] = phase;
+            pins.Refresh(243, slots);
+            var candidates = new List<Candidate> { new Candidate { Handle = 94, Dead = true, Position = new Vec3(49, 0, 0) },
+                new Candidate { Handle = 95, Key = true, Position = party[0] } };
+            candidates.AddRange(pins.Handles.Select(h => new Candidate { Handle = h, Dead = true, MissionCarcass = pins.Contains(h) }));
+            var picked = EntitySelector.Pick(candidates, party, 3);
+            Check(picked.Count == 3 && picked.Contains(91) && picked.Contains(92) && picked.Contains(93),
+                  "three mission carcasses retain their places under a saturated snapshot cap");
+            world.KeepOnly(picked, (long)phase * 1000);
+            Check(world.HandleFor(rabbitId) == 91, "active owner ID survives a walk beyond the ordinary corpse radius");
+            Check(!EntitySelector.Pick(candidates, party, 192).Contains(94), "ambient carcass at 51 m remains outside the snapshot");
+        }
+        slots[26] = 77;
+        pins.Refresh(244, slots);
+        Check(pins.Contains(77) && !pins.Contains(92), "retry with a replacement rabbit releases former slot occupant");
+        slots[0] = 5;
+        pins.Refresh(244, slots);
+        Check(pins.Handles.All(h => h == 0), "native transfer phase ended");
+        slots[0] = 3;
+        pins.Refresh(244, slots);
+        pins.Refresh(0, slots);
+        Check(!pins.Contains(91), "stopped hunting1 thread releases all previous pins despite stale slot contents");
+        pins.Refresh(244, slots);
+        pins.Refresh(-1, null);
+        Check(!pins.Contains(93), "failed read releases all pins");
+        slots[1] = 4;
+        pins.Refresh(244, slots);
+        Check(!pins.Contains(91), "wrong native array layout refused");
+    }
+
     static void GuestHuntingHorseStow()
     {
         var held = new GuestRabbitPickup { Owner = 1, Handle = 4501, RabbitId = 73, HeldAt = 10000 };

@@ -1144,6 +1144,7 @@ namespace RDR2Coop.Mod
             bool stageIntro = _link.IAmHost && _party.IsHosting && MissionProbe.InMissionScene
                 && string.Equals(MissionProbe.SceneLabel, "MUD3_INT", StringComparison.OrdinalIgnoreCase);
             bool hostingParty = _link.IAmHost && _party.IsHosting;
+            _owned.UpdateHuntingRabbits(hostingParty && _party.Members.Count > 0 && _missionProbe.Running == "hunting1", now);
             _mud3Rig.Update(hostingParty && (_missionProbe.Intro == "mudtown3" || stageIntro),
                 hostingParty && _missionProbe.Running == "mudtown3", me.Position, now);
             var stageSpots = stageIntro ? _remotes.Values.Select(r => r.Puppet?.SceneStandIn.Anchor)

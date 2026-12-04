@@ -13,6 +13,9 @@ namespace RDR2Coop.Mod
     sealed class OwnedWorld
     {
         readonly EntityIds _ids = new EntityIds();
+        readonly HuntingRabbitPins _huntPins = new HuntingRabbitPins();
+        readonly ulong[] _rabbitSlots = new ulong[HuntingRabbitStow.RabbitSlots];
+        long _nextHuntRead;
         public readonly MudtownBrawl Brawl = new MudtownBrawl();
         readonly int _intervalMs;
         uint _seq;
@@ -60,6 +63,21 @@ namespace RDR2Coop.Mod
 
         public void ForceNext() => _forceNext = true;
 
+        public void UpdateHuntingRabbits(bool active, long now)
+        {
+            if (!active)
+            {
+                if (_nextHuntRead != 0) _huntPins.Refresh(0, null);
+                _nextHuntRead = 0;
+                return;
+            }
+            if (now < _nextHuntRead) return;
+            _nextHuntRead = now + 250;
+            int thread = MissionProbe.GlobalsOk && ScriptMemory.Check(ScriptMemory.GameDir())
+                ? ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.FirstSlot, _rabbitSlots) : 0;
+            _huntPins.Refresh(thread, _rabbitSlots);
+        }
+
         public int LastCandidates { get; private set; }
         public int LastSentPeds { get; private set; }
         public int LastSentVehicles { get; private set; }
@@ -99,7 +117,12 @@ namespace RDR2Coop.Mod
 
             var scanAt = followerPositions.Select(CoopScript.ToGame).Concat(new[] { me.Position }).ToList();
             var candidates = new List<Candidate>();
-            foreach (int h in EntityScan.Peds(scanAt, EntitySelector.Radius))
+            var scanned = EntityScan.Peds(scanAt, EntitySelector.Radius);
+            foreach (int rabbit in _huntPins.Handles)
+                if (rabbit != 0 && !scanned.Contains(rabbit) && Peds.Exists(rabbit) && ENTITY.IS_ENTITY_A_PED(rabbit)
+                    && ENTITY.GET_ENTITY_MODEL(rabbit) == HuntingRabbitStow.RabbitModel && ENTITY.IS_ENTITY_DEAD(rabbit))
+                    scanned.Add(rabbit);
+            foreach (int h in scanned)
             {
                 if (skip.Contains(h) || !Peds.Exists(h) || PED.IS_PED_A_PLAYER(h)) continue;
                 if (Skip.Contains(h) || CompanionSkip.Contains(h) || PosseBountyCarry.IsRetained(h)) continue;   // a remote copy or guest-driven companion
@@ -118,6 +141,7 @@ namespace RDR2Coop.Mod
                     Position = CoopScript.ToNet(Peds.Position(h)),
                     MountHandle = PED.IS_PED_ON_MOUNT(h) ? PED.GET_MOUNT(h) : 0,
                     Dead = dead, Ragdoll = ragdoll, RecentImpact = _impactBurst.Priority(h, now),
+                    MissionCarcass = dead && _huntPins.Contains(h) && ENTITY.GET_ENTITY_MODEL(h) == HuntingRabbitStow.RabbitModel,
                     Hostile = MissionFoe(h, meH, IsHostile(h, meH, followers.Values)),
                     Key = MissionRoles.Known(h) || Cutscenes.HostParts.Contains(h) || PosseJobs.IsActor(h) || PED.IS_PED_IN_COMBAT(h, 0),   // a fight's NPCs go first
                 });
@@ -257,6 +281,7 @@ namespace RDR2Coop.Mod
         // Session over: no loans, no cooldowns (the mirrors' Clear handed any real peds back).
         public void Clear()
         {
+            UpdateHuntingRabbits(false, 0);
             foreach (var guest in _ropeTargets.Keys.ToArray()) EndGuestRope(guest);
             _restraintOrder.Clear(); _cutTargets.Clear(); _partyCaptives.Clear();
             _migration.Clear();

@@ -61,13 +61,14 @@ namespace RDR2Coop.Net
         public const uint RabbitModel = 0xDFB55C81; // A_C_Rabbit_01
         // hunting1's rabbit objective state, its array length, three handles (24 slots per entry), then its horse.
         public const int FirstSlot = 78, HorseSlot = 188;
-        public static int RabbitAt(ulong[] slots, int index) => (int)slots[2 + 24 * index];
+        public const int RabbitCount = 3, RabbitStride = 24, RabbitSlots = 3 + (RabbitCount - 1) * RabbitStride;
+        public static int RabbitAt(ulong[] slots, int index) => (int)slots[2 + RabbitStride * index];
 
         // Null for an unrelated entity or script layout. Zero for a known rabbit whose horse is unavailable.
         public static int? MissionHorse(ulong[] slots, int entity)
         {
-            if (entity == 0 || slots == null || slots.Length <= HorseSlot - FirstSlot || slots[1] != 3) return null;
-            for (int i = 0; i < 3; i++)
+            if (entity == 0 || slots == null || slots.Length <= HorseSlot - FirstSlot || slots[1] != RabbitCount) return null;
+            for (int i = 0; i < RabbitCount; i++)
                 if (RabbitAt(slots, i) == entity) return (int)slots[HorseSlot - FirstSlot];
             return null;
         }
@@ -88,6 +89,25 @@ namespace RDR2Coop.Net
         public bool StillOwns(byte owner, ushort currentRabbitId, long now) =>
             Handle != 0 && Owner == owner && owner != 0 && RabbitId != 0 && RabbitId == currentRabbitId
             && now >= HeldAt && now - HeldAt <= 5000;
+    }
+
+    public sealed class HuntingRabbitPins
+    {
+        readonly int[] _handles = new int[HuntingRabbitStow.RabbitCount];
+        public IReadOnlyList<int> Handles => _handles;
+
+        // hunting1 func_1316 waits for the kill in phases 1/2 and for the transfer in phase 3.
+        // Its native threads can end or replace the rabbit handles on retry.
+        public void Refresh(int thread, ulong[] slots)
+        {
+            bool active = thread > 0 && slots != null && slots.Length >= HuntingRabbitStow.RabbitSlots
+                && slots[1] == HuntingRabbitStow.RabbitCount && slots[0] >= 1 && slots[0] <= 3;
+            for (int i = 0; i < _handles.Length; i++)
+                _handles[i] = active ? HuntingRabbitStow.RabbitAt(slots, i) : 0;
+        }
+
+        public bool Contains(int handle) =>
+            handle != 0 && (_handles[0] == handle || _handles[1] == handle || _handles[2] == handle);
     }
 
     public static class Carry
