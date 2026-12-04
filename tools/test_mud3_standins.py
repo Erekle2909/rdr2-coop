@@ -15,7 +15,7 @@ class StandInObservations(unittest.TestCase):
                 self.assertFalse(sample(dict(peer, stageHidden=True, puppetVisible=False), anchors))
                 self.assertTrue(sample(peer, anchors))
                 for change in (dict(ankleHeight=1.4), dict(puppetFrozen=False), dict(screenX=.5),
-                               dict(puppetVisible=False), dict(puppetPos=[i, 2, 0]), dict(stageHidden=True)):
+                               dict(puppetVisible=False), dict(puppetPos=[i, 2, 0]), dict(stageHidden=True), dict(puppetRigClear=False)):
                     with self.subTest(change=change), self.assertRaises(ValueError):
                         sample(dict(peer, **change), anchors)
 

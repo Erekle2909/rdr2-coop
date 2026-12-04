@@ -103,6 +103,7 @@ namespace RDR2Coop.Mod
         readonly ConversationTest _conversationTest = new ConversationTest();
         readonly SoftsaveProbe _softsave = new SoftsaveProbe();
         readonly Cutscenes _cutscenes = new Cutscenes();
+        readonly Mud3WagonClearance _mud3Rig = new Mud3WagonClearance();
         readonly MissionDialogue _dialogue = new MissionDialogue();
         readonly MissionObjectives _objectives = new MissionObjectives();
         readonly MissionRoles _missionRoles = new MissionRoles();
@@ -1142,6 +1143,9 @@ namespace RDR2Coop.Mod
             var puppets = new Dictionary<byte, Puppet>();
             bool stageIntro = _link.IAmHost && _party.IsHosting && MissionProbe.InMissionScene
                 && string.Equals(MissionProbe.SceneLabel, "MUD3_INT", StringComparison.OrdinalIgnoreCase);
+            bool hostingParty = _link.IAmHost && _party.IsHosting;
+            _mud3Rig.Update(hostingParty && (_missionProbe.Intro == "mudtown3" || stageIntro),
+                hostingParty && _missionProbe.Running == "mudtown3", me.Position, now);
             var stageSpots = stageIntro ? _remotes.Values.Select(r => r.Puppet?.SceneStandIn.Anchor)
                 .Where(at => at.HasValue).Select(at => at.Value).ToList() : null;
             foreach (var kv in _remotes)
@@ -1151,7 +1155,11 @@ namespace RDR2Coop.Mod
                 bool stagePartner = stageIntro && _party.Members.Contains(kv.Key) && !MissionCompanion.Playing.Contains(kv.Key);
                 if ((stageIntro || r.Puppet?.SceneStandIn.Active == true) && MissionProbe.InMissionScene && r.Puppet != null && r.Puppet.Exists)
                     scripted |= ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(r.Puppet.Handle, MissionProbe.Scene);
-                if (!stagePartner || scripted) r.Puppet?.LeaveHostScene(scripted);
+                if (r.Puppet != null && r.Puppet.Exists)
+                {
+                    if (!scripted) _mud3Rig.Protect(r.Puppet.Handle);
+                    if ((!stagePartner || scripted) && !r.Puppet.LeaveHostScene(scripted, _mud3Rig, kv.Key, now)) continue;
+                }
                 if (r.Puppet != null && r.Puppet.RopeTarget != 0 && (scripted || Cutscenes.Active || MissionProbe.InMissionScene))
                     r.Puppet.EndLasso(r.Puppet.RopeTarget, false);
                 if (scripted)
@@ -1191,6 +1199,38 @@ namespace RDR2Coop.Mod
                 }
                 Blips.Remove(ref r.FarBlip);   // close enough: the puppet carries their marker
                 var st = r.Interp.Sample(now);
+                if (_mud3Rig.Active && !stagePartner && st.VehicleId == 0 && (st.Flags & StateFlags.Mounted) == 0)
+                {
+                    // The guest's true marker position still reaches MissionAssist. On the host only,
+                    // place their on-foot stand-in outside the wagon before the rig spawns or takes over.
+                    var requested = ToGame(st.Position);
+                    var safe = _mud3Rig.SafePosition(requested, kv.Key, r.Puppet?.Handle ?? 0);
+                    if (!safe.HasValue)
+                    {
+                        if (r.Puppet != null && r.Puppet.Exists && !_mud3Rig.Clear(r.Puppet.Position)
+                            && !PED.IS_PED_ON_MOUNT(r.Puppet.Handle) && !PED.IS_PED_IN_ANY_VEHICLE(r.Puppet.Handle, false))
+                        {
+                            ENTITY.SET_ENTITY_COLLISION(r.Puppet.Handle, false, true);
+                            r.Puppet.Delete();
+                            r.Puppet = null;
+                        }
+                        continue;
+                    }
+                    if (safe.Value.DistanceTo(requested) > .05f)
+                    {
+                        st.Position = ToNet(safe.Value);
+                        st.Velocity = new Vec3();
+                    }
+                    if (r.Puppet != null && r.Puppet.Exists && !_mud3Rig.Clear(r.Puppet.Position)
+                        && !PED.IS_PED_ON_MOUNT(r.Puppet.Handle) && !PED.IS_PED_IN_ANY_VEHICLE(r.Puppet.Handle, false))
+                        ENTITY.SET_ENTITY_COORDS(r.Puppet.Handle, safe.Value, false, false, false, false);
+                }
+                if (stagePartner && (r.Puppet == null || !r.Puppet.Exists) && !_mud3Rig.Clear(ToGame(st.Position)))
+                {
+                    var safe = _mud3Rig.SafePosition(ToGame(st.Position), kv.Key, 0);
+                    if (!safe.HasValue) continue;
+                    st.Position = ToNet(safe.Value);
+                }
                 if (r.Puppet == null || !r.Puppet.Exists || (!r.Puppet.SceneStandIn.Active && r.Puppet.PedModel != st.PedModel))
                 {
                     Trace($"puppet {kv.Key}: spawn");
@@ -1200,10 +1240,11 @@ namespace RDR2Coop.Mod
                     r.AppliedWeapon = 0;
                     r.WeaponTrying = 0;   // a new stand-in gets the fast tries again
                     if (r.Puppet == null) continue;   // model still streaming; try next tick
+                    _mud3Rig.Protect(r.Puppet.Handle);
                 }
                 if (stagePartner)
                 {
-                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, now, stageSpots);
+                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, now, stageSpots, _mud3Rig);
                     continue;
                 }
                 // Their clothes, once we have them (only for the same model).

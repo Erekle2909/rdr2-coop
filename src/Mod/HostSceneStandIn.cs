@@ -39,11 +39,15 @@ namespace RDR2Coop.Mod
             return MISC.GET_GROUND_Z_FOR_3D_COORD(ankle.X, ankle.Y, ankle.Z + .5f, &ground, false) ? ankle.Z - ground : (float?)null;
         }
 
-        public void Hold(int ped, int host, int scene, byte seat, long now, List<Vector3> spots)
+        public void Hold(int ped, int host, int scene, byte seat, long now, List<Vector3> spots, Mud3WagonClearance rig)
         {
             if (_scene != scene || _actor != ped)
             {
-                Release();
+                // A camera/scene replacement may keep the same stand-in. Never re-enable
+                // collisions briefly while switching scenes or moving to a new mark.
+                _anchored = false;
+                Anchor = null;
+                _nextTry = 0;
                 _actor = ped;
                 _scene = scene;
                 _foot = ENTITY.GET_ENTITY_BONE_INDEX_BY_NAME(ped, "SKEL_L_Foot");
@@ -52,11 +56,23 @@ namespace RDR2Coop.Mod
             }
             bool free = !PED.IS_PED_ON_MOUNT(ped) && !PED.IS_PED_IN_ANY_VEHICLE(ped, false) && !ENTITY.IS_ENTITY_ATTACHED(ped)
                 && !ENTITY.IS_ENTITY_DEAD(ped) && !PED.IS_PED_RAGDOLL(ped);
+            if (free && !_collisionOff && !ENTITY.GET_ENTITY_COLLISION_DISABLED(ped))
+            {
+                ENTITY.SET_ENTITY_COLLISION(ped, false, true);
+                _collisionOff = true;
+            }
+            if (_anchored && !rig.Clear(Peds.Position(ped)))
+            {
+                // The real wagon/actors can move during a cut. Hide before relocating.
+                ENTITY.SET_ENTITY_VISIBLE(ped, false);
+                _anchored = false;
+                Anchor = null;
+            }
             if (!_anchored && free && _foot >= 0 && now >= _nextTry)
             {
                 _nextTry = now + 750;
                 var spot = LandingSpot.Near(Peds.Position(host), ENTITY.GET_ENTITY_HEADING(host), seat, ped,
-                    point => AtEdge(point) && !spots.Exists(other => other.DistanceTo(point) < 1.2f));
+                    point => AtEdge(point) && rig.Clear(point) && !spots.Exists(other => other.DistanceTo(point) < 1.2f), true);
                 if (spot.HasValue && (_froze || !ENTITY._IS_ENTITY_FROZEN(ped)))
                 {
                     TASK.CLEAR_PED_TASKS_IMMEDIATELY(ped, false, true);
@@ -80,11 +96,6 @@ namespace RDR2Coop.Mod
                 ENTITY.FREEZE_ENTITY_POSITION(ped, true);
                 _froze = true;
             }
-            if (_froze && !_collisionOff && !ENTITY.GET_ENTITY_COLLISION_DISABLED(ped))
-            {
-                ENTITY.SET_ENTITY_COLLISION(ped, false, true);
-                _collisionOff = true;
-            }
             bool show = false;
             if (_anchored && free && AnkleHeight() is float gap && CutsceneEdge.Grounded(gap))
             {
@@ -95,10 +106,26 @@ namespace RDR2Coop.Mod
             if (ENTITY.IS_ENTITY_VISIBLE(ped) != show) ENTITY.SET_ENTITY_VISIBLE(ped, show);
         }
 
-        public void Release(bool inCast = false)
+        public bool Release(bool inCast, Mud3WagonClearance rig, byte seat, long now)
         {
             if (Active && Peds.Exists(_actor))
             {
+                var here = Peds.Position(_actor);
+                if (_collisionOff)
+                {
+                    if (now < _retryRelease) return false;
+                    _retryRelease = now + 300;
+                    var clear = rig.ReleaseSpace(_actor, here);
+                    if (!clear(here))
+                    {
+                        if (_froze && inCast) { ENTITY.FREEZE_ENTITY_POSITION(_actor, false); _froze = false; }
+                        if (inCast) return false;
+                        var safe = rig.SafePosition(here, seat, _actor, clear);
+                        if (!safe.HasValue) return false;
+                        ENTITY.SET_ENTITY_COORDS(_actor, safe.Value, false, false, false, false);
+                        if (!clear(Peds.Position(_actor))) return false;
+                    }
+                }
                 if (_froze) ENTITY.FREEZE_ENTITY_POSITION(_actor, false);
                 if (_collisionOff) ENTITY.SET_ENTITY_COLLISION(_actor, true, true);
                 if (!inCast) ENTITY.RESET_ENTITY_ALPHA(_actor);
@@ -109,6 +136,10 @@ namespace RDR2Coop.Mod
             _anchored = _froze = _collisionOff = Hidden = false;
             Anchor = null;
             _nextTry = 0;
+            _retryRelease = 0;
+            return true;
         }
+
+        long _retryRelease;
     }
 }

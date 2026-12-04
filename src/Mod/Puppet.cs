@@ -41,12 +41,13 @@ namespace RDR2Coop.Mod
         public bool Exists => Peds.Exists(_ped);
         public readonly HostSceneStandIn SceneStandIn = new HostSceneStandIn();
 
-        public void LeaveHostScene(bool inCast)
+        public bool LeaveHostScene(bool inCast, Mud3WagonClearance rig, byte seat, long now)
         {
-            if (!SceneStandIn.Active) return;
-            SceneStandIn.Release(inCast);
+            if (!SceneStandIn.Active) return true;
+            if (!SceneStandIn.Release(inCast, rig, seat, now)) return false;
             _lastTaskMs = 0;
             _standing = false;
+            return true;
         }
         public Vector3 Position => Peds.Position(_ped);
 
@@ -462,7 +463,6 @@ namespace RDR2Coop.Mod
 
         public void Delete()
         {
-            SceneStandIn.Release();
             EndLasso(_rope.Target);
             Carried.Delete();
             Blips.Remove(ref _threatBlip);

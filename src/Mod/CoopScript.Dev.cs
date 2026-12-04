@@ -351,6 +351,9 @@ namespace RDR2Coop.Mod
                 .Key("myId").Num(_link?.MyId ?? 0).Key("hostId").Num(_link?.HostId ?? 0);
             j.Key("hostScene").Str(_link?.IAmHost == true && MissionProbe.InMissionScene ? MissionProbe.SceneLabel : null)
                 .Key("sceneHandle").Num(MissionProbe.InMissionScene ? MissionProbe.Scene : 0);
+            if (_mud3Rig.Active && Peds.Exists(_mud3Rig.WagonHandle))
+                j.Key("mud3Wagon").Obj().Key("handle").Num(_mud3Rig.WagonHandle).Key("pos").Vec(ToNet(Peds.Position(_mud3Rig.WagonHandle)))
+                    .Key("roll").Num(ENTITY.GET_ENTITY_ROLL(_mud3Rig.WagonHandle)).Key("upsideDown").Bool(ENTITY.IS_ENTITY_UPSIDEDOWN(_mud3Rig.WagonHandle)).End();
             if (_link != null)
                 j.Key("packets").Obj().Key("in").Num(_link.PacketsIn).Key("out").Num(_link.PacketsOut)
                  .Key("bytesIn").Num(_link.BytesIn).Key("bytesOut").Num(_link.BytesOut).End();
@@ -371,6 +374,7 @@ namespace RDR2Coop.Mod
                         if (has)   // what the eye gets: a stand-in can exist and still be unseen (the beta.22 vanished guest)
                         {
                             int ph = r.Puppet.Handle;
+                            if (_mud3Rig.Active) j.Key("puppetRigClear").Bool(_mud3Rig.Clear(r.Puppet.Position));
                             j.Key("puppetPos").Vec(ToNet(r.Puppet.Position)).Key("puppetFrozen").Bool(ENTITY._IS_ENTITY_FROZEN(ph))
                              .Key("sceneStaged").Bool(r.Puppet.SceneStandIn.Active).Key("stageHidden").Bool(r.Puppet.SceneStandIn.Hidden);
                             if (r.Puppet.SceneStandIn.Active)

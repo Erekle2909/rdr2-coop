@@ -16,11 +16,12 @@ namespace RDR2Coop.Mod
 
         /// <summary>The first clear spot round the host (feet height), or null when none (collision not loaded yet,
         /// or a cramped place: the caller falls back).</summary>
-        public static Vector3? Near(Vector3 host, float heading, byte slot, int ignore, System.Func<Vector3, bool> accept = null)
+        public static Vector3? Near(Vector3 host, float heading, byte slot, int ignore, System.Func<Vector3, bool> accept = null,
+            bool wide = false, bool requireClearPath = true)
         {
             float hostFloor = Down(host.X, host.Y, host.Z + 0.5f, host.Z - 3f, 1, ignore) ?? host.Z - 1f;
             var anchor = new Vec3(host.X, host.Y, host.Z);
-            foreach (var o in Landing.Offsets(slot))
+            foreach (var o in Landing.Offsets(slot, wide))
             {
                 var p = Landing.At(anchor, heading, o);
                 if (accept != null && !accept(new Vector3(p.X, p.Y, hostFloor))) continue;
@@ -33,7 +34,7 @@ namespace RDR2Coop.Mod
                     if (Down(p.X + dx, p.Y + dy, top, floor.Value - 0.3f, Solid, ignore) is float f && f > floor.Value + Landing.MaxRise) { clear = false; break; }
                 if (!clear) continue;
                 float mid = hostFloor + 1f;
-                if (Hits(host.X, host.Y, mid, p.X, p.Y, mid, Walls, ignore)) continue;   // a wall, a wagon or a tree between
+                if (requireClearPath && Hits(host.X, host.Y, mid, p.X, p.Y, mid, Walls, ignore)) continue;
                 var point = new Vector3(p.X, p.Y, floor.Value);
                 if (accept == null || accept(point)) return point;
             }

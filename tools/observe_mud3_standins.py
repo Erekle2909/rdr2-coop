@@ -21,6 +21,8 @@ def sample(row, anchors):
         return False
     if not visible(row) or row.get("puppetFrozen") is not True:
         raise ValueError("Visible stand-in is missing or unfrozen")
+    if row.get("puppetRigClear") is False:
+        raise ValueError("Visible stand-in overlaps the wagon, harness or cast")
     if not -.081 <= row.get("ankleHeight", 99) <= .221:
         raise ValueError("Visible stand-in has no verified footing")
     x, y = row.get("screenX", -1), row.get("screenY", -1)
@@ -55,7 +57,7 @@ def observe(players, seconds, evidence):
                 evidence["baseline"] = baseline
             if scene != net["sceneHandle"]:
                 raise ValueError("Native scene handle changed during observation")
-            evidence["samples"].append(dict(t=round(now - first_seen, 3), scene=scene, peers=list(peers.values())))
+            evidence["samples"].append(dict(t=round(now - first_seen, 3), scene=scene, peers=list(peers.values()), wagon=net.get("mud3Wagon")))
             for i, row in peers.items():
                 if row["puppet"] != baseline[i]:
                     raise ValueError("Guest or stand-in identity changed")
@@ -70,7 +72,7 @@ def observe(players, seconds, evidence):
             if elapsed > 2:
                 raise ValueError("Could not verify visible, unfrozen partners within two seconds")
             if all(i in peers and peers[i].get("puppet") == h and visible(peers[i]) and peers[i].get("puppetFrozen") is False
-                   and peers[i].get("sceneStaged") is False for i, h in baseline.items()):
+                   and peers[i].get("sceneStaged") is False and peers[i].get("puppetRigClear") is not False for i, h in baseline.items()):
                 evidence.update(restoredAfterSeconds=round(elapsed, 3), visibleEdgeSamples=shown)
                 if any(shown.get(i, 0) < 3 for i in baseline):
                     raise ValueError("Safe hiding or too few visible samples to prove every partner stood at the edge")
