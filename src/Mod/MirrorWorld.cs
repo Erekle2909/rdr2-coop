@@ -1610,6 +1610,8 @@ namespace RDR2Coop.Mod
         }
 
         public int Count => _mirrors.Count;
+        internal int HiddenCount => _hidden.Count;
+        internal int AdvertisedCount => _lastStates.Count;
         public bool Empty => _mirrors.Count == 0 && _vehicles.Count == 0 && _trains.Count == 0 && _hidden.Count == 0;
 
         // After a tick gap (pause menu, alt-tab, loading): a model asked for just before

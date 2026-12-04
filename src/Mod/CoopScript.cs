@@ -21,7 +21,7 @@ using Screen = RDR2.UI.Screen;
 
 namespace RDR2Coop.Mod
 {
-    public class CoopScript : Script
+    public partial class CoopScript : Script
     {
         sealed class Remote
         {
@@ -165,6 +165,8 @@ namespace RDR2Coop.Mod
             if (!File.Exists(iniPath)) iniPath = Path.Combine(BaseDirectory, "..", "scripts", "RDR2Coop.ini");   // our .NET 9 loader: the DLL is in RDR2Coop\, the settings stay in scripts\
             if (!File.Exists(iniPath)) Log("settings file not found next to the game or in scripts\\; using defaults");
             var ini = Ini.Load(iniPath);
+            _watchdogEnabled = ini.Get("Testing", "Watchdog", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+            _testBridge.Configure(ini.Get("Testing", "DevBridge", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase));
             _iniPath = iniPath;
             string name = ini.Get("Coop", "Name", Environment.UserName);
             string server = ini.Get("Coop", "Server", "127.0.0.1");
@@ -774,6 +776,7 @@ namespace RDR2Coop.Mod
                 foreach (var bm in _bubbleMirrors.Values) bm.AfterGap();
             }
             _missionProbe.Tick(now);
+            if (_watchdogEnabled && now >= _nextWatchdogMs) SampleWatchdog(now);
             if (_goToMission.Length > 0) GoToMission();
             _testBridge.Tick(now,
                 () => new TestBridge.Snapshot
@@ -790,7 +793,7 @@ namespace RDR2Coop.Mod
                     IsDown = _down.IsDown,
                 },
                 m => { _goToMission = m; GoToMission(); },
-                TravelTo);
+                TravelTo, DeveloperQuery);
             _missionRoles.Tick(now);
             _missionRec?.Tick(now, h => _remotes.Values.Any(r => r.Puppet != null && r.Puppet.Handle == h) ? "partner" : null);
             _missionBlock.Tick(!Sync.OwnMissionsAsGuest && _link != null && _link.State == LinkState.Connected && !_link.IAmHost, now);
@@ -1743,6 +1746,7 @@ namespace RDR2Coop.Mod
 
         void OnAborted(object sender, EventArgs e)
         {
+            _testBridge.Close();
             _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
             PickList.Close();
             _logs?.OnStop();
@@ -1815,7 +1819,7 @@ namespace RDR2Coop.Mod
         }
 
         // Testing aid: there in one go, horse and all, on the ground.
-        static unsafe void TravelTo(Vector3 at, string name)
+        internal static unsafe void TravelTo(Vector3 at, string name)
         {
             var me = Game.Player.Character;
             int mover = RideDouble.Mover(me);

@@ -21,6 +21,21 @@ namespace RDR2Coop.Mod
         static readonly string StatusPath = Path.Combine("scripts", "RDR2Coop.status.json");
 
         long _nextPollMs;
+        DevHttpBridge _http;
+
+        public void Configure(bool enable)
+        {
+            Close();
+            if (!enable) return;
+            try { _http = DevHttpBridge.Start(); }
+            catch (Exception e) { CoopScript.Log("dev bridge: listener could not start: " + e.Message); }
+        }
+
+        public void Close()
+        {
+            _http?.Dispose();
+            _http = null;
+        }
 
         /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short
         /// fall), as the local game does in a fight. Set by CoopScript; returns a line for the log.</summary>
@@ -48,8 +63,10 @@ namespace RDR2Coop.Mod
             public bool IsDown;
         }
 
-        public void Tick(long now, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo)
+        public void Tick(long now, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo,
+                         Func<DevHttpRequest, DevHttpReply> developerQuery)
         {
+            _http?.Pump(request => request.Path == "/state" ? new DevHttpReply(200, FormatStatus(getSnapshot())) : developerQuery(request));
             if (now < _nextPollMs) return;
             _nextPollMs = now + PollEveryMs;
             if (!File.Exists(CmdPath)) return;
@@ -190,7 +207,7 @@ namespace RDR2Coop.Mod
             CoopScript.Log("test bridge: healed player");
         }
 
-        static void WriteStatus(Snapshot s)
+        static string FormatStatus(Snapshot s)
         {
             var me = Game.Player.Character;
             bool hasMe = me != null && me.Exists();
@@ -233,14 +250,18 @@ namespace RDR2Coop.Mod
             }
             else sb.Append("null\n");
             sb.Append("}\n");
+            return sb.ToString();
+        }
 
+        static void WriteStatus(Snapshot s)
+        {
             string tmp = StatusPath + ".tmp";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(tmp, FormatStatus(s), new UTF8Encoding(false));
             File.Copy(tmp, StatusPath, true);
             try { File.Delete(tmp); } catch (Exception) { }
         }
 
-        static string JsonStr(string v)
+        internal static string JsonStr(string v)
         {
             if (v == null) return "null";
             var sb = new StringBuilder(v.Length + 2);

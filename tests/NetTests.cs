@@ -13,8 +13,11 @@ static class NetTests
 
     static int Main()
     {
+        Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
+        Run("watchdog alerts on sustained stalls, drift, growing pools and leaked guards", () => CoopWatchdogTests.Run(Check));
         Run("save guard: which profile folder; a player with no save yet is guarded empty, not kept out", SaveGuardProfiles);
         Run("state packet round trip", StateRoundTrip);
         Run("garbage and truncated packets are ignored", RejectsGarbage);
