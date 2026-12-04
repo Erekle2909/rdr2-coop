@@ -129,6 +129,7 @@ static partial class NetTests
         Run("cutscene notice: round trip, the host as @, odd lines and names dropped, end, 1x rate and fast send", CutsceneNotice);
         Run("cutscene notices stay in host order across retries and mixed versions", CutsceneOrder);
         Run("cutscene startup overlaps asset streaming and cast arrival", () => CutsceneStartupTests.Run(Check));
+        Run("cutscene end survives loss of both initial notices", () => CutsceneEndTests.Run(Check));
         Run("cutscene cast: complete cast bound, incomplete non-host cast falls back to native actors and suppresses copies", CutsceneCastPlan);
         Run("mission map: entries, ranges, roles and cutscene names parsed, odd entries dropped; the table has mudtown3", MissionMapParsed);
         Run("relay: a dropped host who prefers hosting gets the role back on rejoin, not on a first join", RelayPreferHostRejoin);
