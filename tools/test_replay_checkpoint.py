@@ -12,20 +12,26 @@ class SkipCheckpointTest(unittest.TestCase):
         self.failed = False
         self.attempt = 0
         self.destination = 2
+        self.serial = 1
+        self.absent_on = set()
+        self.party = dict(role="host", players=2, partyHost=True, partyMembers=[2], partyId=9, myId=1, hostId=1)
         self.requests = []
         self.guest = Mock()
-        self.guest.wait_for.return_value = {"id": 2}
+        self.guest.wait_for.return_value = {"id": 2, "host": 1}
+
+    def running(self):
+        return None if self.failed and self.attempt in self.absent_on else "hunting1"
 
     def game(self, method, path, deadline):
         self.requests.append((method, path))
         if path == "/state":
-            return dict(mission=dict(running="hunting1", checkpoint=self.cp),
-                        session=dict(role="host", players=2), player=dict(control=True, dead=False, down=False),
+            return dict(mission=dict(running=self.running(), checkpoint=self.cp, checkpointSerial=self.serial),
+                        session=self.party, player=dict(control=True, dead=False, down=False),
                         screen=dict(fadedOut=False, loading=False))
         if path == "/net":
             return dict(roster=[dict(id=2, downed=True)])
         if path == "/mission/story":
-            value = {"failScreen": self.failed}
+            value = {"failScreen": self.failed, "running": self.running(), "replay": {"name": "hunting1"}}
             if self.failed:
                 value["failChoices"] = dict(message=self.attempt, skip=self.attempt >= 3, nextCheckpoint=self.destination)
             return value
@@ -34,16 +40,23 @@ class SkipCheckpointTest(unittest.TestCase):
             self.attempt += 1
         elif path == "/mission/retry-checkpoint":
             self.failed = False
+            self.serial += 1
         else:
             self.fail(f"unexpected call {method} {path}")
 
-    def press(self, mission, out, cp, choices, deadline):
-        self.assertEqual((mission, cp, choices["nextCheckpoint"]), ("hunting1", 1, 2))
-        self.failed, self.cp = False, 2
+    def press(self, action, out, cp, verify, deadline):
+        self.assertEqual(cp, 1)
+        verify()
+        self.failed = False
+        if action == "Skip":
+            self.cp = self.destination
+        else:
+            self.assertEqual(action, "Retry")
+            self.serial += 1
 
     def run_fixture(self, press):
         rows = []
-        with patch.object(fixture, "call", side_effect=self.game), patch.object(fixture, "press_skip", side_effect=press):
+        with patch.object(fixture, "call", side_effect=self.game), patch.object(fixture, "press_button", side_effect=press):
             fixture.skip_offered_checkpoint(self.guest, "hunting1", 1, 2, Path("."), lambda **fields: rows.append(fields))
         return rows
 
@@ -52,6 +65,35 @@ class SkipCheckpointTest(unittest.TestCase):
         self.assertEqual([r["failure"] for r in rows if "offered" in r], [1, 2, 3])
         self.assertEqual(self.requests.count(("POST", "/mission/retry-checkpoint")), 2)
         self.assertEqual(rows[-1]["restoredCheckpoint"], 2)
+        self.assertEqual([r["restoredSerial"] for r in rows if "retriedCheckpoint" in r], [2, 3])
+
+    def test_native_thread_ends_while_its_fail_offer_is_still_open(self):
+        self.absent_on = {1, 3}
+        rows = self.run_fixture(self.press)
+        self.assertEqual([r["runningOnOffer"] for r in rows if "offered" in r], [None, "hunting1", None])
+        self.assertEqual(self.requests.count(("POST", "/mission/retry-checkpoint")), 1)
+        self.assertEqual(rows[-1]["restoredCheckpoint"], 2)
+
+    def test_party_replaced_while_reading_skip_button(self):
+        def change_party(action, out, cp, verify, deadline):
+            self.party["partyId"] = 10
+            verify()
+        with self.assertRaisesRegex(RuntimeError, "Expected duo host 1, guest 2, party 9"):
+            self.run_fixture(change_party)
+
+    def test_another_offer_replaces_the_verified_message_before_click(self):
+        def change_message(action, out, cp, verify, deadline):
+            self.attempt += 1
+            verify()
+        with self.assertRaisesRegex(RuntimeError, "Native fail offer changed"):
+            self.run_fixture(change_message)
+
+    def test_another_mission_takes_over_fail_screen(self):
+        def change_mission(action, out, cp, verify, deadline):
+            self.running = lambda: "mudtown3"
+            verify()
+        with self.assertRaisesRegex(RuntimeError, "observed mission='mudtown3'"):
+            self.run_fixture(change_mission)
 
     def test_unexpected_skip_would_pass_the_test_objective(self):
         self.destination = 4
