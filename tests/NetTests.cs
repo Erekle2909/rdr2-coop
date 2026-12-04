@@ -2405,6 +2405,20 @@ static partial class NetTests
         Check(f.Count == 2 && f[0] == "Playit/tunnel: woody-sensing.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
         Check(JoinAddress.ForFriends("", null, "86.1.2.3", 27460).Single() == "internet: 86.1.2.3:27460", "only the opened port");
         Check(JoinAddress.ForFriends("not an address!", null, null, 27460).Count == 0, "a junk ShareAddress is left out");
+        // F10 menu "Invite friends" and the status note (beta.20's notes box cut notes at 90 letters, hiding the addresses).
+        var inv = new System.Collections.Generic.List<string> { "Playit/tunnel: abcdefgh-ijklmnop.gl.at.ply.gg:12345", "Tailscale: 100.80.1.2:27460", "direct (no Playit needed): 86.1.2.3:51000", "internet: [2001:db8::1]:27460" };
+        Check(JoinAddress.AddressOf(inv[0]) == "abcdefgh-ijklmnop.gl.at.ply.gg:12345" && JoinAddress.AddressOf(inv[2]) == "86.1.2.3:51000"
+              && JoinAddress.AddressOf(inv[3]) == "[2001:db8::1]:27460" && JoinAddress.AddressOf("1.2.3.4:5") == "1.2.3.4:5", "address of a friends-list entry");
+        Check(JoinAddress.InviteNote(null) == null && JoinAddress.InviteNote(new System.Collections.Generic.List<string>()) == null, "no invite note without addresses");
+        string invNote = JoinAddress.InviteNote(inv);
+        Check(FeedLines.Clean(invNote) == invNote && invNote.Contains("abcdefgh-ijklmnop.gl.at.ply.gg:12345") && invNote.Contains("+3 more"), "invite note fits the notes box whole: " + invNote);
+        Check(JoinAddress.InviteNote(new System.Collections.Generic.List<string> { inv[2] }) == "Friends join: 86.1.2.3:51000 (F10 twice: Invite friends)", "one address");
+        Check(JoinAddress.InviteLabel(inv) == "Invite friends: abcdefgh-ijklmnop.gl.at.ply.gg:12345" && JoinAddress.InviteLabel(null).StartsWith("Invite friends")
+              && JoinAddress.InviteLabel(new System.Collections.Generic.List<string> { "x: " + new string('a', 60) + ".ply.gg:1" }) == "Invite friends", "invite row label");
+        string invHelp = JoinAddress.InviteHelp(inv);
+        Check(inv.All(e => invHelp.Contains(e)) && invHelp.Contains("F10 twice") && invHelp.Contains("password"), "invite help lists every address and how to join");
+        Check(JoinAddress.InviteHelp(null).Contains("Playit") && JoinAddress.InviteHelp(null).Contains("Games tab"), "invite help with no address says what to do");
+        Check(inv.All(e => JoinAddress.TrySplit(JoinAddress.AddressOf(e), 27460, out _, out _)), "every invite address is one the F search joins");
         // Playit gives each tunnel its own public port: a Playit name on the game's port is the local port copied by mistake.
         Check(JoinAddress.PlayitPortNote("example.tun.ply.gg", 27460) is string pn && pn.Contains("name.ply.gg:12345") && pn.Length < 160, "playit name on 27460: said, short");
         Check(JoinAddress.PlayitPortNote("x.at.ply.gg", 27502) == null && JoinAddress.PlayitPortNote("100.80.1.2", 27460) == null

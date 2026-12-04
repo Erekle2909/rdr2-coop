@@ -65,6 +65,7 @@ namespace RDR2Coop.Mod
         readonly Dictionary<byte, Remote> _remotes = new Dictionary<byte, Remote>();
         ServerLink _link;
         BuiltInServer _builtIn;
+        int _inviteCopiedAt = Environment.TickCount - 60000;   // when "Invite friends" last put the address on the clipboard
         ServerBrowser _browser;
         Updater _updater;
         string _updatedNotice;
@@ -242,6 +243,14 @@ namespace RDR2Coop.Mod
                                          () => _link != null && _link.IAmHost ? (_party.IsHosting ? "Mission party: on (switch off)" : "Mission party: off (switch on)") : null,
                                          () => _party.Toggle(_link), _browserKey != Keys.None ? _browserKey : _statusKey,
                                          () => _updater?.MenuLabel, () => { if (_updater?.IsInstalled == true && _browser.IsOpen) _browser.Toggle(); _updater?.Begin(); });
+            // First on the Session tab: how friends get in. beta.20's notes box cut the long status line at 90 letters,
+            // and the addresses were at its end: hosts had nowhere to read them (a player, 4 Dec).
+            ServerBrowser.Extras.Add(new MenuExtra(() => _builtIn == null ? null
+                    : Environment.TickCount - _inviteCopiedAt < 4000 ? "Invite friends: address copied"
+                    : JoinAddress.InviteLabel(InviteList()),
+                CopyInvite, help: () => _builtIn == null ? null : JoinAddress.InviteHelp(InviteList()), keepOpen: true));
+            ServerBrowser.Extras.Add(new MenuExtra(() => _link != null && _link.State == LinkState.Connected && _link.Roster.Count > 1 ? null : "Join a friend by address",
+                () => _browser.OpenAddressBox(), help: () => "Type the address your friend (the host) gave you, like name.ply.gg:12345, then Enter, then their co-op password. A space works instead of ':'.", keepOpen: true));
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
             ServerBrowser.Extras.Add(new MenuExtra(() => "Posse HUD: " + (PosseHudSettings.On ? "On" : "Off"), TogglePosseHud,
                 MenuExtra.More, () => "Show teammate health, distance, companion roles and the shared mission objective."));
@@ -402,6 +411,27 @@ namespace RDR2Coop.Mod
         bool _wantsHost;       // RunServer=Yes (or hosting again from the browser): a missing password is ours to set
         int _installNoteLeft;
         long _installNoteMs;
+
+        // The addresses for friends, looked up at most every 2 s (the menu's details panel asks every frame, and the
+        // Tailscale lookup walks the network adapters).
+        List<string> _invite;
+        int _inviteAt;
+        List<string> InviteList()
+        {
+            if (_builtIn == null) return new List<string>();
+            if (_invite == null || Environment.TickCount - _inviteAt > 2000) { _invite = _builtIn.FriendsJoinList(); _inviteAt = Environment.TickCount; }
+            return _invite;
+        }
+
+        // "Invite friends" in the co-op menu: the best address on the clipboard, for the host to paste in a chat.
+        void CopyInvite()
+        {
+            var list = InviteList();
+            if (list == null || list.Count == 0) { Say("Co-op: no internet address yet. Friends on your home network see your game in the Games tab."); return; }
+            string address = JoinAddress.AddressOf(list[0]);
+            if (ClipboardText.Set(address)) { _inviteCopiedAt = Environment.TickCount; Log("menu: invite address copied"); }
+            else Say("Co-op: couldn't copy it. Friends join: " + address);
+        }
 
         void SaveLogs()
         {
@@ -1764,8 +1794,10 @@ namespace RDR2Coop.Mod
                                                                             + _tables.Doing(p.Id, _link.MyId, _clock.ElapsedMilliseconds)));
                 string area = _owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game";
                 Say((_byNameNote != null ? _byNameNote + " | " : "") + $"Co-op {BuildInfo.Version}: {_link.State} | players: {players} | this area: {area} | NPC copies: {_mirror.Count} | {_party.Status}" +
-                    (_builtIn != null ? " | " + _builtIn.Status + (_builtIn.FriendsJoin() is string fj ? " | " + fj : "") : "") + (_updater?.StatusNote is string us ? " | " + us : "") +
+                    (_builtIn != null ? " | " + _builtIn.Status : "") + (_updater?.StatusNote is string us ? " | " + us : "") +
                     (_browserKey == Keys.None ? $" | {_statusKey} again: server browser" : "") + (_logs?.Status(_clock.ElapsedMilliseconds) is string ls ? " | " + ls : ""));
+                // Its own note: at the end of the line above it was cut off by the notes box (beta.20 to .22).
+                if (_builtIn != null && JoinAddress.InviteNote(_builtIn.FriendsJoinList()) is string invite) Say(invite);
             }
             else if (e.KeyCode == _pokerFoldKey) Say(PokerWatch.ArmFold());
             else if (e.KeyCode == _pokerDeckKey) Say(PokerWatch.ArmDeck());

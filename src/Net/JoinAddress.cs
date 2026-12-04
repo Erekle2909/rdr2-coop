@@ -168,5 +168,44 @@ namespace RDR2Coop.Net
             if (!string.IsNullOrEmpty(openedPublicIp)) list.Add("internet: " + Format(openedPublicIp, port));
             return list;
         }
+
+        /// <summary>The address in a ForFriends entry: "Playit/tunnel: name.ply.gg:12345" gives "name.ply.gg:12345".</summary>
+        public static string AddressOf(string entry)
+        {
+            string e = (entry ?? "").Trim();
+            int at = e.LastIndexOf(": ", StringComparison.Ordinal);
+            return at < 0 ? e : e.Substring(at + 2).Trim();
+        }
+
+        /// <summary>One short line for the notes box (it cuts notes at 90 letters, which hid the addresses at the end of
+        /// the long status line from beta.20 on): the first address, and where the rest are. Null without any.</summary>
+        public static string InviteNote(IList<string> entries)
+        {
+            if (entries == null || entries.Count == 0) return null;
+            return "Friends join: " + AddressOf(entries[0]) + (entries.Count > 1 ? $" (+{entries.Count - 1} more: F10 twice, Invite friends)" : " (F10 twice: Invite friends)");
+        }
+
+        /// <summary>The co-op menu's "Invite friends" row.</summary>
+        public static string InviteLabel(IList<string> entries)
+        {
+            if (entries == null || entries.Count == 0) return "Invite friends: no internet address yet";
+            string a = AddressOf(entries[0]);
+            return a.Length <= 34 ? "Invite friends: " + a : "Invite friends";
+        }
+
+        /// <summary>What the "Invite friends" row says beside the list: every address, and what a friend does with it.</summary>
+        public static string InviteHelp(IList<string> entries)
+        {
+            const string how = "Your friend presses F10 twice, then F, types the address and Enter, then your co-op password.";
+            if (entries == null || entries.Count == 0)
+                return "No internet address found yet (it can take a few seconds after the game loads).\n"
+                     + "Friends on your home network see your game in the Games tab.\n"
+                     + "Over the internet: set up Playit (put its address in ShareAddress=) or Tailscale. The setup page shows how: erekle2909.github.io/rdr2-coop\n"
+                     + how;
+            var b = new System.Text.StringBuilder("Give a friend one of these:\n");
+            foreach (string e in entries) b.Append("- ").Append(e).Append('\n');
+            b.Append(how).Append("\nEnter copies ").Append(AddressOf(entries[0])).Append(" so you can paste it in a chat.");
+            return b.ToString();
+        }
     }
 }

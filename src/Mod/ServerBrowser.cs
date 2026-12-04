@@ -85,6 +85,15 @@ namespace RDR2Coop.Mod
             Refresh();
         }
 
+        /// <summary>The "join by address" keyboard (F on the Games tab), opened from a row of the Session tab.</summary>
+        public void OpenAddressBox()
+        {
+            if (_mode != Mode.List) return;
+            _mode = Mode.Search;
+            _keyboardSince = Environment.TickCount;
+            MISC.DISPLAY_ONSCREEN_KEYBOARD(KeyboardText, "", "", "", "", "", "", SearchChars + 1);
+        }
+
         void Close()
         {
             if (_mode == Mode.Password || _mode == Mode.Search) MISC.CANCEL_ONSCREEN_KEYBOARD();
@@ -127,9 +136,12 @@ namespace RDR2Coop.Mod
                     try { rooms.AddRange(RoomList.FetchOnline(_listServer).Where(r => r != null)); }
                     catch (Exception e) { note = "Online list unavailable: " + e.Message; CoopScript.Log("browser online: " + e.Message); }
                 }
-                else note = "Online list is off (ListServer= in RDR2Coop.ini).";
                 rooms = rooms.Where(r => !_isOwn(r)).ToList();
-                _message = note ?? (rooms.Count == 0 ? "No games found. R looks again." : null);
+                // No public server list in this fork (ListServer= is empty by default): only games on the home network
+                // show here. An empty tab read as broken (a player, 4 Dec): say how internet games are joined.
+                if (_listServer.Length == 0 && rooms.Count == 0)
+                    note = "No games on your home network. There's no public server list: to join a friend over the internet, press F and type the address they gave you (the host sees it under Session, Invite friends).";
+                _message = note ?? (rooms.Count == 0 ? "No games found. F joins by address, R looks again." : null);
                 _rooms = actions.Concat(rooms).ToList();
             }) { IsBackground = true, Name = "RDR2Coop.Browser" }.Start();
         }
@@ -146,11 +158,7 @@ namespace RDR2Coop.Mod
                 case Keys.Left: case Keys.Q: SwitchTab(-1); return true;
                 case Keys.Right: case Keys.E: case Keys.Tab: SwitchTab(1); return true;
                 case Keys.R: Refresh(); return true;
-                case Keys.F:
-                    _mode = Mode.Search;
-                    _keyboardSince = Environment.TickCount;
-                    MISC.DISPLAY_ONSCREEN_KEYBOARD(KeyboardText, "", "", "", "", "", "", SearchChars + 1);   // + 1 like ScriptHookRDR2DotNet's GetUserInput
-                    return true;
+                case Keys.F: OpenAddressBox(); return true;   // the keyboard's length + 1 like ScriptHookRDR2DotNet's GetUserInput
                 case Keys.Escape: Close(); return true;
                 case Keys.Enter:
                     if (rooms == null || _selected < 0 || _selected >= rooms.Count || SectionOf(rooms[_selected]) != Tabs[_tab]) return true;
@@ -395,7 +403,9 @@ namespace RDR2Coop.Mod
                 if (_message != null) notes.Add(_message);
             }
             if (rows.Count == 0 && notes.Count == 0) notes.Add(Tabs[_tab] == Session ? "Nothing to do here right now." : "Nothing here yet.");
-            foreach (var n in notes) { Ui.TextAt(n, X0 + Pad + 14f, ly, 0.32f, Dim, Ui.BodyFont); ly += RowH; }
+            foreach (var n in notes)
+                foreach (var nl in Ui.Wrap(n, 60)) { Ui.TextAt(nl, X0 + Pad + 14f, ly, 0.32f, Dim, Ui.BodyFont); ly += 24f; }
+            if (notes.Count > 0) ly += RowH - 24f;
             int at = Math.Max(0, rows.IndexOf(_selected));
             int first = Math.Max(0, Math.Min(at - MaxRows / 2, rows.Count - MaxRows));
             int last = Math.Min(rows.Count, first + MaxRows);
@@ -419,7 +429,7 @@ namespace RDR2Coop.Mod
             Ui.Box(X0 + Pad, fy - 14f, W - 2 * Pad, 1f, RuleC);
             Ui.TextAt(BuildInfo.Version + " - Erekle fork", X0 + Pad, fy + 2f, 0.28f, Faint, Ui.BodyFont);
             var keys = new List<(string what, string key)> { ("Select", "ENTER") };
-            if (Tabs[_tab] == Games) { keys.Add(("Find a game", "F")); keys.Add(("Look again", "R")); }
+            if (Tabs[_tab] == Games) { keys.Add(("Join by address", "F")); keys.Add(("Look again", "R")); }
             keys.Add(("Close", _closeKey.ToString()));
             float fx = X0 + W - Pad;
             for (int i = keys.Count - 1; i >= 0; i--)
