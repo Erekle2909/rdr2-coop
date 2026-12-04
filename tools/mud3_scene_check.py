@@ -547,6 +547,17 @@ def trial(seats, trace, entry):
                 return True
 
             wait(resumed, 100, "Wagon checkpoint, host control, peer objectives or native retry serial did not return")
+            def retry_text():
+                current = call("GET", "/state")["mission"]
+                if current["running"] != "mudtown3" or current["checkpoint"] != 0:
+                    raise RuntimeError("Mission left the opening checkpoint while checking its restored objective text")
+                host_text = current.get("objectiveText")
+                peer_texts = {g.id: g.ask("mission").get("objectiveText") for g in guests}
+                record(retryObjectiveText=dict(host=host_text, peers=peer_texts))
+                return bool(host_text) and all(text == host_text for text in peer_texts.values())
+
+            # Marker and retry notices may arrive before the mission republishes its localized prompt.
+            wait(retry_text, 15, "Wagon checkpoint resumed, but its localized objective text did not reach every guest")
             if deadline_result == "missed":
                 raise RuntimeError("Opening exceeded the 200-second limit. The extended observation verified the late wagon objective and checkpoint retry.")
     finally:

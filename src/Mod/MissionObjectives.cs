@@ -76,8 +76,17 @@ namespace RDR2Coop.Mod
             _sharingText = sharing;
             bool newRoster = !_textRoster.SetEquals(link.Roster.Select(p => p.Id));
             if (newRoster) { _textRoster.Clear(); foreach (var p in link.Roster) _textRoster.Add(p.Id); }
-            string current = !sharing ? _hostText.Active : mission == null ? "" : ObjectiveText.Resolve(UILOG._UILOG_GET_CACHED_OBJECTIVE(),
-                key => HUD.DOES_TEXT_LABEL_EXIST(key) ? HUD._GET_LABEL_TEXT_2(key) : null);
+            string current = _hostText.Active;
+            if (sharing)
+            {
+                string cached = UILOG._UILOG_GET_CACHED_OBJECTIVE();
+                current = cached;
+                if (mission != null && !string.IsNullOrEmpty(cached))
+                {
+                    current = ObjectiveText.Resolve(cached, key => HUD.DOES_TEXT_LABEL_EXIST(key) ? HUD._GET_LABEL_TEXT_2(key) : null);
+                    if (current.Length == 0) current = null; // unresolved labels do not establish an empty native cache
+                }
+            }
             string packet = _hostText.Update(mission, current, newRoster, now, sharing);
             ActiveText = sharing ? _hostText.Active : "";
             if (packet == null) return;
