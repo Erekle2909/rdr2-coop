@@ -11,6 +11,11 @@ namespace RDR2Coop.Net
 {
     public static class CopyHealth
     {
+        // The native killer wins over earlier damage. When the source is missing or is an object
+        // (such as a projectile), the game must also attribute damage to our player.
+        public static bool KilledBy(int player, int source, bool sourceIsPed, bool damagedByPlayer) =>
+            player != 0 && (source == player || (!sourceIsPed && damagedByPlayer));
+
         /// <summary>The lowest share of the trap a live copy holds, in percent: 5% of the trap is still several times
         /// an ordinary person's health, so the local game can't finish it off, and it still limps like the real one.</summary>
         public const int FloorPct = 5;

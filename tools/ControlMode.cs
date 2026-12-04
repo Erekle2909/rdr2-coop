@@ -343,7 +343,7 @@ static class ControlMode
                                 short dmg = (short)Math.Max(1, Math.Min(N(c, "damage", crime ? 100 : 40), 1000));
                                 uint serial = link.SendTrackedHit(owner_, e.Id, dmg, crime || B(c, "head") ? Hit.HeadBone : 0, weapon);
                                 Emit("shot", "entity", (int)e.Id, "owner", (int)owner_, "sequence", (long)serial,
-                                    "damage", (int)dmg, "dist", Vec3.Distance(e.Position, pos), "npcHealthPct", (int)e.HealthPct);
+                                    "weapon", weapon, "damage", (int)dmg, "dist", Vec3.Distance(e.Position, pos), "npcHealthPct", (int)e.HealthPct);
                                 break;
                             }
                         case "punch":

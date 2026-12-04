@@ -325,7 +325,6 @@ namespace RDR2Coop.Mod
             return true;
         }
 
-        // Whether we caused this copy's death: the game names us as its source, or we damaged it.
         // What the game says about a copy that died here on its own, so testers' logs show the cause.
         static string DeathNote(Mirror m, EntityState e)
         {
@@ -360,8 +359,11 @@ namespace RDR2Coop.Mod
             int me = PLAYER.PLAYER_PED_ID();
             // Dead, we kill nobody: while players lay dead every copy that came near died "by us" (cause 0) and the
             // host's NPCs were killed with it, hundreds a minute (several testers, 31 Oct).
-            if (ENTITY.IS_ENTITY_DEAD(me)) return false;
-            return PED.GET_PED_SOURCE_OF_DEATH(ped) == me || ENTITY.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(ped, me, true, true);
+            if (me == 0 || ENTITY.IS_ENTITY_DEAD(me)) return false;
+            int source = PED.GET_PED_SOURCE_OF_DEATH(ped);
+            bool sourceIsPed = source != 0 && ENTITY.IS_ENTITY_A_PED(source);
+            return CopyHealth.KilledBy(me, source, sourceIsPed,
+                !sourceIsPed && ENTITY.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(ped, me, true, true));
         }
 
         void Update(EntityState e, IDictionary<byte, Puppet> puppets, long now)

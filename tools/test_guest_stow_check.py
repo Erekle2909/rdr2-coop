@@ -42,6 +42,27 @@ class RabbitPickup(unittest.TestCase):
             self.assertFalse(stow.confirmed_shot(dict(receipt, **change), 1, 29, 44))
         self.assertFalse(stow.confirmed_shot(dict(receipt, text="0 44"), 1, 0, 44))
 
+    def test_held_bow_rejects_changed_shot_counter_and_replaced_rabbit(self):
+        before = dict(shots=7, stateSeq=1)
+        aimed = dict(before, weapon=0x88A8505C, aiming=True, aimAt=[4,5,6], stateSeq=2, stateTimeMs=1200)
+        rabbit = dict(self.rabbit, dead=False)
+        live = dict(self.state, stage=2, rabbits=[rabbit])
+        for description, rows, states in [
+                ("fired during aim", [before, dict(aimed, shots=8)], [live, live]),
+                ("rabbit changed", [before, aimed], [live, dict(live, rabbits=[dict(rabbit, handle=32)])])]:
+            with self.subTest(description=description), patch.object(stow, "rabbit_state", side_effect=states), \
+                    patch.object(stow, "bow_peer", side_effect=rows), patch.object(stow.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, description):
+                    stow.hold_bow(Mock(), self.identity, 1, 2)
+
+    def test_only_one_transmitted_release_of_the_held_bow_passes(self):
+        held = dict(shots=255, stateSeq=10, weapon=0x88A8505C)
+        self.assertFalse(stow.bow_released(held, held))
+        self.assertTrue(stow.bow_released(dict(held, stateSeq=11, shots=0), held))
+        for peer in [dict(held, stateSeq=11, shots=1), dict(held, stateSeq=11, shots=0, weapon=99)]:
+            with self.assertRaises(RuntimeError):
+                stow.bow_released(peer, held)
+
     def test_stow_route_requires_a_real_destination(self):
         standin = dict(horseIsStandIn=True, horseWorldId=66, horseModel=71, horse=[4, 5, 6])
         mounted = dict(hostMountModel=71, hostMountPos=[4, 5, 5.5], hostMountAgeMs=1200)
@@ -66,13 +87,20 @@ class RabbitPickup(unittest.TestCase):
     def test_shot_pickup_walk_and_stow_use_same_owner_and_entity(self):
         bot = Mock(events=[])
         phase, stage = "live", 1
+        weapon, shots, aim = 0, 0, None
         seq = 0
         walking = iter((8, 13.5))
 
         def command(cmd):
-            nonlocal phase, stage
+            nonlocal phase, stage, weapon, shots, aim
             name = cmd["cmd"]
-            if name == "shoot":
+            if name == "weapon":
+                weapon = 0x88A8505C if cmd["name"] == "weapon_bow" else 0
+            elif name == "aim":
+                aim = None if cmd.get("off") else [cmd["x"], cmd["y"], cmd["z"]]
+            elif name == "shoot":
+                self.assertEqual((weapon, aim), (0x88A8505C, [4,5,6]))
+                shots += 1
                 self.assertEqual(cmd["target"], "44")
                 phase, stage = "shot", 3
             elif name == "move":
@@ -93,7 +121,7 @@ class RabbitPickup(unittest.TestCase):
 
         def event(name, timeout, pred=None, since=0):
             entry = {"joined": dict(host=1, id=2), "world": dict(npcs=[dict(model="0xDFB55C81", id=44, dist=8)]),
-                     "shot": dict(entity=44, owner=1, sequence=29), "notice": {"from": 1, "kind": "ConfirmedKill", "text": "29 44"},
+                     "shot": dict(entity=44, owner=1, sequence=29, weapon=weapon), "notice": {"from": 1, "kind": "ConfirmedKill", "text": "29 44"},
                      "pickup": dict(entity=44, owner=1, dist=0.5),
                      "stow": dict(entity=44, owner=1, horse=67)}[name]
             self.assertTrue(pred is None or pred(entry))
@@ -111,7 +139,8 @@ class RabbitPickup(unittest.TestCase):
             if x == 13.5:
                 phase = "atHorse"
             carrying = phase in ("holding", "walking", "atHorse")
-            peer = dict(id=2, pos=[x, 5, 6], hasState=True, stateSeq=seq, heardAgeMs=0,
+            peer = dict(id=2, pos=[x, 5, 6], hasState=True, stateSeq=seq, stateTimeMs=seq*400, heardAgeMs=0,
+                        weapon=weapon, shots=shots, aiming=aim is not None, aimAt=aim,
                         carrying=0xDFB55C81 if carrying else 0, carryKind=int(carrying), downed=False)
             return dict(myId=1, hostId=1, roster=[peer])
 
@@ -122,6 +151,8 @@ class RabbitPickup(unittest.TestCase):
             stow.run(bot, 1, evidence)
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
+        self.assertEqual(evidence["bowHold"]["last"]["shots"], 0)
+        self.assertEqual(evidence["bowRelease"]["shots"], 1)
         self.assertEqual(evidence["stowRoute"], "mirrored world horse")
         self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])
 

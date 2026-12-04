@@ -3,8 +3,8 @@
 Run with the development bridge and matching FakePlayer build. Use --replay on an
 idle Story host to drive the two rides and the stable tutorial. Without --replay,
 join a mission already in progress and wait for the native rabbit objective.
-Pickup is simulated by a relay guest. The host observes its shoulder-carry
-state on the walk and checks its own mission rabbit in the native horse cargo.
+The relay guest transmits bow aim, a synthetic hit and a simulated pickup.
+The host observes its shot counter, native rabbit death and horse cargo.
 """
 import argparse
 import json
@@ -17,6 +17,7 @@ from bots_live import Bot
 from hunting_replay import call, drive_to_rabbits
 
 RABBIT_MODEL = 0xDFB55C81
+BOW = 0x88A8505C
 
 
 def wait(read, condition, seconds, description):
@@ -80,6 +81,61 @@ def guest_state(net, owner, guest, carrying):
     return None
 
 
+def bow_peer(owner, guest):
+    peer = guest_state(call("GET", "/net"), owner, guest, False)
+    if peer and not all(k in peer for k in ("shots", "weapon", "aiming", "aimAt", "stateTimeMs")):
+        raise RuntimeError("The host bridge must expose the transmitted aim and shot counter")
+    return peer
+
+
+def hold_bow(bot, target, owner, guest):
+    def live_target():
+        state = rabbit_state()
+        rabbit = slot_state(state, target["slot"])
+        if (state.get("thread") != target["thread"] or state.get("horseHandle") != target["horseHandle"]
+                or state.get("stage") not in (1, 2) or rabbit.get("handle") != target["handle"]
+                or rabbit.get("worldId") != target["worldId"] or rabbit.get("dead") is not False):
+            raise RuntimeError("Mission rabbit changed or died while the guest held aim")
+        return rabbit
+
+    before = wait(lambda: bow_peer(owner, guest), bool, 5, "the guest's initial shot counter")
+    point = live_target()["position"]
+    bot.send(dict(cmd="weapon", name="weapon_bow"))
+    bot.send(dict(cmd="aim", x=point[0], y=point[1], z=point[2]))
+    first = None
+
+    def held():
+        nonlocal first
+        live_target()
+        peer = bow_peer(owner, guest)
+        if not peer:
+            first = None
+            return None
+        if peer["shots"] != before["shots"]:
+            raise RuntimeError("Guest fired during aim before the synthetic release")
+        if (peer["stateSeq"] == before["stateSeq"] or peer["weapon"] != BOW or not peer["aiming"]
+                or math.dist(peer["aimAt"], point) > .35):
+            first = None
+            return None
+        if first is None:
+            first = peer
+        elapsed = (peer["stateTimeMs"] - first["stateTimeMs"]) & 0xffffffff
+        if peer["stateSeq"] != first["stateSeq"] and 1000 <= elapsed <= 6000:
+            return dict(before=before, first=first, last=peer, elapsedMs=elapsed, point=point)
+        return None
+
+    return wait(held, bool, 6, "one second of transmitted bow aim with the selected rabbit alive")
+
+
+def bow_released(peer, held):
+    if not peer or peer["stateSeq"] == held["stateSeq"]:
+        return None
+    delta = (peer["shots"] - held["shots"]) & 255
+    if peer["weapon"] != BOW or delta > 1:
+        raise RuntimeError("Host observed another weapon or multiple releases during the bow shot")
+    return peer if delta == 1 else None
+
+
 def walk_to_cargo(bot, target, owner, guest, pickup=None):
     carrying = pickup is not None
     last_point = moving = None
@@ -137,15 +193,19 @@ def run(bot, seconds, evidence):
     target = wait(nearest_received, bool, 15, "the guest to receive a live mission rabbit's world ID")
     entity = target["worldId"]
     evidence.update(target)
+    evidence["shotMode"] = "Relay guest bow aim and synthetic 1000-damage hit. Native guest draw, release and arrow collision require a rendered guest."
+    evidence["bowHold"] = hold_bow(bot, target, owner, guest)
     mark = len(bot.events)
     bot.send({"cmd": "shoot", "target": str(entity), "damage": 1000})
     def selected(event):
         return event.get("entity") == entity and event.get("owner") == owner
 
     shot = bot.wait_for("shot", 5, pred=selected, since=mark)
-    if not shot or not shot.get("sequence"):
-        raise RuntimeError("Guest did not shoot the selected mission entity")
+    if not shot or not shot.get("sequence") or shot.get("weapon") != BOW:
+        raise RuntimeError("Guest did not send a tracked bow hit on the selected mission entity")
     evidence["shot"] = shot
+    evidence["bowRelease"] = wait(lambda: bow_peer(owner, guest), lambda peer: bow_released(peer, evidence["bowHold"]["last"]),
+                                  5, "one transmitted bow release")
     confirmation = bot.wait_for("notice", 8, pred=lambda n: confirmed_shot(n, owner, shot["sequence"], entity), since=mark)
     if not confirmation:
         raise RuntimeError("Owner did not confirm the guest's hit as the fatal shot on this rabbit")
