@@ -534,7 +534,7 @@ namespace RDR2Coop.Mod
                     int mp = PLAYER.PLAYER_PED_ID();
                     int mm = PED.IS_PED_ON_MOUNT(mp) && RideDouble.With == 0 ? PED.GET_MOUNT(mp) : 0;
                     _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null,
-                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running);
+                        mp, mm, _clock.ElapsedMilliseconds, _owned.PedOf, _missionProbe.Running, _party.IsHosting && _party.Members.Contains(from));
                     return;
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
@@ -1416,7 +1416,7 @@ namespace RDR2Coop.Mod
             Trace("tick: explosions");
             _explosions.Tick(_link, me, owner, puppets, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
             _campfires.Tick(_link, me, id => _remotes.TryGetValue(id, out var x) && x.HasLast ? x.Last : (PlayerState?)null, now);
-            _horseStow.Tick(_link, puppets, now, StowedCopyId);
+            _horseStow.Tick(_link, puppets, now, StowedCopyId, hostInMission && _party.CanFollow(_link.HostId));
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");

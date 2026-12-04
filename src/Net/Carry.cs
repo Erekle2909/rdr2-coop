@@ -9,7 +9,7 @@ namespace RDR2Coop.Net
     public enum HorseStowKind : byte { Pelt = 1, Dead = 2, Hogtied = 3, Object = 4 }
 
     // Sent directly to a horse's owner when a partner stows a pelt, carcass, or NPC on their
-    // stand-in horse ("stow <seq> <hashHex> <kind>[ <ownerId>]"). ownerId: when the thing stowed is the
+    // horse ("stow <seq> <hashHex> <kind>[ <ownerId>[ <horseId>]]"). ownerId: when the thing stowed is the
     // sender's copy of one of the horse owner's own NPCs or animals, that NPC's id in the owner's world, so
     // the owner puts the real one on the horse (a story mission checks its own carcass: hunting1's rabbit),
     // not a new one. Pure .NET so it can be unit-tested.
@@ -19,27 +19,36 @@ namespace RDR2Coop.Net
         public uint Hash;
         public HorseStowKind Kind;
         public ushort OwnerId;   // 0: not one of the owner's own
+        public ushort HorseId;   // set only when the guest stowed a mission rabbit on a world copy of the horse
 
         public const float MaxFromHorse = 25f;   // sender must be near the recipient's horse
 
         public static string Write(uint seq, uint hash, HorseStowKind kind, ushort ownerId = 0) =>
-            ownerId == 0
-                ? string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2}", seq, hash, (byte)kind)
-                : string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2} {3}", seq, hash, (byte)kind, ownerId);
+            Write(seq, hash, kind, ownerId, 0);
+
+        public static string Write(uint seq, uint hash, HorseStowKind kind, ushort ownerId, ushort horseId)
+        {
+            string line = string.Format(CultureInfo.InvariantCulture, "stow {0} {1:X8} {2}", seq, hash, (byte)kind);
+            if (ownerId != 0 || horseId != 0) line += " " + ownerId.ToString(CultureInfo.InvariantCulture);
+            if (horseId != 0) line += " " + horseId.ToString(CultureInfo.InvariantCulture);
+            return line;
+        }
 
         public static bool Read(string text, out HorseStowMsg msg)
         {
             msg = default(HorseStowMsg);
             var f = (text ?? "").Trim().Split(' ');
-            if ((f.Length != 4 && f.Length != 5) || f[0] != "stow") return false;
+            if (f.Length < 4 || f.Length > 6 || f[0] != "stow") return false;
             if (!uint.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint seq) || seq == 0) return false;
             if (!uint.TryParse(f[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hash) || hash == 0) return false;
             if (!byte.TryParse(f[3], NumberStyles.None, CultureInfo.InvariantCulture, out byte k)) return false;
             if (k < (byte)HorseStowKind.Pelt || k > (byte)HorseStowKind.Object) return false;
-            ushort ownerId = 0;
-            if (f.Length == 5 && (!ushort.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out ownerId) || ownerId == 0)) return false;
+            ushort ownerId = 0, horseId = 0;
+            if (f.Length >= 5 && (!ushort.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out ownerId) || ownerId == 0)) return false;
             if (ownerId != 0 && k != (byte)HorseStowKind.Dead && k != (byte)HorseStowKind.Hogtied) return false;
-            msg = new HorseStowMsg { Seq = seq, Hash = hash, Kind = (HorseStowKind)k, OwnerId = ownerId };
+            if (f.Length == 6 && (!ushort.TryParse(f[5], NumberStyles.None, CultureInfo.InvariantCulture, out horseId)
+                || horseId == 0 || horseId == ownerId || hash != HuntingRabbitStow.RabbitModel || k != (byte)HorseStowKind.Dead)) return false;
+            msg = new HorseStowMsg { Seq = seq, Hash = hash, Kind = (HorseStowKind)k, OwnerId = ownerId, HorseId = horseId };
             return true;
         }
 
@@ -62,6 +71,23 @@ namespace RDR2Coop.Net
                 if (RabbitAt(slots, i) == entity) return (int)slots[HorseSlot - FirstSlot];
             return null;
         }
+
+        // A world horse has its own ID. Only the horse the guest actually used can receive the story carcass.
+        public static bool MatchesDestination(int? scriptedHorse, int actualHorse) =>
+            actualHorse != 0 && scriptedHorse == actualHorse;
+    }
+
+    public struct GuestRabbitPickup
+    {
+        public byte Owner;
+        public ushort RabbitId;
+        public int Handle;
+        public long HeldAt;
+
+        // Time for the native animation to move the held carcass into the mount's cargo inventory.
+        public bool StillOwns(byte owner, ushort currentRabbitId, long now) =>
+            Handle != 0 && Owner == owner && owner != 0 && RabbitId != 0 && RabbitId == currentRabbitId
+            && now >= HeldAt && now - HeldAt <= 5000;
     }
 
     public static class Carry

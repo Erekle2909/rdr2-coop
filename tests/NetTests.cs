@@ -44,6 +44,7 @@ static partial class NetTests
         Run("carrying: where a partner's load goes, odd values show nothing", CarryWhere);
         Run("carrying: a horse's biggest load", CarryBiggest);
         Run("horse stow notices: round trip, range, bad input refused", HorseStowNotices);
+        Run("guest stow on a mirrored hunting horse requires the exact rabbit and mount", GuestHuntingHorseStow);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);
         Run("install check: missing or misplaced settings, empty password", InstallCheckTests);
