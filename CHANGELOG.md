@@ -3,6 +3,12 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.24 (beta, 4 Dec 2026) - protocol 14
+
+- Invite card: while you host, your join address shows in big letters at the top of the screen when hosting
+  starts and each time you press F10 once, and at the top of F10 > Session. Press C to copy it and paste it to
+  your friends.
+
 ## 0.9.0-beta.23 (beta, 4 Dec 2026) - protocol 14
 
 - F10 shows how friends join again: Session > "Invite friends" lists your addresses and Enter copies the best one

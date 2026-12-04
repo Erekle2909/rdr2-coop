@@ -248,7 +248,7 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _builtIn == null ? null
                     : Environment.TickCount - _inviteCopiedAt < 4000 ? "Invite friends: address copied"
                     : JoinAddress.InviteLabel(InviteList()),
-                CopyInvite, help: () => _builtIn == null ? null : JoinAddress.InviteHelp(InviteList()), keepOpen: true) { First = true });
+                () => CopyInvite(), help: () => _builtIn == null ? null : JoinAddress.InviteHelp(InviteList()), keepOpen: true) { First = true });
             ServerBrowser.Extras.Add(new MenuExtra(() => _link != null && _link.State == LinkState.Connected && _link.Roster.Count > 1 ? null : "Join a friend by address",
                 () => _browser.OpenAddressBox(), help: () => "Type the address your friend (the host) gave you, like name.ply.gg:12345, then Enter, then their co-op password. A space works instead of ':'.", keepOpen: true) { First = true });
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
@@ -306,6 +306,9 @@ namespace RDR2Coop.Mod
                 _preferHost = fresh.Get("Coop", "PreferHost", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
                 Punch.Enabled = !fresh.Get("Coop", "HolePunch", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
             });
+            ServerBrowser.InviteAddress = InviteAddress;
+            ServerBrowser.CopyInvite = CopyInvite;
+            ServerBrowser.InviteCopied = () => InviteCopied;
             ServerBrowser.Status = () => _link == null ? null
                 : _link.State != LinkState.Connected ? "Not connected (" + _link.State + ")"
                 : string.Join(", ", _link.Roster.Select(p => p.Name + (p.Role == PlayerRole.Host ? " (host)" : "")))
@@ -424,14 +427,18 @@ namespace RDR2Coop.Mod
         }
 
         // "Invite friends" in the co-op menu: the best address on the clipboard, for the host to paste in a chat.
-        void CopyInvite()
+        bool CopyInvite()
         {
-            var list = InviteList();
-            if (list == null || list.Count == 0) { Say("Co-op: no internet address yet. Friends on your home network see your game in the Games tab."); return; }
-            string address = JoinAddress.AddressOf(list[0]);
-            if (ClipboardText.Set(address)) { _inviteCopiedAt = Environment.TickCount; Log("menu: invite address copied"); }
-            else Say("Co-op: couldn't copy it. Friends join: " + address);
+            string address = InviteAddress();
+            if (address == null) { Say("Co-op: no internet address yet. Friends on your home network see your game in the Games tab."); return false; }
+            if (ClipboardText.Set(address)) { _inviteCopiedAt = Environment.TickCount; Log("invite address copied"); return true; }
+            Say("Co-op: couldn't copy it. Friends join: " + address);
+            return false;
         }
+
+        string InviteAddress() { var list = InviteList(); return list.Count == 0 ? null : JoinAddress.AddressOf(list[0]); }
+        bool InviteCopied => Environment.TickCount - _inviteCopiedAt < 3000;
+        bool _inviteBannerShown;   // once per server start: the banner when hosting starts and nobody has joined
 
         void SaveLogs()
         {
@@ -712,6 +719,7 @@ namespace RDR2Coop.Mod
             _hostPassword = _password = password;
             _wantsHost = true;
             _builtIn = StartOwnServer(password);
+            _inviteBannerShown = false;   // a new server: its banner again
             try
             {
                 Ini.SetCoop(_iniPath, new Dictionary<string, string> { { "RunServer", "Yes" }, { "Server", "127.0.0.1" }, { "Port", _hostPort.ToString() },
@@ -835,7 +843,11 @@ namespace RDR2Coop.Mod
                 PosseHud.BeginFrame();
                 HitMarker.Draw();
                 try { TickBody(); }
-                finally { Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen); }
+                finally
+                {
+                    Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen);
+                    InviteBanner.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen, InviteCopied);
+                }
             }
             // The loader's abort (the mod closing) goes on to the loader, which stops the script: not an error (30 Oct).
             catch (Exception ex) when (ex.GetType().Name != "ScriptAbortedException") { TickFailed(ex); }
@@ -889,6 +901,14 @@ namespace RDR2Coop.Mod
             string note = _builtIn?.TakeNote();
             if (note != null) Say(note);
             var meNow = Game.Player.Character;
+            // The invite banner once hosting has started, while nobody has joined yet (first in-world frames past 12 s).
+            if (!_inviteBannerShown && _builtIn != null && now > 12000 && meNow != null && meNow.Exists()
+                && _link != null && _link.Roster.Count <= 1 && InviteAddress() is string inviteAt)
+            {
+                _inviteBannerShown = true;
+                InviteBanner.Show(inviteAt, 20000);
+                Log("invite banner shown");
+            }
             if (meNow != null && meNow.Exists())   // not over a loading screen
             {
                 if (_updatedNotice != null && now > 3500) { string n = _updatedNotice; _updatedNotice = null; Say(n); }
@@ -1759,6 +1779,7 @@ namespace RDR2Coop.Mod
             if (_browser.IsOpen && (e.KeyCode == _browserKey || e.KeyCode == _statusKey)) { _browser.Toggle(); return; }
             if (_browserKey != Keys.None && e.KeyCode == _browserKey) { _browser.Toggle(); return; }
             if (_browser.OnKey(e.KeyCode)) return;
+            if (e.KeyCode == Keys.C && InviteBanner.Showing) { CopyInvite(); return; }   // the banner's Copy
             if (_logs != null && _logs.OnKey(e.KeyCode)) return;   // the beta-logs question comes before every other Y/N
             if (_hostWorld != null && _hostWorld.OnKey(e.KeyCode)) return;   // bring back the last session's checkpoint?
             if (TableGames.Busy && (e.KeyCode == Keys.Y || e.KeyCode == Keys.N)) return;   // the questions they answer wait too
@@ -1798,6 +1819,7 @@ namespace RDR2Coop.Mod
                     (_browserKey == Keys.None ? $" | {_statusKey} again: server browser" : "") + (_logs?.Status(_clock.ElapsedMilliseconds) is string ls ? " | " + ls : ""));
                 // Its own note: at the end of the line above it was cut off by the notes box (beta.20 to .22).
                 if (_builtIn != null && JoinAddress.InviteNote(_builtIn.FriendsJoinList()) is string invite) Say(invite);
+                if (InviteAddress() is string inviteNow) InviteBanner.Show(inviteNow, 12000);   // big, with C to copy
             }
             else if (e.KeyCode == _pokerFoldKey) Say(PokerWatch.ArmFold());
             else if (e.KeyCode == _pokerDeckKey) Say(PokerWatch.ArmDeck());

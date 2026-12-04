@@ -34,6 +34,9 @@ namespace RDR2Coop.Mod
     {
         public static readonly List<MenuExtra> Extras = new List<MenuExtra>();
         public static Func<string> Status;   // one line under the title: connected or not, who's here, whose world this is
+        public static Func<string> InviteAddress;   // the host's best address for friends, null when not hosting or none yet
+        public static Func<bool> CopyInvite;        // puts it on the clipboard; true when it worked
+        public static Func<bool> InviteCopied;      // copied in the last few seconds: the card says so
         const string Session = "Session", Games = "Games";
 
         enum Mode { Closed, List, Password, Search }
@@ -59,6 +62,8 @@ namespace RDR2Coop.Mod
         string _filter = "";
         Room _picked;
         string _passwordNote;   // why the password box opened again, shown on it
+        int _unusedErrors;
+        string Invite() => InviteAddress == null ? null : SafeLabel(InviteAddress, "invite", ref _unusedErrors);
         long _keyboardSince;
 
         public ServerBrowser(string listServer, Func<Room, bool> isOwn, Func<bool> canHost, Func<string> hostPassword,
@@ -165,6 +170,9 @@ namespace RDR2Coop.Mod
                 case Keys.Left: case Keys.Q: SwitchTab(-1); return true;
                 case Keys.Right: case Keys.E: case Keys.Tab: SwitchTab(1); return true;
                 case Keys.R: Refresh(); return true;
+                case Keys.C:
+                    if (Invite() != null) RunAction(() => CopyInvite?.Invoke(), "copy invite");
+                    return true;
                 case Keys.F: OpenAddressBox(); return true;   // the keyboard's length + 1 like ScriptHookRDR2DotNet's GetUserInput
                 case Keys.Escape: Close(); return true;
                 case Keys.Enter:
@@ -350,6 +358,28 @@ namespace RDR2Coop.Mod
             return w;
         }
 
+        // The invite card: the host's address in big letters and the key that copies it. On the co-op menu's Session tab
+        // and on the banner when hosting starts (InviteBanner). Players found the address too hidden (4 Dec).
+        internal const float InviteCardH = 96f;
+        static readonly Color Green = Color.FromArgb(255, 120, 200, 110), CardBack = Color.FromArgb(215, 30, 28, 25);
+        internal static void InviteCard(float x, float y, float w, string address, bool copied, string hint)
+        {
+            Ui.Box(x, y, w, InviteCardH, CardBack);
+            Ui.Box(x, y, 3f, InviteCardH, Red);
+            Ui.TextAt("INVITE FRIENDS", x + 16f, y + 8f, 0.30f, Dim, Ui.TitleFont);
+            float scale = address.Length <= 30 ? 0.62f : address.Length <= 40 ? 0.50f : 0.42f;   // a long Playit name still fits
+            Ui.TextAt(address, x + 16f, y + 28f, scale, Cream, Ui.TitleFont);
+            if (hint != null) Ui.TextAt(hint, x + 16f, y + 70f, 0.26f, Dim, Ui.BodyFont);
+            if (copied) Ui.TextAt("Copied!", x + w - 96f, y + 10f, 0.36f, Green, Ui.TitleFont);
+            else
+            {
+                const string label = "Copy";
+                float lw = Width(label, 0.30f, BodyEm), capX = x + w - 16f - lw - 34f;
+                Cap("C", capX, y + 10f);
+                Ui.TextAt(label, capX + 34f, y + 11f, 0.30f, Text, Ui.BodyFont);
+            }
+        }
+
         // The frame every screen of the menu uses: the panel on its ink, the title, the status line.
         void Frame(float height, bool status)
         {
@@ -400,9 +430,17 @@ namespace RDR2Coop.Mod
             float top = Y0 + 96f;
             Ui.Box(X0 + Pad, top, W - 2 * Pad, 1f, RuleC);
 
-            // The list.
+            // The list, under the invite card on the Session tab while we host (what a host opens this menu for).
             var rows = RowsIn(_tab, rooms);
             float ly = top + 20f;
+            string invite = Tabs[_tab] == Session ? Invite() : null;
+            if (invite != null)
+            {
+                bool copied = false;
+                try { copied = InviteCopied?.Invoke() == true; } catch (Exception) { }
+                InviteCard(X0 + Pad, top + 14f, ListW, invite, copied, "Friends type this after F10 twice, F. Give them your password too.");
+                ly += InviteCardH + 8f;
+            }
             var notes = new List<string>();
             if (Tabs[_tab] == Games)
             {
@@ -414,8 +452,9 @@ namespace RDR2Coop.Mod
                 foreach (var nl in Ui.Wrap(n, 60)) { Ui.TextAt(nl, X0 + Pad + 14f, ly, 0.32f, Dim, Ui.BodyFont); ly += 24f; }
             if (notes.Count > 0) ly += RowH - 24f;
             int at = Math.Max(0, rows.IndexOf(_selected));
-            int first = Math.Max(0, Math.Min(at - MaxRows / 2, rows.Count - MaxRows));
-            int last = Math.Min(rows.Count, first + MaxRows);
+            int fit = invite != null ? MaxRows - 4 : MaxRows;
+            int first = Math.Max(0, Math.Min(at - fit / 2, rows.Count - fit));
+            int last = Math.Min(rows.Count, first + fit);
             if (first > 0) Ui.TextAt("More above", X0 + Pad + ListW - 90f, ly - 22f, 0.26f, Faint, Ui.BodyFont);
             for (int k = first; k < last; k++) { Row(rooms[rows[k]], rows[k] == _selected, ly); ly += RowH; }
             if (last < rows.Count) Ui.TextAt("More below", X0 + Pad + ListW - 90f, ly, 0.26f, Faint, Ui.BodyFont);
@@ -437,6 +476,7 @@ namespace RDR2Coop.Mod
             Ui.TextAt(BuildInfo.Version + " - Erekle fork", X0 + Pad, fy + 2f, 0.28f, Faint, Ui.BodyFont);
             var keys = new List<(string what, string key)> { ("Select", "ENTER") };
             if (Tabs[_tab] == Games) { keys.Add(("Join by address", "F")); keys.Add(("Look again", "R")); }
+            if (invite != null) keys.Add(("Copy address", "C"));
             keys.Add(("Close", _closeKey.ToString()));
             float fx = X0 + W - Pad;
             for (int i = keys.Count - 1; i >= 0; i--)
