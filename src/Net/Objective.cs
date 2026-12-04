@@ -73,12 +73,15 @@ namespace RDR2Coop.Net
         public static bool LooksLikeMarker(long v) => MissionMap.Handle((ulong)v) != 0;
 
         /// <summary>The places to send: not the host's own wagon or horse (near the host), one of each place, at most Max.</summary>
-        public static List<Vec3> Pick(IEnumerable<Vec3> markers, Vec3 host)
+        public static List<Vec3> Pick(IEnumerable<Vec3> markers, Vec3 host) => Pick(markers, host, null);
+
+        public static List<Vec3> Pick(IEnumerable<Vec3> markers, Vec3 host, Vec3? regroupTarget)
         {
             var picked = new List<Vec3>();
             foreach (var m in markers)
             {
-                if (!Ok(m) || Dist(m, host) < NearHost || picked.Any(p => Dist(p, m) < Same)) continue;
+                if (!Ok(m) || picked.Any(p => Dist(p, m) < Same)) continue;
+                if (Dist(m, host) < NearHost && !(regroupTarget.HasValue && m.Equals(regroupTarget.Value))) continue;
                 picked.Add(m);
                 if (picked.Count == Max) break;
             }

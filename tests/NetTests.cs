@@ -3740,6 +3740,13 @@ static partial class NetTests
         Check(picked.Count == Objectives.Max && picked[0].X == 15f && picked[1].X == 17f && picked[2].X == 200f && picked[3].X == 300f,
               "pick: near-host 15 m, dedupe 2 m, origin/NaN/out-of-bounds left out, capped at 4: " + string.Join(";", picked.Select(p => p.X)));
 
+        var javier = new Vec3(4, 3, 2);
+        var nearCamp = new[] { new Vec3(3, 1, 0), javier, javier };
+        var regroup = Objectives.Decode(Objectives.Encode(Objectives.Pick(nearCamp, host, javier)));
+        Check(regroup.Count == 1 && regroup[0].Equals(javier)
+              && Objectives.Pick(nearCamp, host).Count == 0 && Objectives.Pick(Array.Empty<Vec3>(), host, javier).Count == 0,
+              "the active winter2 regroup target stays on a distant guest's map beside Arthur and clears with its native marker");
+
         var goals = new System.Collections.Generic.List<Vec3> { new Vec3(-325.2f, 802f, 118f), new Vec3(10, 20, 30) };
         var back = Objectives.Decode(Objectives.Encode(goals));
         Check(back != null && back.Count == 2 && Math.Abs(back[0].X + 325.2f) < 0.06f && back[1].Z == 30, "notice round trip: " + Objectives.Encode(goals));
