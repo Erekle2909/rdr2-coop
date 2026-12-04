@@ -30,6 +30,14 @@ CLEARING += [
 CAMP = (1776.4, 1248.1, 191.2)
 CAMP_APPROACH = [(1796, 1269, 193), (1784, 1268, 191), (1778, 1256, 191), CAMP]
 RABBITS = (1709.959, 1264.478, 173.585)
+# The completed ride left Valentine by the uphill branch. The mounted road
+# planner instead took the lower east road when asked to go directly to Hosea.
+VALENTINE_EXIT = [
+    (-357.2, 788.1, 116.5), (-351.4, 801.3, 116.3), (-347.0, 816.6, 117.1),
+    (-339.4, 828.0, 117.6), (-334.4, 833.2, 117.6), (-329.0, 842.1, 117.4),
+    (-323.5, 851.8, 116.8), (-317.6, 862.6, 117.9), (-310.1, 872.8, 117.9),
+    (-300.9, 880.8, 119.9), (-289.1, 886.1, 120.8), (-276.6, 888.7, 121.5),
+]
 
 
 def call(method, path, params=None):
@@ -129,6 +137,7 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
     recovery_until = 0
     recovery_side = 1
     ride_index = 0
+    exit_index = None
     stable_tries = 0
     active = False
     with (out / "host-route.jsonl").open("w", encoding="utf-8", buffering=1) as log:
@@ -169,7 +178,7 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
             signature = (cp, task, shop, native.get("stage"), screen["cutsceneName"],
                          native.get("playerInsideStable"), native.get("horseInsideStable"), native.get("areaMarker"))
             if cp != checkpoint:
-                checkpoint, ride_index, last_request = cp, 0, None
+                checkpoint, ride_index, last_request, exit_index = cp, 0, None, None
             pos = player["pos"]
             if signature != last_signature or previous_position is None or math.dist(pos, previous_position) > 12:
                 last_progress, previous_position = time.monotonic(), pos
@@ -258,6 +267,32 @@ def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
                     send("mount mission horse", "/act/interact", dict(action="mount", target=native["horseHandle"]), 8)
             elif cp in (1, 3) and player["mount"]:
                 route = VALENTINE if cp == 1 else CLEARING
+                if cp == 3 and exit_index is None:
+                    nearest = min(range(len(VALENTINE_EXIT)), key=lambda i: math.dist(pos, VALENTINE_EXIT[i]))
+                    if math.dist(pos, VALENTINE_EXIT[nearest]) < 8:
+                        exit_index = nearest
+                if cp == 3 and exit_index is not None and exit_index < len(VALENTINE_EXIT):
+                    if math.dist(pos, VALENTINE_EXIT[exit_index]) <= 3:
+                        exit_index += 1
+                    if exit_index < len(VALENTINE_EXIT):
+                        dest = VALENTINE_EXIT[exit_index]
+                        gap = math.dist(pos, dest)
+                        if gap > 19:
+                            raise RuntimeError(f"Left the recorded Valentine turn at leg {exit_index}: rider {pos}, next point {gap:.1f} m away")
+                        hosea = native.get("hosea")
+                        if not hosea or player["mount"] != native.get("horseHandle"):
+                            raise RuntimeError("Valentine turn requires Hosea and the rider on hunting1's tracked horse")
+                        # func_1322 pauses Hosea beyond 30 m and resumes below 20.
+                        # A finished short leg already stops; don't ride ahead of him.
+                        if math.dist(dest, hosea) < 24 or math.dist(dest, hosea) < math.dist(pos, hosea):
+                            label = f"Valentine turn {exit_index}"
+                            if last_request == label and time.monotonic() - last_action > 17:
+                                raise RuntimeError(f"Valentine turn leg {exit_index} did not arrive: rider {pos}, Hosea {hosea}, {gap:.1f} m left")
+                            send(label, "/act/hunting-ride-leg", dict(x=dest[0], y=dest[1], z=dest[2],
+                                 horse=player["mount"]), interval=math.inf)
+                        time.sleep(.8)
+                        continue
+                    ride_index = 2  # CLEARING's next point beyond the turn, toward the northeast road.
                 ride_index = next_ride_point(pos, route, ride_index, last_shortcut=SWITCHBACK_START if cp == 3 else None,
                                              arrival=7 if cp == 3 and ride_index >= SWITCHBACK_START else 13)
                 hosea = native.get("hosea")

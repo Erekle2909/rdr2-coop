@@ -121,6 +121,7 @@ namespace RDR2Coop.Mod
             switch (q.Path)
             {
                 case "/act/move": return ActMove(q, me);
+                case "/act/hunting-ride-leg": return HuntingRideLeg(q, me);
                 case "/act/combat": return ActCombat(q, me);
                 case "/act/prompt": return ActPrompt(q);
                 case "/act/interact": return ActInteract(q, me);
@@ -228,6 +229,28 @@ namespace RDR2Coop.Mod
                 TASK.TASK_FOLLOW_NAV_MESH_TO_COORD(ped, at, speed, -1, q.QFloat("stopRange", 1f), 0, 40000f);
             Log($"dev bridge: move to {at.X:0.#},{at.Y:0.#},{at.Z:0.#} at speed {speed:0.#}");
             return Ok(new Json().Obj().Key("ok").Bool(true).Key("to").Vec(ToNet(at)).Key("dist").Num(me.Position.DistanceTo(at), "0.#").End());
+        }
+
+        DevBridge.Answer HuntingRideLeg(DevRequest q, Ped me)
+        {
+            int rider = me.Handle;
+            if (_link == null || !_link.IAmHost || !MissionProbe.GlobalsOk || _missionProbe.Running != "hunting1"
+                || MissionProbe.GInt(1572864 + 9) != 3 || !PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID())
+                || !PED.IS_PED_ON_MOUNT(rider))
+                return Bad("the mounted hunting1 host must control Arthur at checkpoint 3");
+            int horse = PED.GET_MOUNT(rider);
+            var slot = new ulong[1];
+            if (horse == 0 || horse != q.QInt("horse", 0) || !ScriptMemory.Ready
+                || ScriptMemory.Read(MISC.GET_HASH_KEY("hunting1"), HuntingRabbitStow.HorseSlot, slot) <= 0 || (int)slot[0] != horse)
+                return Bad("the current hunting1 horse must match the rider's mount");
+            if (!TryPoint(q, out var at) || !(me.Position.DistanceTo(at) <= 19f)
+                || at.X < -358 || at.X > -276 || at.Y < 787 || at.Y > 890)
+                return Bad("a short leg on the recorded Valentine exit is required");
+            var delta = at - me.Position;
+            float heading = MISC.GET_HEADING_FROM_VECTOR_2D(delta.X, delta.Y);
+            // Steer the rider as Peds.SteerRider does. The road planner can take the other fork.
+            TASK.TASK_GO_STRAIGHT_TO_COORD(rider, at, 2f, 12000, heading, .5f, 0);
+            return Done("horse", horse);
         }
 
         DevBridge.Answer ActCombat(DevRequest q, Ped me)

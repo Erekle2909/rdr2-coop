@@ -59,6 +59,34 @@ class HuntingReplayRoute(unittest.TestCase):
         self.assertEqual(points, trail[1:])
         self.assertGreater(max(point[1] for point in points), 1305)
 
+    def test_valentine_exit_uses_the_uphill_track_once_per_leg(self):
+        horse = 125707
+        road = hunt.VALENTINE_EXIT
+        frames = []
+        for index, pos in enumerate(road[:-1]):
+            hosea = road[min(len(road) - 1, index + 2)]
+            frames.extend([(3, pos, horse, dict(horseHandle=horse, hosea=hosea))] * 2)
+        actions = self.drive_frames(frames)
+        self.assertEqual([p for path, p in actions if path == "/act/hunting-ride-leg"],
+                         [dict(x=x, y=y, z=z, horse=horse) for x, y, z in road[1:]])
+        self.assertEqual(len(actions), len(road) - 1)
+        self.assertLess(max(math.dist(a, b) for a, b in zip(road, road[1:])), 16)
+
+    def test_valentine_exit_rejects_the_recorded_eastbound_divergence(self):
+        horse = 125707
+        waiting = dict(horseHandle=horse, hosea=(-315.47, 863.0, 118.32))
+        # At the lower fork the previous driver travelled east while the same
+        # any-means target was reissued about every 6.6s until the mission failed.
+        positions = [(-338.690, 822.871, 117.446), (-326.593, 827.398, 118.595), (-314.192, 827.624, 119.692)]
+        first = self.drive_frames([(3, pos, horse, waiting) for pos in positions[:2]])
+        self.assertEqual(first, [("/act/hunting-ride-leg", dict(x=-339.4, y=828.0, z=117.6, horse=horse))])
+        with self.assertRaisesRegex(RuntimeError, "Left the recorded Valentine turn"):
+            self.drive_frames([(3, pos, horse, waiting) for pos in positions])
+        with self.assertRaisesRegex(RuntimeError, "tracked horse"):
+            self.drive_frames([(3, positions[0], horse + 1, waiting)])
+        self.assertEqual(self.drive_frames([(3, hunt.VALENTINE_EXIT[6], horse,
+                                             dict(horseHandle=horse, hosea=hunt.VALENTINE_EXIT[3]))]), [])
+
     def test_camp_waits_for_the_native_rabbit_area_then_dismounts(self):
         # The retained CP4 trace reached camp at 562s, still mounted. Its area
         # blip appeared at 586.8s and the rider dismounted at 588.9s.
