@@ -128,6 +128,20 @@ def main():
         got = mod.wait_for(r"slow motion: Host's slow motion over, ours back to normal", 15, lines)
         check("slowmo-ends", bool(got), got or "no end line")
 
+        # Our own pause menu, for real (Esc): does our "1" keep going out while the game's menu is open?
+        mark = len(lines)
+        t_open = time.time()
+        ingame.press("esc")
+        time.sleep(8)
+        ingame.press("esc")
+        time.sleep(4)
+        wait(r"\Zx", 1)
+        ours = [l for l in lines[mark:] if l.split(" ", 2)[-1].startswith("pause: we")]
+        check("own-pause-seen", any("we paused" in l for l in ours) and any("we're back" in l for l in ours), " | ".join(x[11:] for x in ours) or "no own pause lines")
+        bot_log.flush()
+        heard = [l for l in open(os.path.join(REPO, ".ingame-parity-bot.log"), encoding="utf-8", errors="replace") if "heard Pause" in l]
+        check("own-pause-heartbeat", sum('"1"' in l for l in heard) >= 5, f"{sum(chr(34) + '1' + chr(34) in l for l in heard)} x \"1\" heard by the bot in ~8 s: " + " ".join(l.split()[0] for l in heard[-12:]))
+
         wait(r"\Zx", 3)
         errs = [l for l in lines if re.search(r"(?i)exception|tick failed", l)]
         check("log-clean", not errs, errs[0][-200:] if errs else f"0 errors in {len(lines)} lines")

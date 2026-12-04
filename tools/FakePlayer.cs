@@ -330,6 +330,7 @@ static class FakePlayer
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            if (n.Kind == NoticeKind.Pause || n.Kind == NoticeKind.SlowMo) Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} heard {n.Kind} \"{n.Text}\" from {from}");
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
             if (n.Kind == NoticeKind.Objective) objNotices++;
