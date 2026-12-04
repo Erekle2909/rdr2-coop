@@ -67,14 +67,14 @@ namespace RDR2Coop.Net
         public Vec3 Marker { get; private set; }
         public bool Accepted { get; private set; }
         long _until, _declinedUntil;
-        byte _declinedGuest;
+        Vec3? _declinedMarker;
 
         public bool Open(byte guest, Vec3? position, IReadOnlyList<Objective> markers, Vec3 host, long now)
         {
-            if (guest == 0 || (Guest != 0 && now <= _until) || (guest == _declinedGuest && now <= _declinedUntil) || !position.HasValue
+            if (guest == 0 || (Guest != 0 && now <= _until) || !position.HasValue
                 || Vec3.Distance(host, position.Value) < MarkerArrival.HostFar) return false;
             var marker = MarkerArrival.Nearest(markers, position.Value);
-            if (!marker.HasValue) return false;
+            if (!marker.HasValue || (now <= _declinedUntil && Nullable.Equals(marker, _declinedMarker))) return false;
             Guest = guest;
             Marker = marker.Value;
             Accepted = false;
@@ -100,14 +100,14 @@ namespace RDR2Coop.Net
         public bool Decline()
         {
             if (Guest == 0) return false;
-            _declinedGuest = Guest;
+            _declinedMarker = Marker;
             _declinedUntil = _until;
             Guest = 0;
             Accepted = false;
             return true;
         }
 
-        public void Clear() { Guest = 0; Accepted = false; _declinedGuest = 0; }
+        public void Clear() { Guest = 0; Accepted = false; _declinedMarker = null; }
     }
 
     // An accepted MUD3 start may drive its one native Wake prompt during this visit.

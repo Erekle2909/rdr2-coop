@@ -52,6 +52,11 @@ static class MissionRendezvousTests
                 "a host who arrived independently needs no teleport");
             check(offer.Open(2, nearby, markers, away, 12700) && offer.Decline() && !offer.Accept()
                 && !offer.Open(2, nearby, markers, away, 13200), "N closes the prompt and a retransmitted request cannot reopen it");
+            if (seats > 2)
+            {
+                check(!offer.Open(3, nearby, markers, away, 13210), "another guest waiting at the declined marker cannot repeat the same invitation");
+                check(offer.Open(3, second, markers, away, 13220), "a guest can still invite the host to a different marker");
+            }
         }
 
         var wake = new WakeConsent();
