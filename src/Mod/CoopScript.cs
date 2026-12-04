@@ -1890,6 +1890,7 @@ namespace RDR2Coop.Mod
             _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
             DevStop();   // the dev bridge lets go of its port: the reloaded mod listens on it again
             PickList.Close();
+            EntityScan.Release();
             _logs?.OnStop();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _cutscenes?.Stop("script aborted");
