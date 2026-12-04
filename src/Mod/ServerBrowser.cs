@@ -402,13 +402,12 @@ namespace RDR2Coop.Mod
         }
 
         // The chosen row's title and what it does.
-        // A row's name as a heading: before any ": state" or "(note)", at most 28 letters.
+        // A row's name as a heading: before any ": state" or "(note)". SidePanel.Details cuts it to the panel.
         static string Short(string name)
         {
             name = name ?? "";
             int cut = name.IndexOfAny(new[] { ':', '(' });
-            string t = (cut > 0 ? name.Substring(0, cut) : name).Trim();
-            return t.Length > 28 ? t.Substring(0, 26) + "..." : t;
+            return (cut > 0 ? name.Substring(0, cut) : name).Trim();
         }
 
         (string title, string body) Details(Room r)
@@ -427,7 +426,7 @@ namespace RDR2Coop.Mod
                        : r.Players >= r.Max ? "It's full right now."
                        : "Enter joins it (you'll be asked for the room's password).";
             string name = r.Name ?? "";
-            return (name.Length > 28 ? name.Substring(0, 26) + "..." : name, $"{r.Players} of {r.Max} players, {where}.\n{can}");
+            return (name, $"{r.Players} of {r.Max} players, {where}.\n{can}");
         }
 
         // The password and search screens: the same panel, a title and a line or two above the game's keyboard.

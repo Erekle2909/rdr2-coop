@@ -174,11 +174,14 @@ namespace RDR2Coop.Mod
             if (!box) Ui.TextAt(v ?? (tick.Value ? "On" : "Off"), X0 + W - Pad - 8f, y + 4f, 0.30f, state == RowState.Chosen ? Cream : Dim, Ui.BodyFont, TextSide.Right);
         }
 
+        // Details' heading: as much of the row's name as fits beside the position counter.
+        static int HeadChars => Visuals.GameFont ? 34 : 28;
+
         /// <summary>What the chosen row does. Sits above the footer, wherever the list ended.</summary>
         public static void Details(string title, string body)
         {
             float top = Y0 + H - 166f;
-            Ui.TextAt(MenuLayout.Fit(title, 26), X0 + Pad, top, 0.38f, Cream, Ui.TitleFont);
+            Ui.TextAt(MenuLayout.Fit(title, HeadChars), X0 + Pad, top, 0.38f, Cream, Ui.TitleFont);
             float by = top + 26f;
             foreach (var line in Ui.Wrap(body, WrapChars).Take(4)) { Ui.TextAt(line, X0 + Pad, by, 0.27f, Text, Ui.BodyFont); by += 18f; }
         }
