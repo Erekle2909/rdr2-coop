@@ -122,6 +122,7 @@ namespace RDR2Coop.Mod
         readonly PosseLoot _loot = new PosseLoot();
         readonly TeamSupport _support = new TeamSupport();
         readonly PosseTravel _posseTravel = new PosseTravel();
+        readonly PosseJobs _jobs = new PosseJobs();
         PlayerState? _localState;
         readonly EmoteMenu _emotes = new EmoteMenu();   // wave, point, laugh...: partners see them
         readonly Tables _modTables = new Tables();   // the mod's own card and dice tables (poker, blackjack...)
@@ -250,6 +251,10 @@ namespace RDR2Coop.Mod
                 () => _posseTravel.Begin(_link, false, TravelBlocked, _clock.ElapsedMilliseconds), help: () => "Ask everyone to travel to your map waypoint."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _link != null && !_link.IAmHost && _link.State == LinkState.Connected ? "Follow host waypoint: " + (_waypoints.FollowHost ? "On" : "Off") : null,
                 () => _waypoints.ToggleFollow(_link), MenuExtra.More));
+            ServerBrowser.Extras.Add(new MenuExtra(() => JobsAvailable ? "Gang hideout clear" : null,
+                () => StartPosseJob(PosseJobKind.Hideout), help: () => "Ride to a gang camp, clear the outlaws and collect a posse payout."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => JobsAvailable ? "Posse bounty hunt" : null,
+                () => StartPosseJob(PosseJobKind.Bounty), help: () => "Bring in a wanted outlaw with your partners. A live bounty pays more."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _emotes.MenuLabel(_link), () => _emotes.Open(), help: () => "Wave, tip your hat, point, clap and more. Your partners see it."));
             // Not while we're in the host's story as a guest: our own story comes back through this version's leave.
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.SwitchLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.Switch(); }, MenuExtra.More, () => _updater?.SwitchHelp));
@@ -495,6 +500,7 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.TeamSupport) { _support.OnNotice(from, n.Text); return; }
                 if (n.Kind == NoticeKind.CompanionAppearance) { _companions.OnAppearance(from, n.Text, _link, _party, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.ReadyCheck) { _posseTravel.OnNotice(from, n.Text, _link, TravelBlocked, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.PosseJob) { _jobs.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.SharedLaw) { _law.OnSharedNotice(from, n.Text, _link, _owner, _down.IsDown, PossePeer, _clock.ElapsedMilliseconds, _bubbleMode); return; }
                 if (n.Kind == NoticeKind.Emote) { _emotes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Contest) { _contests.OnNotice(from, n.Text, _link, id => _remotes.TryGetValue(id, out var cr) && cr.HasLast ? cr.Last.Position : (Vec3?)null, _clock.ElapsedMilliseconds); return; }
@@ -609,6 +615,7 @@ namespace RDR2Coop.Mod
             _law.Clear();
             _support.Clear();
             _posseTravel.Clear();
+            _jobs.Clear();
             _loot.Clear();
             _localState = null;
             Melee.Clear();   // our melee defence back to full
@@ -740,6 +747,7 @@ namespace RDR2Coop.Mod
                 _hostWorld?.OnRosterLeft(id);
                 _owned.DropGuest(id, _clock.ElapsedMilliseconds);   // its migration loans end (its mirror's Clear hands the peds back)
                 _loot.Drop(id);
+                _jobs.Drop(id);
                 _law.Drop(id);
                 _support.Drop(id);
                 if (_bubbleMirrors.TryGetValue(id, out var bm)) { bm.Clear(); _bubbleMirrors.Remove(id); }
@@ -835,6 +843,8 @@ namespace RDR2Coop.Mod
                     HostWorldState = _hostWorld?.StateName ?? "Off",
                     Companions = _companions,
                     Support = _support,
+                    Jobs = _jobs,
+                    Owned = _owned,
                     IsDown = _down.IsDown,
                 },
                 m => { _goToMission = m; GoToMission(); },
@@ -1181,7 +1191,9 @@ namespace RDR2Coop.Mod
                 if (_ride.Carry(kv.Key, r.Puppet, st, myId, _remotes.TryGetValue(st.RidingWith, out var rider) ? rider.Puppet : null, now))
                     r.Puppet.ShowShots(st, now);
                 else if (!_tables.Sit(kv.Key, r.Puppet, st, now)) r.Puppet.Follow(st, now, vehicle);   // at a card table: seated there, not steered
-                r.Puppet.Carried.Show(r.Puppet, st, now);   // what they carry (Visuals.Carrying): no order of its own, it rides along whichever of those steered
+                var cargo = st;
+                if (_jobs.CarryingBounty(kv.Key)) { cargo.CarryKind = Carry.Nothing; cargo.Carrying = 0; }
+                r.Puppet.Carried.Show(r.Puppet, cargo, now);
                 // Their horse's saddle and coat, once their horse is here (same breed only).
                 int horse = r.Puppet.HorseHandle;
                 if (horse != 0 && Peds.Exists(horse) && r.HasMountLook && r.MountLook.Model == r.Puppet.HorseModel
@@ -1349,6 +1361,7 @@ namespace RDR2Coop.Mod
                        : owner != myId ? _mirror.CombatNear(me.Position, 150f) : _owned.ArmedCombatNear(me.Position, 60f, now);   // fist fights don't keep anyone down
             if (!TableGames.Busy) _down.Tick(owner != myId, ownerPos, fight, ownerHidden, _link.NameOf(owner), partnerIds.Count, allOthersDown, now);
             if (_localState.HasValue) _support.Tick(_link, _localState.Value, PossePeer, _down, now);
+            _jobs.Tick(_link, _owned, JobPeer, id => _remotes.TryGetValue(id, out var peer) ? peer.Puppet : null, _down.IsDown, now, HostCopyId);
             _spectate.Tick(_down.IsDown || me.IsDead, _link, id => _remotes.TryGetValue(id, out var sr) && sr.Puppet != null && sr.Puppet.Exists ? sr.Puppet.Handle : 0, now);
             var downed = DownedNear(me.Position);
             if (downed != 0 && now - _lastRevivePrompt > 2000)
@@ -1365,7 +1378,7 @@ namespace RDR2Coop.Mod
                         _posseHud.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var pl) && pl.HasLast
                             && now - pl.HeardMs <= Authority.AwayMs ? pl.Last : (PlayerState?)null,
                             _companions.RoleOf, _down.IsDown || me.IsDead ? (byte)0 : downed, _reviveKey.ToString(),
-                            Feed.RoleBadge, _objectives.ActiveText, now);
+                            Feed.RoleBadge, _jobs.Book.Active ? _jobs.Objective : _objectives.ActiveText, now);
                 }
                 else if (!Cutscenes.Playing)
                     _partyList.Tick(_link, id => _remotes.TryGetValue(id, out var pl) && pl.HasLast ? pl.Last : (PlayerState?)null, me, _down.IsDown, now);
@@ -1831,6 +1844,7 @@ namespace RDR2Coop.Mod
             Melee.Clear();         // nor with their melee defence lowered
             _support.Clear();
             _posseTravel.Clear();
+            _jobs.Clear();
             _law.Clear();
             _loot.Clear();
             _localState = null;
@@ -1934,7 +1948,31 @@ namespace RDR2Coop.Mod
             return (_bubbleMode ? _linked.Contains(id) : peerOwner == _owner) ? remote.Last : (PlayerState?)null;
         }
 
-        bool TravelBlocked => _down.IsDown || HostWorld.Swapping || Cutscenes.Active || MissionProbe.StoryMission
+        PlayerState? JobPeer(byte id)
+        {
+            if (id == _link.MyId) return _localState;
+            return _remotes.TryGetValue(id, out var peer) && peer.HasLast && _clock.ElapsedMilliseconds - peer.HeardMs <= Authority.AwayMs
+                ? peer.Last : (PlayerState?)null;
+        }
+
+        ushort HostCopyId(int handle)
+        {
+            if (_link.IAmHost) return 0;
+            if (!_bubbleMode) return _owner == _link.HostId ? _mirror.IdOfPed(handle) : (ushort)0;
+            return _bubbleMirrors.TryGetValue(_link.HostId, out var view) ? view.IdOfPed(handle) : (ushort)0;
+        }
+
+        bool JobsAvailable => _link != null && _link.State == LinkState.Connected && _link.Roster.Count >= 2
+            && _jobs.Book.Stage == PosseJobStage.Idle && !MissionProbe.StoryMission && !MissionProbe.InMissionScene && !HostWorld.Swapping
+            && !Cutscenes.Active && !Activities.Busy && !TableGames.Busy && !_down.IsDown;
+
+        void StartPosseJob(PosseJobKind kind)
+        {
+            if (!JobsAvailable || !_jobs.Request(kind, _clock.ElapsedMilliseconds)) { Note("A posse job is unavailable right now."); return; }
+            if (!_link.IAmHost) Note(kind == PosseJobKind.Hideout ? "Requested a gang hideout clear." : "Requested a posse bounty hunt.");
+        }
+
+        bool TravelBlocked => _jobs.Book.Active || _down.IsDown || HostWorld.Swapping || Cutscenes.Active || MissionProbe.StoryMission
             || MissionProbe.InMissionScene || Activities.Busy || TableGames.Busy || Chat.Typing || PickList.IsOpen
             || _party.Asking || _assist.Asking || (_logs?.Asking ?? false);
 

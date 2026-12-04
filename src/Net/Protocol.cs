@@ -150,7 +150,8 @@ namespace RDR2Coop.Net
         SharedLaw = 35,
         TeamSupport = 36,
         CompanionAppearance = 37,
-        ReadyCheck = 38 }
+        ReadyCheck = 38,
+        PosseJob = 39 }
 
     public struct NoticeMsg
     {

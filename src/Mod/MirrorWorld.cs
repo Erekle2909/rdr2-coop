@@ -349,6 +349,7 @@ namespace RDR2Coop.Mod
 
         void Update(EntityState e, IDictionary<byte, Puppet> puppets, long now)
         {
+            if (PosseBountyCarry.OwnsCopy(_ownerId, e.Id, e.Model)) return;
             if (Cutscenes.Active && Cutscenes.SuppressedMirrorIds.Contains(e.Id))
             {
                 if (_mirrors.ContainsKey(e.Id)) Remove(e.Id);
@@ -914,6 +915,13 @@ namespace RDR2Coop.Mod
         // For the state we broadcast (which copy we sit in) and for seating
         // other players' puppets in the copies.
         public int HandleOf(ushort id) => _mirrors.TryGetValue(id, out var m) && Peds.Exists(m.Ped) && !ENTITY.IS_ENTITY_DEAD(m.Ped) ? m.Ped : 0;
+        public ushort IdOfPed(int handle)
+        {
+            if (!Peds.Exists(handle)) return 0;
+            foreach (var entry in _mirrors)
+                if (entry.Value.Ped == handle) return entry.Key;
+            return 0;
+        }
 
         public IEnumerable<(uint model, Vector3 pos)> CopyModels() => _mirrors.Values.Where(m => Peds.Exists(m.Ped)).Select(m => (m.Model, Peds.Position(m.Ped)));
         public IEnumerable<int> CopyHandles() => _mirrors.Values.Select(m => m.Ped).Where(Peds.Exists);
@@ -1490,7 +1498,7 @@ namespace RDR2Coop.Mod
                     _released.Add(id);
                     if (Peds.Exists(m.Ped)) HandBack(id, m.Ped, m.OldMaxHealth);
                 }
-                else Peds.Delete(m.Ped);
+                else if (!PosseBountyCarry.Retain(_ownerId, id, m.Ped)) Peds.Delete(m.Ped);
             }
             _mirrors.Remove(id);
         }

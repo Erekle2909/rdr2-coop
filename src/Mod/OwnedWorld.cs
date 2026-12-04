@@ -97,7 +97,7 @@ namespace RDR2Coop.Mod
             foreach (int h in EntityScan.Peds(scanAt, EntitySelector.Radius))
             {
                 if (skip.Contains(h) || !Peds.Exists(h) || PED.IS_PED_A_PLAYER(h)) continue;
-                if (Skip.Contains(h) || CompanionSkip.Contains(h)) continue;   // a linked game's copy (bubbles) or a guest-driven companion: not ours to stream
+                if (Skip.Contains(h) || CompanionSkip.Contains(h) || PosseBountyCarry.IsRetained(h)) continue;   // a remote copy or guest-driven companion
                 if (MirrorWorld.IsCopyGroup(h)) { Peds.Delete(h); continue; }   // a leftover copy (live ones are in Skip, above) is not one of our NPCs: never sent, removed
                 // Harnessed draft horses come with the copy of their wagon.
                 if (PED._GET_VEHICLE_DRAFT_HORSE_IS_ATTACHED_TO(h) != 0) continue;
@@ -114,7 +114,7 @@ namespace RDR2Coop.Mod
                     MountHandle = PED.IS_PED_ON_MOUNT(h) ? PED.GET_MOUNT(h) : 0,
                     Dead = dead, Ragdoll = ragdoll, RecentImpact = _impactBurst.Priority(h, now),
                     Hostile = IsHostile(h, meH, followers.Values),
-                    Key = MissionRoles.Known(h) || Cutscenes.HostParts.Contains(h),
+                    Key = MissionRoles.Known(h) || Cutscenes.HostParts.Contains(h) || PosseJobs.IsActor(h),
                 });
             }
 

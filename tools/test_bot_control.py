@@ -93,6 +93,10 @@ def main():
         host = Bot(stack, port, pw, "owner", "FirstWorld")
         owner = Bot(stack, port, pw, "owner", "SecondWorld")
         guest = Bot(stack, port, pw, "partner", "Guest")
+        assert host.ask("job")["jobStage"] == "Idle"
+        assert not guest.ask("job", start="finish")["ok"]
+        assert guest.ask("job", start="hideout")["ok"]
+        host.until("job", {"jobRequested": "Hideout", "jobRequester": guest.id, "jobCredits": 0, "jobCents": 0})
         assert host.ask("move", x=12, y=13, z=14)["ok"]
         assert owner.ask("move", x=1000, y=1000, z=80)["ok"]
 

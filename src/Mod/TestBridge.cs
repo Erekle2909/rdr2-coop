@@ -64,6 +64,8 @@ namespace RDR2Coop.Mod
             public string HostWorldState;
             public MissionCompanion Companions;
             public TeamSupport Support;
+            public PosseJobs Jobs;
+            public OwnedWorld Owned;
             public bool IsDown;
         }
 
@@ -248,6 +250,7 @@ namespace RDR2Coop.Mod
                     .Append(",\"revolverAmmo\":").Append(hasMe ? SupportInventory.Count(SupportItem.Ammo).ToString(CultureInfo.InvariantCulture) : "null")
                     .Append(",\"lastCompletedMs\":").Append(s.Support.LastCompletedMs).Append("},\n");
             }
+            if (developer && s.Jobs != null) AppendJob(sb, s.Jobs, s.Owned);
             if (developer && s.Companions != null)
             {
                 var role = s.Companions;
@@ -282,6 +285,31 @@ namespace RDR2Coop.Mod
             sb.Append("}\n");
             return sb.ToString();
         }
+
+        static void AppendJob(StringBuilder sb, PosseJobs jobs, OwnedWorld owned)
+        {
+            var job = jobs.Book;
+            sb.Append("  \"job\": {\"id\":").Append(job.Id)
+                .Append(",\"stage\":").Append(JsonStr(job.Stage.ToString()))
+                .Append(",\"kind\":").Append(JsonStr(job.Kind.ToString()))
+                .Append(",\"campName\":").Append(JsonStr(jobs.CampName))
+                .Append(",\"dropName\":").Append(JsonStr(jobs.DropName))
+                .Append(",\"camp\":").Append(Point(job.Camp)).Append(",\"drop\":").Append(Point(job.Drop))
+                .Append(",\"total\":").Append(job.Total).Append(",\"remaining\":").Append(job.Remaining)
+                .Append(",\"target\":").Append(jobs.TargetHandle).Append(",\"targetNetId\":").Append(jobs.TargetNetId)
+                .Append(",\"rewardCount\":").Append(jobs.RewardCount).Append(",\"rewardTotalCents\":").Append(jobs.RewardTotalCents)
+                .Append(",\"actors\":[");
+            bool first = true;
+            foreach (int actor in jobs.Actors)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"handle\":").Append(actor).Append(",\"netId\":").Append(owned?.IdOf(actor) ?? 0).Append('}');
+            }
+            sb.Append("]},\n");
+        }
+
+        static string Point(Vec3 v) => FormattableString.Invariant($"[{v.X:0.###},{v.Y:0.###},{v.Z:0.###}]");
 
         static void WriteStatus(Snapshot s)
         {

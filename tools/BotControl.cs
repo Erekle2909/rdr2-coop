@@ -10,6 +10,7 @@
 // {"cmd":"posseloot","amount":840} simulates finding 840 cents and sends a matching offer to each eligible, capable peer.
 // {"cmd":"ready"} reads a travel vote; "enabled":true/false answers Y/N. A host may add "start":"rest" or "travel" with x/y/z.
 // {"cmd":"support","enabled":true} opts into timed revives and supplies. "supply" takes player and type "ammo" or "tonic".
+// {"cmd":"job"} enables job notices and reads progress. A guest can add "start":"hideout" or "bounty".
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -69,6 +70,16 @@ sealed class BotReply
     [DataMember(Name = "reviveMs", EmitDefaultValue = false)] public long? ReviveMs { get; set; }
     [DataMember(Name = "tonics", EmitDefaultValue = false)] public int? Tonics { get; set; }
     [DataMember(Name = "ammoBundles", EmitDefaultValue = false)] public int? AmmoBundles { get; set; }
+    [DataMember(Name = "jobStage", EmitDefaultValue = false)] public string JobStage { get; set; }
+    [DataMember(Name = "jobKind", EmitDefaultValue = false)] public string JobKind { get; set; }
+    [DataMember(Name = "jobId", EmitDefaultValue = false)] public ulong? JobId { get; set; }
+    [DataMember(Name = "jobRemaining", EmitDefaultValue = false)] public int? JobRemaining { get; set; }
+    [DataMember(Name = "jobCredits", EmitDefaultValue = false)] public int? JobCredits { get; set; }
+    [DataMember(Name = "jobCents", EmitDefaultValue = false)] public long? JobCents { get; set; }
+    [DataMember(Name = "jobCamp", EmitDefaultValue = false)] public float[] JobCamp { get; set; }
+    [DataMember(Name = "jobDrop", EmitDefaultValue = false)] public float[] JobDrop { get; set; }
+    [DataMember(Name = "jobRequested", EmitDefaultValue = false)] public string JobRequested { get; set; }
+    [DataMember(Name = "jobRequester", EmitDefaultValue = false)] public byte? JobRequester { get; set; }
 }
 
 sealed class BotInput
@@ -121,6 +132,7 @@ sealed class BotInput
 sealed class BotControl
 {
     readonly BotInput _input;
+    readonly BotJobs _jobs;
     readonly Dictionary<byte, PlayerState> _players = new Dictionary<byte, PlayerState>();
     readonly Dictionary<byte, List<EntityState>> _worlds = new Dictionary<byte, List<EntityState>>();
     readonly Dictionary<(byte owner, ushort id), ImpactShots> _pending = new Dictionary<(byte, ushort), ImpactShots>();
@@ -141,7 +153,7 @@ sealed class BotControl
     bool? _down;
     bool _holdingLasso;
     byte _shots;
-    public BotControl(BotInput input) { _input = input; }
+    public BotControl(BotInput input, BotJobs jobs) { _input = input; _jobs = jobs; jobs.NewConnection(); }
     public byte Anchor(ServerLink link)
     {
         if (_follow != 0 && link.Roster.Any(p => p.Id == _follow)) return _follow;
@@ -221,6 +233,7 @@ sealed class BotControl
     {
         if (link.State == LinkState.Connected)
         {
+            _jobs.Tick(link, StateOf(link.MyId));
             _support?.Tick(_clock.ElapsedMilliseconds);
             TravelContext(link);
             string travel = _travel.Outgoing(_clock.ElapsedMilliseconds, out byte to);
@@ -244,6 +257,7 @@ sealed class BotControl
     {
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
+        if (cmd.Cmd == "job") return _jobs.Command(cmd, r, link, StateOf(me));
         if (cmd.Cmd == "support")
         {
             if (cmd.Enabled == true && _support == null) _support = new BotSupport(link, FreshState, Revived);

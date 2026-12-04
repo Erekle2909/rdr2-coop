@@ -184,13 +184,14 @@ static class FakePlayer
         var lifetime = Stopwatch.StartNew();
         if (!rawArgs.Contains("--control-stdin")) return Run(rawArgs, null, lifetime);
         var input = new BotInput();
+        var jobs = new BotJobs();
         int result;
-        do { result = Run(rawArgs.Where(a => a != "--control-stdin").ToArray(), input, lifetime); } while (result == Reconnect);
+        do { result = Run(rawArgs.Where(a => a != "--control-stdin").ToArray(), input, lifetime, jobs); } while (result == Reconnect);
         return result;
     }
 
     const int Reconnect = 2;
-    static int Run(string[] rawArgs, BotInput input, Stopwatch lifetime)
+    static int Run(string[] rawArgs, BotInput input, Stopwatch lifetime, BotJobs jobs = null)
     {
         string customName = null;
         bool jsonSummary = false, objectiveTextRequested = false;
@@ -294,7 +295,7 @@ static class FakePlayer
         var clock = Stopwatch.StartNew();
         string displayName = string.IsNullOrWhiteSpace(customName) ? (owner ? "FakeOwner" : "FakePartner") : customName;
         var link = new ServerLink(displayName, owner, password, server, port);
-        var control = input == null ? null : new BotControl(input);
+        var control = input == null ? null : new BotControl(input, jobs);
         void sendWorld(WorldSnapshot snapshot)
         {
             control?.RecordWorld(link.MyId, snapshot);
@@ -356,6 +357,7 @@ static class FakePlayer
             if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
             if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
             if (n.Kind == NoticeKind.ReadyCheck) control?.TravelNotice(link, from, n.Text);
+            if (n.Kind == NoticeKind.PosseJob) jobs?.Receive(from, n.Text);
             if (n.Kind == NoticeKind.TeamSupport) control?.SupportNotice(from, n.Text);
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
