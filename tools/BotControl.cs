@@ -4,6 +4,7 @@
 // {"cmd":"shoot","owner":1,"ped":3,"damage":40} uses the owning peer's network NPC id. {"cmd":"crime","owner":1,"ped":2}
 // shoots a civilian through the same hit path as partner crime. An owner may also issue a witnessed crime notice:
 // {"cmd":"crime","player":2,"type":"murder"} (or murderLaw, assaultLaw). {"cmd":"revive","player":2} revives a nearby partner.
+// {"cmd":"pause","enabled":true} sends one shared-pause word ("enabled":false: the menu closed).
 // {"cmd":"state","player":2} and {"cmd":"ped","owner":1,"ped":2} query the last snapshots. {"cmd":"reconnect"}
 // leaves the room and rejoins under the same name. Wait for the next "joined" event before sending more commands.
 // {"cmd":"posseloot","enabled":true} accepts nearby matching shares; {"cmd":"posseloot"} reads completed credits in cents.
@@ -258,6 +259,11 @@ sealed class BotControl
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
         if (cmd.Cmd == "job") return _jobs.Command(cmd, r, link, StateOf(me));
+        if (cmd.Cmd == "pause")   // one shared-pause word, as a game with its pause menu open sends every second ("enabled":false: closed)
+        {
+            link.SendNotice(Protocol.Broadcast, NoticeKind.Pause, PauseShare.Format(cmd.Enabled != false));
+            return null;
+        }
         if (cmd.Cmd == "support")
         {
             if (cmd.Enabled == true && _support == null) _support = new BotSupport(link, FreshState, Revived);
