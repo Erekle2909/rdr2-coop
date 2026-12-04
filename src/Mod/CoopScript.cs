@@ -248,9 +248,9 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _builtIn == null ? null
                     : Environment.TickCount - _inviteCopiedAt < 4000 ? "Invite friends: address copied"
                     : JoinAddress.InviteLabel(InviteList()),
-                CopyInvite, help: () => _builtIn == null ? null : JoinAddress.InviteHelp(InviteList()), keepOpen: true));
+                CopyInvite, help: () => _builtIn == null ? null : JoinAddress.InviteHelp(InviteList()), keepOpen: true) { First = true });
             ServerBrowser.Extras.Add(new MenuExtra(() => _link != null && _link.State == LinkState.Connected && _link.Roster.Count > 1 ? null : "Join a friend by address",
-                () => _browser.OpenAddressBox(), help: () => "Type the address your friend (the host) gave you, like name.ply.gg:12345, then Enter, then their co-op password. A space works instead of ':'.", keepOpen: true));
+                () => _browser.OpenAddressBox(), help: () => "Type the address your friend (the host) gave you, like name.ply.gg:12345, then Enter, then their co-op password. A space works instead of ':'.", keepOpen: true) { First = true });
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
             ServerBrowser.Extras.Add(new MenuExtra(() => "Posse HUD: " + (PosseHudSettings.On ? "On" : "Off"), TogglePosseHud,
                 MenuExtra.More, () => "Show teammate health, distance, companion roles and the shared mission objective."));

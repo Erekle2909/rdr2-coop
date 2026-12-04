@@ -26,6 +26,7 @@ namespace RDR2Coop.Mod
         public readonly string Section;   // the tab it's listed under
         public readonly Func<string> Help;  // what it does, for the menu's details panel (null: the label says it)
         public readonly bool KeepOpen;      // Enter acts and the menu stays open, the row's label redrawn (an on/off setting)
+        public bool First;                  // listed before the Session tab's own rows (Invite friends: what a host opens F10 for)
         public MenuExtra(Func<string> label, Action act, string section = PlayTogether, Func<string> help = null, bool keepOpen = false) { Label = label; Act = act; Section = section; Help = help; KeepOpen = keepOpen; }
     }
 
@@ -111,6 +112,12 @@ namespace RDR2Coop.Mod
             // The menu rows (decided here, on the game's thread) show at once; servers once found.
             var actions = new List<Room>();
             int errors = 0;
+            for (int i = 0; i < Extras.Count; i++)
+            {
+                if (!Extras[i].First) continue;
+                string label = SafeLabel(Extras[i].Label, $"extra {i}", ref errors);
+                if (label != null) actions.Add(new Room { Name = label, Version = Protocol.Version, Max = 4, Extra = i });
+            }
             if (SafeLabel(_updateLabel, "update", ref errors) != null) actions.Add(new Room { Name = "Update", Version = Protocol.Version, Max = 4, Update = true });
             if (SafeLabel(_partyLabel, "party", ref errors) != null) actions.Add(new Room { Name = "Mission party", Version = Protocol.Version, Max = 4, Party = true });
             try { if (_canHost()) actions.Add(new Room { Name = "Host your own game here", Version = Protocol.Version, Max = 4, HostHere = true }); }
@@ -118,7 +125,7 @@ namespace RDR2Coop.Mod
             foreach (var section in new[] { MenuExtra.PlayTogether, MenuExtra.Settings, MenuExtra.More })   // grouped under their headings
                 for (int i = 0; i < Extras.Count; i++)
                 {
-                    if (Extras[i].Section != section) continue;
+                    if (Extras[i].Section != section || Extras[i].First) continue;
                     string label = SafeLabel(Extras[i].Label, $"extra {i}", ref errors);
                     if (label != null) actions.Add(new Room { Name = label, Version = Protocol.Version, Max = 4, Extra = i });
                 }
