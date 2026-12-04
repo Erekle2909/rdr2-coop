@@ -2388,7 +2388,7 @@ static partial class NetTests
 
     static void JoinAddressTests()
     {
-        Check(JoinAddress.TrySplit("woody-sensing.tun.ply.gg:27502", 27460, out var h, out var p) && h == "woody-sensing.tun.ply.gg" && p == 27502, "playit name:port");
+        Check(JoinAddress.TrySplit("example-name.tun.ply.gg:27502", 27460, out var h, out var p) && h == "example-name.tun.ply.gg" && p == 27502, "playit name:port");
         Check(JoinAddress.TrySplit(" 100.101.102.103 ", 27460, out h, out p) && h == "100.101.102.103" && p == 27460, "tailscale IP, default port");
         Check(JoinAddress.TrySplit("86.12.34.56:27461", 27460, out h, out p) && h == "86.12.34.56" && p == 27461, "IP:port");
         Check(JoinAddress.TrySplit("udp://name.ply.gg:5000/", 27460, out h, out p) && h == "name.ply.gg" && p == 5000, "udp:// and a slash pasted along");
@@ -2396,13 +2396,13 @@ static partial class NetTests
         Check(JoinAddress.TrySplit("fd7a:115c::1", 27460, out h, out p) && h == "fd7a:115c::1" && p == 27460, "bare v6");
         Check(!JoinAddress.TrySplit("Erekle's game", 27460, out _, out _), "a room name isn't an address");
         Check(!JoinAddress.TrySplit("name.ply.gg:99999", 27460, out _, out _) && !JoinAddress.TrySplit(":27460", 27460, out _, out _) && !JoinAddress.TrySplit("", 27460, out _, out _), "bad port, no host, empty");
-        Check(JoinAddress.LooksLikeAddress("woody-sensing.tun.ply.gg:27502") && JoinAddress.LooksLikeAddress("100.64.1.2") && JoinAddress.LooksLikeAddress("x.ply.gg")
+        Check(JoinAddress.LooksLikeAddress("example-name.tun.ply.gg:27502") && JoinAddress.LooksLikeAddress("100.64.1.2") && JoinAddress.LooksLikeAddress("x.ply.gg")
               && JoinAddress.LooksLikeAddress("pc.tail1234.ts.net"), "addresses the search joins directly");
         Check(!JoinAddress.LooksLikeAddress("Erekle") && !JoinAddress.LooksLikeAddress("erekle game") && !JoinAddress.LooksLikeAddress("v1.2"), "room names stay a search");
         Check(JoinAddress.IsTailscale(IPAddress.Parse("100.64.0.1")) && JoinAddress.IsTailscale(IPAddress.Parse("100.127.255.254"))
               && !JoinAddress.IsTailscale(IPAddress.Parse("100.128.0.1")) && !JoinAddress.IsTailscale(IPAddress.Parse("192.168.1.2")), "Tailscale's range");
-        var f = JoinAddress.ForFriends("woody-sensing.tun.ply.gg:27502", "100.80.1.2", null, 27460);
-        Check(f.Count == 2 && f[0] == "Playit/tunnel: woody-sensing.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
+        var f = JoinAddress.ForFriends("example-name.tun.ply.gg:27502", "100.80.1.2", null, 27460);
+        Check(f.Count == 2 && f[0] == "Playit/tunnel: example-name.tun.ply.gg:27502" && f[1] == "Tailscale: 100.80.1.2:27460", "friends list: " + string.Join(" | ", f));
         Check(JoinAddress.ForFriends("", null, "86.1.2.3", 27460).Single() == "internet: 86.1.2.3:27460", "only the opened port");
         Check(JoinAddress.ForFriends("not an address!", null, null, 27460).Count == 0, "a junk ShareAddress is left out");
         // F10 menu "Invite friends" and the status note (beta.20's notes box cut notes at 90 letters, hiding the addresses).
