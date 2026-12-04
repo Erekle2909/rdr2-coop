@@ -2003,7 +2003,15 @@ static class NetTests
         var d = new SlowDetector();
         for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
         Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
-        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        for (int i = 0; i < SlowDetector.EndFrames - 1; i++) Check(d.Frame(0.016f, 0.016f) < 0.5f, "a jitter doesn't end it: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "slow again: the end starts over");
+        for (int i = 0; i < SlowDetector.EndFrames - 1; i++) d.Frame(0.016f, 0.016f);
+        Check(d.Frame(0.016f, 0.016f) == 1f, "several normal frames in a row end it");
+        d = new SlowDetector();
+        for (int i = 0; i < 100; i++) Check(d.Frame(0.020f, 0.0156f) == 1f, "x0.78 is ordinary play");
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) d.Frame(0.016f, 0.005f);
+        d.Frame(0.016f, 0.016f);
+        Check(d.Frame(0.016f, 0.005f) == 1f, "a normal frame before it counts starts the run over");
         d = new SlowDetector();
         for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
         for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");

@@ -44,11 +44,14 @@ namespace RDR2Coop.Net
 
     // Our own slow motion, from the game's frame time against the real one. A frame that took long (a hitch: the
     // game caps its own step), and a frozen game (map, pause: x0), say nothing; only several slow frames in a row count.
+    // The thresholds are the 2 Dec log study's (src/Mod/NoSlowMo.cs): ordinary play sits at x0.80-0.92, so under
+    // x0.7 for 20 frames is real. It ends just as steadily: one jittery frame mid-slide must not snap partners back
+    // to full speed (EndFrames normal frames in a row end it).
     public sealed class SlowDetector
     {
-        public const float SlowBelow = 0.8f, FrozenBelow = 0.05f, MaxRealStep = 0.05f;
-        public const int Frames = 4;
-        int _run;
+        public const float SlowBelow = 0.7f, FrozenBelow = 0.05f, MaxRealStep = 0.05f;
+        public const int Frames = 20, EndFrames = 3;
+        int _run, _normal;
         float _avg = 1f;
 
         public float Frame(float real, float game)
@@ -57,12 +60,13 @@ namespace RDR2Coop.Net
             {
                 float r = game / real;
                 if (r < FrozenBelow) { }
-                else if (r < SlowBelow) { _avg = _run == 0 ? r : _avg * 0.8f + r * 0.2f; _run++; }
-                else _run = 0;
+                else if (r < SlowBelow) { _avg = _run == 0 ? r : _avg * 0.8f + r * 0.2f; _run++; _normal = 0; }
+                else if (_run < Frames) { _run = 0; }
+                else if (++_normal >= EndFrames) { _run = 0; _normal = 0; }
             }
             return _run >= Frames ? Math.Max(SlowMoShare.Min, _avg) : 1f;
         }
 
-        public void Reset() => _run = 0;
+        public void Reset() { _run = 0; _normal = 0; }
     }
 }
