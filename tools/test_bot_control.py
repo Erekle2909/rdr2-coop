@@ -115,7 +115,11 @@ def main():
         guest.join()
         assert guest.ask("move", x=3, y=4, z=5)["ok"]
         host.until("state", {"position": [3, 4, 5], "down": False}, player=guest.id)
-        print("PASS bot control: remote movement, down/revive, scoped hits on two owners, local hit, crime, reconnect.")
+        legacy = subprocess.run(["dotnet", str(DLL), "127.0.0.1", port, pw, "partner", "walk", "--name", "Legacy",
+                                 "--seconds", "3", "--json"], capture_output=True, text=True, check=True, timeout=12)
+        summary = next(json.loads(s[len("JSON_SUMMARY "):]) for s in legacy.stdout.splitlines() if s.startswith("JSON_SUMMARY "))
+        assert summary["joined"] and summary["snapshots"] > 0 and summary["maxRoster"] == 4, summary
+        print("PASS bot control: movement, down/revive, owner-scoped hits, crime, reconnect, legacy walk/JSON, four peers.")
 
 
 if __name__ == "__main__":
