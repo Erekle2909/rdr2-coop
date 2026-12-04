@@ -9,6 +9,10 @@ static class TeamSupportTests
         var a = new PlayerState();
         var b = new PlayerState { Flags = StateFlags.Downed, Position = new Vec3(2.5f, 0, 0) };
         check(SupportRules.Nearby(a, b, true) && !SupportRules.Nearby(a, b, false), "only the downed party member can receive a revive at the boundary");
+        var seats = new byte[] { 3, 4, 2 };
+        var nearer = new PlayerState { Flags = StateFlags.Downed, Position = new Vec3(1,0,0) };
+        check(SupportRules.NearestDown(a, seats, id => id == 4 ? b : nearer) == 2, "quad revive picks the closest advertised patient and breaks equal distances by seat");
+        check(SupportRules.NearestDown(a, seats, id => id == 4 ? b : (PlayerState?)null) == 4, "a patient at the range boundary is selectable even when the local ragdoll has drifted");
         b.Position.X = 2.51f;
         check(!SupportRules.Nearby(a,b,true), "walking outside revive reach interrupts");
         b.Position.X = 1; b.Flags = StateFlags.Downed | StateFlags.InCutscene;

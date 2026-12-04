@@ -14,6 +14,19 @@ namespace RDR2Coop.Net
             (helper.Flags & (Away | StateFlags.Downed | StateFlags.Mounted)) == 0 && (patient.Flags & (Away | StateFlags.Mounted)) == 0
             && helper.VehicleId == 0 && patient.VehicleId == 0 && ((patient.Flags & StateFlags.Downed) != 0) == revive
             && Vec3.Distance(helper.Position, patient.Position) <= Reach;
+        public static byte NearestDown(PlayerState helper, IEnumerable<byte> peers, Func<byte, PlayerState?> stateOf)
+        {
+            byte selected = 0;
+            float best = float.MaxValue;
+            foreach (byte id in peers)
+            {
+                var peer = stateOf(id);
+                if (!peer.HasValue || !Nearby(helper, peer.Value, true)) continue;
+                float distance = Vec3.Distance(helper.Position, peer.Value.Position);
+                if (distance < best || distance == best && id < selected) { best = distance; selected = id; }
+            }
+            return selected;
+        }
         public static bool Steady(PlayerState helper, Vec3 start) => helper.Velocity.Length < 1.2f && Vec3.Distance(helper.Position, start) <= 0.85f
             && (helper.Pose & (PoseFlags.Aiming | PoseFlags.Falling | PoseFlags.Jumping | PoseFlags.Ragdoll | PoseFlags.Diving | PoseFlags.Swimming | PoseFlags.Climbing)) == 0;
         public static string Revive(byte to, char kind, ulong token) => "R1 " + to.ToString(CultureInfo.InvariantCulture) + " " + kind + " " + token.ToString("X16");

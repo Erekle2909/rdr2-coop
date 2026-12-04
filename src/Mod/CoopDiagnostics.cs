@@ -78,7 +78,7 @@ namespace RDR2Coop.Mod
             if (!SupportInputAvailable()) return false;
             var me = RDR2.Game.Player.Character;
             if (me == null || !me.Exists()) return false;
-            _support.Interact(DownedNear(me.Position));
+            _support.Interact(DownedNear());
             return true;
         }
     }

@@ -1363,7 +1363,7 @@ namespace RDR2Coop.Mod
             if (_localState.HasValue) _support.Tick(_link, _localState.Value, PossePeer, _down, now);
             _jobs.Tick(_link, _owned, JobPeer, id => _remotes.TryGetValue(id, out var peer) ? peer.Puppet : null, _down.IsDown, now, HostCopyId);
             _spectate.Tick(_down.IsDown || me.IsDead, _link, id => _remotes.TryGetValue(id, out var sr) && sr.Puppet != null && sr.Puppet.Exists ? sr.Puppet.Handle : 0, now);
-            var downed = DownedNear(me.Position);
+            var downed = DownedNear();
             if (downed != 0 && now - _lastRevivePrompt > 2000)
             {
                 _lastRevivePrompt = now;
@@ -1418,15 +1418,10 @@ namespace RDR2Coop.Mod
             if (!c.SequenceEqual(_sharedCopies)) { _sharedCopies = c; AppDomain.CurrentDomain.SetData("rdr2coop.copies", c); }
         }
 
-        // A player who is down within reach of us, or 0.
-        byte DownedNear(Vector3 at)
-        {
-            foreach (var kv in _remotes)
-                if (kv.Value.HasLast && (kv.Value.Last.Flags & StateFlags.Downed) != 0 && kv.Value.Puppet != null
-                    && kv.Value.Puppet.Exists && kv.Value.Puppet.Position.DistanceTo(at) < 2.5f)
-                    return kv.Key;
-            return 0;
-        }
+        // Use the same player positions and reach that both participants validate during the revive.
+        // A downed stand-in can roll or settle locally while its player is stationary.
+        byte DownedNear() => _localState.HasValue
+            ? SupportRules.NearestDown(_localState.Value, _remotes.Keys, PossePeer) : (byte)0;
 
         Puppet RemotePuppet(byte id) => _remotes.TryGetValue(id, out var r) ? r.Puppet : null;
 
