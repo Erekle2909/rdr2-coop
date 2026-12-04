@@ -43,6 +43,15 @@ namespace RDR2Coop.Net
             return Math.Max(0, Math.Min(max, (int)((bottom - top) / rowHeight)));
         }
 
+        /// <summary>A setting's value as a tick box: ticked for On, empty for Off, and null (plain text) for
+        /// anything else, such as a name or a count.</summary>
+        public static bool? Toggle(string value)
+        {
+            if (value == "On") return true;
+            if (value == "Off") return false;
+            return null;
+        }
+
         /// <summary>Where a line starts, and how much of the screen its right margin takes. The game's text box
         /// runs from the start to the screen's right edge, so centred text starts at 2x - 1 and right-aligned
         /// text starts at 0 with everything past x as margin. x: the screen fraction the text sits on.</summary>

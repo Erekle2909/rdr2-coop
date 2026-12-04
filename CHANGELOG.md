@@ -13,8 +13,10 @@ the server's relay.py together with the mod.
   ([Visuals] NativeUi=No brings the old box back for everything).
 - The co-op menu (F10 twice) is a side panel against the left edge now, on the game's own materials,
   with the game's menu sounds, so the world stays visible beside it. Tabs show one name with a dot for
-  each; a setting shows its value between arrows and changes in place. The money and character
-  pick-lists use the same panel, and the party list no longer hides under the menu.
+  each; a setting's value is a tick box, changed in place with Enter. A list that runs past the panel
+  shows the game's scroll arrows and how far down it is; descriptions use the panel's width, and text
+  lines up with the game's own alignment instead of guessed widths. The money and character pick-lists
+  use the same panel, and the party list no longer hides under the menu.
 - Note for anyone reading the code: the game's own player tags (HUD._CREATE_MP_GAMER_TAG_ON_ENTITY)
   look perfect and crash Story Mode (two crashes, 3 Dec), so the mod draws its own markers.
 

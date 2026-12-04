@@ -2246,6 +2246,8 @@ static class NetTests
         Check(MenuLayout.RowsThatFit(246f, 508f, 28f, 11) == 9, "three lines of notes take two rows");
         Check(MenuLayout.RowsThatFit(100f, 508f, 28f, 11) == 11, "never more than the most");
         Check(MenuLayout.RowsThatFit(520f, 508f, 28f, 11) == 0, "no room: none");
+        Check(MenuLayout.Toggle("On") == true && MenuLayout.Toggle("Off") == false, "on and off are ticks");
+        Check(MenuLayout.Toggle("Online") == null && MenuLayout.Toggle("") == null && MenuLayout.Toggle(null) == null, "anything else is text");
     }
 
     static void MenuTextRules()

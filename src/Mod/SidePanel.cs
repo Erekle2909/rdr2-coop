@@ -1,8 +1,9 @@
 // The co-op menu's side panel ([Gameplay] not a setting; part of the menu): a narrow panel against the left edge
 // of the screen, the world visible beside it, in the game's own materials: its ink brush behind, its header plaque,
-// its selection box and arrows, its title and body fonts. Laid out on the 1280x720 grid: header, status line, tabs
-// with dots, the list, what the chosen row does, and the keys. Layout rules (which rows show, where a value starts,
-// cutting a long name) are in src/Net/MenuLayout.cs; this file only draws.
+// its red selection frame, its tick boxes and scroll arrows, its title and body fonts. Laid out on the 1280x720 grid:
+// header, status line, tabs with dots, the list, what the chosen row does, and the keys. The game lines the text up
+// (centred and right-aligned), so nothing here guesses a line's width. Layout rules (which rows show, where a value
+// starts, cutting a long name) are in src/Net/MenuLayout.cs; this file only draws.
 // The menu's clicks and keys: SidePanel.Play, one sound per press (HUD_PLAYER_MENU; HUD_SHOP_SOUNDSET is the fallback
 // the mod already used if a player reports the set is silent).
 using System;
@@ -29,7 +30,8 @@ namespace RDR2Coop.Mod
                               Red = Color.FromArgb(255, 176, 26, 24), Back = Color.FromArgb(238, 10, 9, 8),
                               Glass = Color.FromArgb(140, 10, 9, 8), Chosen = Color.FromArgb(200, 58, 55, 50),
                               KeyCap = Color.FromArgb(255, 214, 211, 204), KeyText = Color.FromArgb(255, 22, 21, 19),
-                              RuleC = Color.FromArgb(255, 79, 75, 69), Plaque = Color.FromArgb(255, 26, 24, 21);
+                              RuleC = Color.FromArgb(255, 79, 75, 69), Plaque = Color.FromArgb(255, 26, 24, 21),
+                              Frame = Color.FromArgb(255, 204, 0, 0);
         const string SoundSet = "HUD_PLAYER_MENU";
 
         // Rough text widths on the grid, per character at scale 1 (the game has no text measuring native we use).
@@ -136,28 +138,40 @@ namespace RDR2Coop.Mod
             }
             _y += 2f;
         }
-        /// <summary>One row: its name, and its value on the right (arrows either side on the chosen setting).</summary>
-        public static void Row(string name, string value, RowState state)
+        /// <summary>One row: its name, and its value on the right, or a tick box for a setting.</summary>
+        public static void Row(string name, string value, RowState state, bool? tick = null)
         {
             float y = _y;
             _y += RowH;
             if (state == RowState.Chosen)
             {
-                bool box = Ui.Sprite("generic_textures", "selection_box_bg_1d", X0 + 8f, y, W - 16f, RowH - 2f, Color.FromArgb(170, Red.R, Red.G, Red.B));
-                if (!box) Ui.Box(X0 + 8f, y, W - 16f, RowH - 2f, Chosen);
-                Ui.Box(X0 + 8f, y, 3f, RowH - 2f, Red);
+                // The game's crafting-menu selection: a dark row with its red ink frame around it.
+                float bx = X0 + 8f, bw = W - 16f, bh = RowH - 2f;
+                Ui.Sprite("generic_textures", "selection_box_bg_1d", bx, y, bw, bh, Chosen);
+                bool ink = Ui.Sprite("menu_textures", "crafting_highlight_l", bx - 8.5f, y - 1.5f, 13f, bh + 3f, Frame);
+                ink &= Ui.Sprite("menu_textures", "crafting_highlight_r", bx + bw - 4.5f, y - 1.5f, 13f, bh + 3f, Frame);
+                ink &= Ui.Sprite("menu_textures", "crafting_highlight_t", bx - 2.5f, y - 5.5f, bw + 5f, 15f, Frame);
+                ink &= Ui.Sprite("menu_textures", "crafting_highlight_b", bx - 2.5f, y + bh - 9.5f, bw + 5f, 15f, Frame);
+                if (!ink) { Ui.Box(bx, y, bw, bh, Chosen); Ui.Box(bx, y, 3f, bh, Red); }
             }
             var c = state == RowState.Off ? Faint : state == RowState.Alert ? Red : state == RowState.Chosen ? Cream : Text;
             string v = value == null ? null : MenuLayout.Fit(value, 18);
-            float vw = v == null ? 0f : Width(v, 0.30f, BodyEm), arrows = state == RowState.Chosen ? 36f : 0f;
-            int nameMax = Math.Max(10, (int)((W - 2f * Pad - 16f - vw - arrows) / (Em() * 0.32f)));
+            float vw = v == null ? 0f : Width(v, 0.30f, BodyEm);
+            if (tick != null) vw = 18f;   // the box takes the value's place
+            int nameMax = Math.Max(10, (int)((W - 2f * Pad - 16f - vw) / (Em() * 0.32f)));
             Ui.TextAt(MenuLayout.Fit(name, nameMax), X0 + Pad + 8f, y + 4f, 0.32f, c, Ui.BodyFont);
-            if (v == null) return;
-            Ui.TextAt(v, X0 + W - Pad - 8f, y + 4f, 0.30f, state == RowState.Chosen ? Cream : Dim, Ui.BodyFont, TextSide.Right);
-            if (state != RowState.Chosen) return;
-            float vx = X0 + W - Pad - 8f - vw;
-            Ui.Sprite("generic_textures", "selection_arrow_left", vx - 18f, y + 8f, 11f, 11f, Cream);
-            Ui.Sprite("generic_textures", "selection_arrow_right", vx + vw + 6f, y + 8f, 11f, 11f, Cream);
+            if (tick == null)
+            {
+                if (v == null) return;
+                Ui.TextAt(v, X0 + W - Pad - 8f, y + 4f, 0.30f, state == RowState.Chosen ? Cream : Dim, Ui.BodyFont, TextSide.Right);
+                return;
+            }
+            // The tick box; until its dictionary loads, the value's word says the same thing.
+            var tc = state == RowState.Chosen ? Cream : Text;
+            float tx = X0 + W - Pad - 8f - 18f;
+            bool box = Ui.Sprite("generic_textures", "tick_box", tx, y + 4f, 18f, 18f, tc);
+            if (box && tick.Value) Ui.Sprite("generic_textures", "tick", tx, y + 4f, 18f, 18f, tc);
+            if (!box) Ui.TextAt(v ?? (tick.Value ? "On" : "Off"), X0 + W - Pad - 8f, y + 4f, 0.30f, Dim, Ui.BodyFont, TextSide.Right);
         }
 
         /// <summary>What the chosen row does. Sits above the footer, wherever the list ended.</summary>

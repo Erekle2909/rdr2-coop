@@ -351,7 +351,8 @@ namespace RDR2Coop.Mod
                     var r = rooms[rows[k]];
                     bool chosen = rows[k] == _selected;
                     var (name, value) = Label(r);
-                    SidePanel.Row(name, value, chosen ? SidePanel.RowState.Chosen : State(r));
+                    bool? tick = Tabs[_tab] == MenuExtra.Settings ? Tick(r, value) : null;
+                    SidePanel.Row(name, value, chosen ? SidePanel.RowState.Chosen : State(r), tick);
                 }
 
                 // What the chosen row does: the chosen row is always in the window, so it is in the list above it.
@@ -384,6 +385,13 @@ namespace RDR2Coop.Mod
                 return (label, value);
             }
             return (name, $"{r.Players}/{r.Max}");
+        }
+
+        // A settings row that stays open when entered is an on/off setting: show its value as a tick box.
+        static bool? Tick(Room r, string value)
+        {
+            if (r.Extra < 0 || r.Extra >= Extras.Count || !Extras[r.Extra].KeepOpen) return null;
+            return MenuLayout.Toggle(value);
         }
 
         static SidePanel.RowState State(Room r)
