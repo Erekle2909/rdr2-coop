@@ -47,6 +47,19 @@ static partial class NetTests
     static void GuestHuntingHorseStow()
     {
         var held = new GuestRabbitPickup { Owner = 1, Handle = 4501, RabbitId = 73, HeldAt = 10000 };
+        Check(held.CanUseWaitingHorse(1, 5) && !held.CanUseWaitingHorse(2, 1) && !held.CanUseWaitingHorse(1, 5.1f)
+              && !default(GuestRabbitPickup).CanUseWaitingHorse(1, 0), "native stow prompt is for the owner of a nearby exact carried rabbit");
+        var mounts = new List<EntityState>();
+        foreach (int ped in new[] { 21, 32, 43 })
+            mounts.Add(new EntityState { Id = (ushort)ped, Model = 0x1234, Flags = EntityFlags.Animal | EntityState.OwnerHorseFlags(ped, 21, 32) });
+        var part = Protocol.World(new WorldSnapshot { Seq = 1, Entities = mounts }).Single();
+        var horses = Protocol.Read(part, part.Length).World.Entities;
+        Check(horses[0].ProtectedFromHits && (horses[0].Flags & EntityFlags.PlayerHorse) != 0,
+              "the last ridden horse alone is replaced by the guest's waiting puppet horse");
+        Check(horses[1].ProtectedFromHits && (horses[1].Flags & EntityFlags.PlayerHorse) == 0 && !horses[2].ProtectedFromHits,
+              "separate active horse of the same breed remains a protected, independently stowable world horse");
+        Check(EntityState.OwnerHorseFlags(21, 21, 21) == EntityFlags.PlayerHorse
+              && EntityState.OwnerHorseFlags(21, 0, 21) == EntityFlags.Protected, "same horse and never-mounted active horse");
         Check(held.StillOwns(1, 73, 10000) && held.StillOwns(1, 73, 15000), "shoulder pickup survives native stow animation");
         Check(!held.StillOwns(2, 73, 10000) && !held.StillOwns(1, 74, 10000), "different owner or same-model rabbit refused");
         Check(!held.StillOwns(1, 0, 10000) && !held.StillOwns(1, 73, 15001) && !held.StillOwns(1, 73, 9999), "unmapped, stale, or out-of-order pickup refused");

@@ -376,8 +376,9 @@ namespace RDR2Coop.Mod
             if (c.Hostile) e.Flags |= EntityFlags.Hostile;
             if (ENTITY.GET_IS_ANIMAL(h)) e.Flags |= EntityFlags.Animal;
             if (PED.IS_PED_FLEEING(h)) e.Flags |= EntityFlags.Fleeing;
-            if (h == _myHorse || h == _lastMount) e.Flags |= EntityFlags.PlayerHorse;
-            else if (MAP._DOES_ENTITY_HAVE_BLIP(h)) e.Flags |= EntityFlags.Blipped;
+            var horseFlags = EntityState.OwnerHorseFlags(h, _lastMount, _myHorse);
+            e.Flags |= horseFlags;
+            if (horseFlags == EntityFlags.None && MAP._DOES_ENTITY_HAVE_BLIP(h)) e.Flags |= EntityFlags.Blipped;
             if (!c.Dead && (MissionProbe.StoryMission || MissionRoles.Known(h)) && MissionAlly(h, meH, c.Hostile, out _)
                 && !Brawl.CanPunch(h, e.Model)) e.Flags |= EntityFlags.Protected;
             e.Outfit = PED._GET_PED_META_OUTFIT_HASH(h);

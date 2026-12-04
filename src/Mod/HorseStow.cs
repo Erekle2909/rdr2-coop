@@ -193,6 +193,11 @@ namespace RDR2Coop.Mod
                     ScanGuestRabbit(link, copyOf, now);
                 else
                     _pickup = default;
+                int cargoHorse = 0;
+                if (_pickup.Handle != 0 && puppets.TryGetValue(link.HostId, out var host) && host.HasWaitingHorse
+                    && _pickup.CanUseWaitingHorse(link.HostId, Vector3.Distance(Peds.Position(_pickup.Handle), Peds.Position(host.HorseHandle))))
+                    cargoHorse = host.HorseHandle;
+                WaitingHorses.SetCargoTarget(cargoHorse);
                 TickPending(now);
             }
         }
@@ -507,6 +512,7 @@ namespace RDR2Coop.Mod
             foreach (var item in _pending) AbortPending(item);
             _pending.Clear();
             _pickup = default;
+            WaitingHorses.SetCargoTarget(0);
             _sentEntities.Clear();
             _sentPelts.Clear();
             _gates.Clear();

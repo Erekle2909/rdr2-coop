@@ -96,6 +96,9 @@ namespace RDR2Coop.Net
         public bool StillOwns(byte owner, ushort currentRabbitId, long now) =>
             Handle != 0 && Owner == owner && owner != 0 && RabbitId != 0 && RabbitId == currentRabbitId
             && now >= HeldAt && now - HeldAt <= 5000;
+
+        public bool CanUseWaitingHorse(byte horseOwner, float distance) =>
+            Handle != 0 && RabbitId != 0 && Owner != 0 && Owner == horseOwner && distance >= 0 && distance <= 5f;
     }
 
     public sealed class HuntingRabbitPins
