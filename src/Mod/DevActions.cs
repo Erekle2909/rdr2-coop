@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using RDR2;
@@ -13,6 +14,20 @@ namespace RDR2Coop.Mod
     {
         const int Radius = 80, MaxNearby = 32;
         static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+        static uint _testOutlaws;
+        static readonly Dictionary<int, uint> _spawnedOutlaws = new Dictionary<int, uint>();
+
+        public static void Close()
+        {
+            if (_testOutlaws == 0) return;
+            foreach (var ped in _spawnedOutlaws)
+                if (Peds.Exists(ped.Key) && ENTITY.IS_ENTITY_A_PED(ped.Key) && ENTITY.GET_ENTITY_MODEL(ped.Key) == ped.Value
+                    && PED.GET_PED_RELATIONSHIP_GROUP_HASH(ped.Key) == _testOutlaws)
+                    Peds.Delete(ped.Key);
+            _spawnedOutlaws.Clear();
+            PED.REMOVE_RELATIONSHIP_GROUP(_testOutlaws);
+            _testOutlaws = 0;
+        }
 
         public static DevHttpReply Handle(DevHttpRequest request, Func<int, ushort> ownedId = null)
         {
@@ -50,11 +65,19 @@ namespace RDR2Coop.Mod
                     bool hostile = ped && PED.IS_PED_IN_COMBAT(e.Id, me.Handle);
                     ushort netId = ownedId?.Invoke(e.Id) ?? 0;
                     int combatTarget = ped ? PED.GET_CURRENT_TARGET_FOR_PED(e.Id) : 0;
+                    int tetherHolder = ped ? PhysicsTether.HolderOf(e.Id) : 0;
                     return string.Format(Invariant,
-                        "{{\"id\":{0},\"kind\":\"{1}\",\"model\":{2},\"health\":{3},\"hostile\":{4},\"distance\":{5:0.##},\"pos\":{6},\"netId\":{7},\"combatTarget\":{8}}}",
+                        "{{\"id\":{0},\"kind\":\"{1}\",\"model\":{2},\"health\":{3},\"hostile\":{4},\"distance\":{5:0.##},\"pos\":{6},\"netId\":{7},\"combatTarget\":{8},\"maxHealth\":{9},\"accuracy\":{10},\"hogtied\":{11},\"lassoed\":{12},\"dead\":{13},\"lassoer\":{14},\"tetherHolder\":{15}}}",
                         e.Id, ped ? "ped" : "vehicle", ENTITY.GET_ENTITY_MODEL(e.Id), ENTITY.GET_ENTITY_HEALTH(e.Id),
                         hostile ? "true" : "false", e.Distance, Point(e.Pos), netId == 0 ? "null" : netId.ToString(Invariant),
-                        combatTarget <= 0 ? "null" : combatTarget.ToString(Invariant));
+                        combatTarget <= 0 ? "null" : combatTarget.ToString(Invariant),
+                        ped ? PED.GET_PED_MAX_HEALTH(e.Id).ToString(Invariant) : "null",
+                        ped ? PED.GET_PED_ACCURACY(e.Id).ToString(Invariant) : "null",
+                        ped && PED.IS_PED_HOGTIED(e.Id) ? "true" : "false",
+                        ped && PED.IS_PED_LASSOED(e.Id) ? "true" : "false",
+                        ENTITY.IS_ENTITY_DEAD(e.Id) ? "true" : "false",
+                        ped && PED.IS_PED_LASSOED(e.Id) ? PED._GET_LASSOER_OF_PED(e.Id).ToString(Invariant) : "null",
+                        tetherHolder == 0 ? "null" : tetherHolder.ToString(Invariant));
                 });
             return Ok("{\"radius\":80,\"entities\":[" + string.Join(",", entities) + "]}");
         }
@@ -106,10 +129,33 @@ namespace RDR2Coop.Mod
                 if (!vehicle)
                 {
                     PED.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(handle, false);
-                    if (args.Action == "hostile") TASK.TASK_COMBAT_PED(handle, me.Handle, 0, 16);
+                    if (args.Action == "hostile")
+                    {
+                        PED._SET_PED_CAN_BE_LASSOED(handle, true);
+                        if (_testOutlaws == 0)
+                        {
+                            uint group = 0;
+                            PED.ADD_RELATIONSHIP_GROUP("COOP_DEV_OUTLAWS", &group);
+                            _testOutlaws = group;
+                            if (group != 0) PED.SET_RELATIONSHIP_BETWEEN_GROUPS(5, group, MISC.GET_HASH_KEY("PLAYER"));
+                        }
+                        if (_testOutlaws != 0)
+                        {
+                            PED.SET_PED_RELATIONSHIP_GROUP_HASH(handle, _testOutlaws);
+                            _spawnedOutlaws[handle] = model;
+                        }
+                        if (args.Armed)
+                        {
+                            uint gun = MISC.GET_HASH_KEY("WEAPON_REVOLVER_CATTLEMAN");
+                            WEAPON.GIVE_WEAPON_TO_PED(handle, gun, 12, true, false, 0, false, 0.5f, 1f, 0, true, 0f, false);
+                        }
+                        TASK.TASK_COMBAT_PED(handle, me.Handle, 0, 16);
+                    }
                     else PED.SET_PED_KEEP_TASK(handle, false);
                 }
-                return Ok(string.Format(Invariant, "{{\"ok\":true,\"id\":{0},\"pos\":{1}}}", handle, Point(Peds.Position(handle))));
+                return Ok(string.Format(Invariant, "{{\"ok\":true,\"id\":{0},\"pos\":{1},\"spawnMaxHealth\":{2},\"spawnAccuracy\":{3}}}",
+                    handle, Point(Peds.Position(handle)), vehicle ? "null" : PED.GET_PED_MAX_HEALTH(handle).ToString(Invariant),
+                    vehicle ? "null" : PED.GET_PED_ACCURACY(handle).ToString(Invariant)));
             }
             finally
             {

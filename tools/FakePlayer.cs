@@ -351,6 +351,7 @@ static class FakePlayer
         var heardRepeat = new Dictionary<string, string>();
         link.NoticeReceived += (from, n) =>
         {
+            if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
             if (n.Kind == NoticeKind.Objective) objNotices++;
@@ -409,6 +410,7 @@ static class FakePlayer
         link.StateReceived += (from, s, t) =>
         {
             control?.RecordState(from, s);
+            if (control != null && from != control.Anchor(link)) return;
             if (other == 0) Console.WriteLine($"player {from} is at {s.Position}");
             other = from;
             if (otherState.HasValue && otherState.Value.Shots != s.Shots)
@@ -439,6 +441,7 @@ static class FakePlayer
         {
             control?.RecordWorld(from, w);
             if (owner) return;
+            if (control != null && from != control.Anchor(link)) return;
             world = w.Entities;
             worldVehicles = w.Vehicles ?? new List<VehicleState>();
             worldTrains = w.Trains ?? new List<TrainState>();
@@ -495,6 +498,12 @@ static class FakePlayer
             if (!owner) return;
             damage.TryGetValue(h.EntityId, out int d);
             damage[h.EntityId] = d + (h.Bone == Hit.HeadBone ? 1000 : h.Damage);
+            if (d < 100 && damage[h.EntityId] >= 100)
+            {
+                string receipt = KillReceipt.Write(h.Seq, h.EntityId);
+                link.SendNotice(from, NoticeKind.ConfirmedKill, receipt);
+                link.SendNotice(from, NoticeKind.ConfirmedKill, receipt);
+            }
             Console.WriteLine($"player {from} hit NPC {h.EntityId}: {h.Damage}, bone {h.Bone}" +
                               (damage[h.EntityId] >= 100 ? " -> dead" : $" (total {damage[h.EntityId]})"));
         };
@@ -587,6 +596,7 @@ static class FakePlayer
             }
             if (link.State == LinkState.Connected)
             {
+                if (control != null) { other = control.Anchor(link); otherState = control.StateOf(other); }
                 var centre = otherState?.Position ?? new Vec3(0, 0, 0);
                 var s = new PlayerState { Seq = ++seq, TimeMs = (int)now, PedModel = pedModel };
                 if (owner)

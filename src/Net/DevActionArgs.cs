@@ -12,6 +12,7 @@ namespace RDR2Coop.Net
         public Vec3 Position;
         public int Target, Hour = -1, Minute, DurationMs;
         public float Distance;
+        public bool Armed;
 
         public static DevActionArgs Parse(string path, IReadOnlyDictionary<string, string> args)
         {
@@ -54,8 +55,10 @@ namespace RDR2Coop.Net
                     result.DurationMs = args.ContainsKey("durationMs") ? Integer("durationMs", 100, 5000) : 1000;
                     break;
                 case "/world/spawn":
-                    Keys("kind", "model", "distance");
+                    Keys("kind", "model", "distance", "armed");
                     result.Action = Value("kind");
+                    if (args.ContainsKey("armed") && (result.Action != "hostile" || !bool.TryParse(Value("armed"), out result.Armed)))
+                        throw new ArgumentException("armed must be a boolean for a hostile ped");
                     if (result.Action != "ped" && result.Action != "hostile" && result.Action != "vehicle")
                         throw new ArgumentException("kind must be ped, hostile or vehicle");
                     result.Model = Value("model");

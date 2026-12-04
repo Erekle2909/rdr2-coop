@@ -3,6 +3,7 @@ with -c Release -o tools/bin/Release first (autotest.py --tier offline does both
 """
 from contextlib import ExitStack
 import json
+import math
 from pathlib import Path
 import queue
 import secrets
@@ -92,9 +93,28 @@ def main():
         host = Bot(stack, port, pw, "owner", "FirstWorld")
         owner = Bot(stack, port, pw, "owner", "SecondWorld")
         guest = Bot(stack, port, pw, "partner", "Guest")
-        for bot in (guest, host):
-            assert bot.ask("move", x=12, y=13, z=14)["ok"]
-        host.until("state", {"position": [12, 13, 14]}, player=guest.id)
+        assert host.ask("move", x=12, y=13, z=14)["ok"]
+        assert owner.ask("move", x=1000, y=1000, z=80)["ok"]
+
+        def check_orbit(toward, position):
+            host.until("state", {"following": toward.id}, player=guest.id)
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                state = host.ask("state", player=guest.id)
+                if abs(math.dist(state["position"], position) - 6) < .2:
+                    break
+            else:
+                raise AssertionError(f"guest did not anchor to player {toward.id}: {state}")
+            for _ in range(8):
+                state = host.ask("state", player=guest.id)
+                assert state["following"] == toward.id and abs(math.dist(state["position"], position) - 6) < .2, state
+
+        check_orbit(host, [12, 13, 14])
+        assert guest.ask("follow", owner=owner.id)["ok"]
+        check_orbit(owner, [1000, 1000, 80])
+        assert not guest.ask("follow", owner=guest.id)["ok"]
+        assert guest.ask("move", owner=host.id, x=12, y=13, z=14)["ok"]
+        host.until("state", {"position": [12, 13, 14], "following": host.id}, player=guest.id)
         assert guest.ask("down")["ok"]
         host.until("state", {"down": True}, player=guest.id)
         assert host.ask("revive", player=guest.id)["ok"]
@@ -102,13 +122,17 @@ def main():
 
         for bot in (host, owner):
             guest.until("ped", {"health": 100}, owner=bot.id, ped=1)
+        assert not guest.ask("shoot", owner=owner.id, ped=1, damage=28000)["ok"]
         assert guest.ask("shoot", owner=owner.id, ped=1, damage=37)["ok"]
         guest.until("ped", {"health": 63}, owner=owner.id, ped=1)
         assert guest.ask("ped", owner=host.id, ped=1)["health"] == 100, "hit reached the wrong world"
         assert owner.ask("shoot", owner=owner.id, ped=1, damage=4)["ok"]
         guest.until("ped", {"health": 59}, owner=owner.id, ped=1)
         assert guest.ask("crime", owner=host.id, ped=1)["ok"]
-        guest.until("ped", {"dead": True}, owner=host.id, ped=1)
+        guest.until("ped", {"dead": True, "confirmedKills": 1}, owner=host.id, ped=1)
+        assert guest.ask("ped", owner=owner.id, ped=1)["confirmedKills"] == 0
+        assert guest.ask("shoot", owner=owner.id, ped=1, damage=32767)["ok"]
+        guest.until("ped", {"dead": True, "confirmedKills": 1}, owner=owner.id, ped=1)
         assert not guest.ask("shoot", owner=guest.id, ped=1)["ok"]
         assert not guest.ask("move", x=5, y=4)["ok"]
         assert guest.ask("reconnect")["ok"]
@@ -119,7 +143,7 @@ def main():
                                  "--seconds", "3", "--json"], capture_output=True, text=True, check=True, timeout=12)
         summary = next(json.loads(s[len("JSON_SUMMARY "):]) for s in legacy.stdout.splitlines() if s.startswith("JSON_SUMMARY "))
         assert summary["joined"] and summary["snapshots"] > 0 and summary["maxRoster"] == 4, summary
-        print("PASS bot control: movement, down/revive, owner-scoped hits, crime, reconnect, legacy walk/JSON, four peers.")
+        print("PASS bot control: stable host anchor with three peers, follow/move(owner), down/revive, owner-scoped hits and kill receipts, crime, reconnect, legacy walk/JSON, four peers.")
 
 
 if __name__ == "__main__":

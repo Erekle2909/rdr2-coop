@@ -1,5 +1,6 @@
 // FakePlayer --control-stdin: one JSON object per line on stdin and stdout. Existing console logs go to stderr.
-// {"id":1,"cmd":"move","x":100,"y":20,"z":72} holds that position. {"cmd":"down"} downs this bot.
+// {"id":1,"cmd":"move","x":100,"y":20,"z":72} holds that position. Add "owner":2 to follow that area's owner.
+// {"cmd":"follow","owner":2} resumes normal movement around that player. Omit owner to follow the current host.
 // {"cmd":"shoot","owner":1,"ped":3,"damage":40} uses the owning peer's network NPC id. {"cmd":"crime","owner":1,"ped":2}
 // shoots a civilian through the same hit path as partner crime. An owner may also issue a witnessed crime notice:
 // {"cmd":"crime","player":2,"type":"murder"} (or murderLaw, assaultLaw). {"cmd":"revive","player":2} revives a nearby partner.
@@ -40,10 +41,14 @@ sealed class BotReply
     [DataMember(Name = "error", EmitDefaultValue = false)] public string Error { get; set; }
     [DataMember(Name = "player", EmitDefaultValue = false)] public byte Player { get; set; }
     [DataMember(Name = "host", EmitDefaultValue = false)] public byte Host { get; set; }
+    [DataMember(Name = "following", EmitDefaultValue = false)] public byte? Following { get; set; }
     [DataMember(Name = "position", EmitDefaultValue = false)] public float[] Position { get; set; }
     [DataMember(Name = "down", EmitDefaultValue = false)] public bool? Down { get; set; }
     [DataMember(Name = "health", EmitDefaultValue = false)] public byte? Health { get; set; }
+    [DataMember(Name = "confirmedKills", EmitDefaultValue = false)] public int? ConfirmedKills { get; set; }
     [DataMember(Name = "dead", EmitDefaultValue = false)] public bool? Dead { get; set; }
+    [DataMember(Name = "action", EmitDefaultValue = false)] public string Action { get; set; }
+    [DataMember(Name = "lassoer", EmitDefaultValue = false)] public byte? Lassoer { get; set; }
 }
 
 sealed class BotInput
@@ -98,22 +103,61 @@ sealed class BotControl
     readonly BotInput _input;
     readonly Dictionary<byte, PlayerState> _players = new Dictionary<byte, PlayerState>();
     readonly Dictionary<byte, List<EntityState>> _worlds = new Dictionary<byte, List<EntityState>>();
+    readonly Dictionary<(byte owner, ushort id), ImpactShots> _pending = new Dictionary<(byte, ushort), ImpactShots>();
+    readonly Dictionary<(byte owner, ushort id), int> _kills = new Dictionary<(byte, ushort), int>();
+    readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     Vec3? _position;
+    byte _follow;
     bool? _down;
+    bool _holdingLasso;
     byte _shots;
     public BotControl(BotInput input) { _input = input; }
+    public byte Anchor(ServerLink link)
+    {
+        if (_follow != 0 && link.Roster.Any(p => p.Id == _follow)) return _follow;
+        if (link.HostId != link.MyId) return link.HostId;
+        return link.Roster.Where(p => p.Id != link.MyId).OrderBy(p => p.Id).Select(p => p.Id).FirstOrDefault();
+    }
+    public PlayerState? StateOf(byte peer) => _players.TryGetValue(peer, out var s) ? s : (PlayerState?)null;
     public void RecordState(byte peer, PlayerState state) => _players[peer] = state;
-    public void RecordWorld(byte peer, WorldSnapshot w) => _worlds[peer] = w.Entities;
-    public void ResetViews() { _worlds.Clear(); _players.Clear(); }
+    public void RecordWorld(byte peer, WorldSnapshot w)
+    {
+        if (_pending.Count != 0 && _worlds.TryGetValue(peer, out var previous))
+            foreach (var old in previous)
+            {
+                var key = (peer, old.Id);
+                if (!_pending.ContainsKey(key)) continue;
+                var current = w.Entities.FirstOrDefault(e => e.Id == old.Id);
+                if (current.Id != 0 && current.Model == old.Model && !(old.Dead && !current.Dead)) continue;
+                _pending.Remove(key);
+                _kills.Remove(key);
+            }
+        _worlds[peer] = w.Entities;
+    }
+    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _follow = 0; }
+    public void Receipt(byte owner, string text)
+    {
+        if (!KillReceipt.Read(text, out uint seq, out ushort id)) return;
+        var key = (owner, id);
+        if (!_pending.TryGetValue(key, out var shots) || !shots.Confirm(seq, _clock.ElapsedMilliseconds, out _)) return;
+        _kills.TryGetValue(key, out int count);
+        _kills[key] = count + 1;
+    }
     public void PruneViews(ServerLink link)
     {
         foreach (byte peer in _players.Keys.Concat(_worlds.Keys).Distinct().Where(id => !link.Roster.Any(p => p.Id == id)).ToList())
-        { _players.Remove(peer); _worlds.Remove(peer); }
+        {
+            _players.Remove(peer); _worlds.Remove(peer);
+            if (peer == _follow) _follow = 0;
+            foreach (var key in _pending.Keys.Where(key => key.owner == peer).ToList())
+            { _pending.Remove(key); _kills.Remove(key); }
+        }
     }
     public void Revived() { _down = false; }
 
     public void ApplyState(byte me, ref PlayerState state)
     {
+        if (_holdingLasso) state.Weapon = ToolUtil.Joaat("weapon_lasso");
         if (_position.HasValue) { state.Position = _position.Value; state.Velocity = new Vec3(); }
         if (_down == true) { state.Flags |= StateFlags.Downed; state.Health = 25; }
         if (_down == false) { state.Flags &= ~StateFlags.Downed; if (state.Health == 0) state.Health = 128; }
@@ -140,10 +184,17 @@ sealed class BotControl
     {
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
-        if (cmd.Cmd == "move")
+        if (cmd.Cmd == "move" || cmd.Cmd == "follow")
         {
-            if (!Coord(cmd.X) || !Coord(cmd.Y) || !Coord(cmd.Z)) return "move requires finite x, y, z within map bounds";
-            _position = new Vec3(cmd.X.Value, cmd.Y.Value, cmd.Z.Value);
+            if (cmd.Owner != 0 && (cmd.Owner == me || !link.Roster.Any(p => p.Id == cmd.Owner)))
+                return "owner must identify another player in the current roster";
+            if (cmd.Cmd == "move")
+            {
+                if (!Coord(cmd.X) || !Coord(cmd.Y) || !Coord(cmd.Z)) return "move requires finite x, y, z within map bounds";
+                _position = new Vec3(cmd.X.Value, cmd.Y.Value, cmd.Z.Value);
+            }
+            else _position = null;
+            if (cmd.Cmd == "follow" || cmd.Owner != 0) _follow = cmd.Owner;
             return null;
         }
         if (cmd.Cmd == "down") { _down = true; return null; }
@@ -153,7 +204,7 @@ sealed class BotControl
             if (!link.Roster.Any(peer => peer.Id == player) || !_players.TryGetValue(player, out var p)) return "no current state for that player";
             if (cmd.Cmd == "state")
             {
-                r.Player = player; r.Position = new[] { p.Position.X, p.Position.Y, p.Position.Z };
+                r.Player = player; r.Position = new[] { p.Position.X, p.Position.Y, p.Position.Z }; r.Following = p.Following;
                 r.Down = (p.Flags & StateFlags.Downed) != 0; r.Dead = p.Dead; r.Health = p.Health;
                 return null;
             }
@@ -171,24 +222,49 @@ sealed class BotControl
             link.SendNotice(player, NoticeKind.Law, LawNotice.Format(crime, p.Position));
             return null;
         }
-        if (cmd.Cmd != "shoot" && cmd.Cmd != "crime" && cmd.Cmd != "ped") return "unknown cmd";
+        ActionKind restraint = cmd.Cmd == "lasso" ? ActionKind.Lasso : cmd.Cmd == "unlasso" ? ActionKind.Unlasso
+            : cmd.Cmd == "hogtie" ? ActionKind.Hogtie : cmd.Cmd == "cutfree" ? ActionKind.CutFree : 0;
+        if (cmd.Cmd != "shoot" && cmd.Cmd != "crime" && cmd.Cmd != "ped" && restraint == 0) return "unknown cmd";
         if (!link.Roster.Any(p => p.Id == cmd.Owner) || cmd.Ped == 0 || !_worlds.TryGetValue(cmd.Owner, out var entities))
             return "supply the owning player's id and a network ped id from that world";
         var target = entities.FirstOrDefault(e => e.Id == cmd.Ped);
         if (target.Id == 0) return "ped is absent from that owner's latest snapshot";
-        if (cmd.Cmd == "ped") { r.Health = target.HealthPct; r.Dead = target.Dead; return null; }
-        if (target.Dead || (target.Flags & EntityFlags.PlayerHorse) != 0 || (_players.TryGetValue(me, out var shooter) && Down(shooter)))
-            return "shooter must be up and target a living non-player-horse ped";
+        if (cmd.Cmd == "ped")
+        {
+            _kills.TryGetValue((cmd.Owner, cmd.Ped), out int kills);
+            r.ConfirmedKills = kills;
+            r.Health = target.HealthPct; r.Dead = target.Dead; r.Action = target.Action.ToString(); r.Lassoer = target.Lassoer;
+            r.Position = new[] { target.Position.X, target.Position.Y, target.Position.Z };
+            return null;
+        }
+        if (restraint != 0)
+        {
+            if (cmd.Owner == me || target.Dead || (target.Flags & (EntityFlags.Protected | EntityFlags.PlayerHorse)) != 0
+                || !_players.TryGetValue(me, out var helper) || Down(helper)
+                || !Restraints.WithinReach(restraint, Vec3.Distance(helper.Position, target.Position), target.Action == EntityAction.Lassoed && target.Lassoer == me))
+                return "restraint requires a nearby living remote NPC and an able helper";
+            link.SendAction(cmd.Owner, restraint, cmd.Ped);
+            _holdingLasso = restraint == ActionKind.Lasso || restraint == ActionKind.Hogtie;
+            return null;
+        }
+        if (target.Dead || target.ProtectedFromHits || (_players.TryGetValue(me, out var shooter) && Down(shooter)))
+            return "shooter must be up and target a living, unprotected ped";
         bool criminal = cmd.Cmd == "crime";
         if (criminal && (target.Flags & (EntityFlags.Animal | EntityFlags.Hostile)) != 0) return "crime needs a civilian ped";
         int value = cmd.Damage ?? 40;
-        if (value < 1 || value > short.MaxValue) return "damage must be a positive 16-bit value";
+        if (value < 1 || value > short.MaxValue || !Hit.Sane((short)value))
+            return $"damage must be 1..{Hit.MaxDamage} or {Hit.Kill} for a lethal hit";
         if (cmd.Owner == me)
         {
             damage.TryGetValue(cmd.Ped, out int previous);
             damage[cmd.Ped] = previous + (criminal ? 1000 : value);
         }
-        else link.SendHit(cmd.Owner, cmd.Ped, (short)value, criminal ? Hit.HeadBone : 0, ToolUtil.Joaat("weapon_revolver_cattleman"));
+        else
+        {
+            var key = (cmd.Owner, cmd.Ped);
+            if (!_pending.TryGetValue(key, out var shots)) _pending[key] = shots = new ImpactShots();
+            shots.Sent(link.SendTrackedHit(cmd.Owner, cmd.Ped, (short)value, criminal ? Hit.HeadBone : 0, ToolUtil.Joaat("weapon_revolver_cattleman")), _clock.ElapsedMilliseconds);
+        }
         _shots++;
         return null;
     }

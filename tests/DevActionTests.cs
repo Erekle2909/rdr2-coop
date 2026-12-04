@@ -36,6 +36,8 @@ static class DevActionTests
               "model names and spawn range");
         check(Rejects(spawn, "kind", "ped", "model", "../model") && Rejects(spawn, "kind", "native", "model", "CS_Uncle") &&
               Rejects(spawn, "kind", "hostile", "model", "CS_Uncle", "distance", "-6"), "bad spawn inputs rejected");
+        check(Parse(spawn, "kind", "hostile", "model", "g_m_m_uniduster_01", "armed", "true").Armed &&
+              Rejects(spawn, "kind", "ped", "model", "cs_uncle", "armed", "true"), "only test hostiles accept an armed loadout");
         var world = Parse(env, "hour", "23", "minute", "59", "weather", "Sunny");
         check(world.Hour == 23 && world.Minute == 59 && world.Weather == "Sunny" && Parse(env, "weather", "Snow").Hour == -1,
               "clock and weather can be set separately or together");

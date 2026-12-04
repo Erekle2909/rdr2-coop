@@ -15,6 +15,7 @@ static class NetTests
     {
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("posse HUD: partner health, role, direction and revive state", () => PosseHudTests.Run(Check));
         Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
@@ -42,6 +43,7 @@ static class NetTests
         Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
         Run("mission objectives: table, picking, notice and GPS route", ObjectiveTests);
         Run("mission objective text: localized UTF-8, party lifecycle, host migration and stale packets", () => ObjectiveTextTests.Run(Check));
+        Run("NPC restraints: scoped protocol, ordered requests and authoritative tie lifecycle", () => RestraintTests.Run(Check));
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
@@ -196,6 +198,7 @@ static class NetTests
         Run("companion: return to named mission roles after the cast is replaced", CompanionRoleHandoff);
         Run("hit feedback: a sure kill by the owner's last word, head shots, pending hits, unknown health never", KillGuessRules);
         Run("hit feedback: the marker fades, a kill outlasts a hit, the log line", HitMarkerRules);
+        Run("combat impact: causal kill receipts, protected recovery and repeated authoritative posture", () => CombatImpactTests.Run(Check));
         Run("co-op notes: Co-op: and markup out, updates replace, at most four, wait while hidden", FeedRules);
         Run("co-op feed wraps long notices onto separate rows and reserves space for prompts", FeedRowLayout);
         Run("shared fire: nearer guests take enemies, fair share, hold, downed guests, quarrels stay", AggroSplitRules);
@@ -4480,9 +4483,11 @@ static class NetTests
         var notices = new System.Collections.Generic.List<(string who, byte from, NoticeKind kind, string text)>();
         var worlds = new System.Collections.Generic.List<(string who, byte from, int count)>();
         var hits = new System.Collections.Generic.List<(byte from, Hit hit)>();
+        var restraints = new System.Collections.Generic.List<(string who, byte from, GuestAction action)>();
         foreach (var (l, n) in new[] { (a, "a"), (b, "b"), (c, "c"), (d, "d") })
         {
             l.NoticeReceived += (from, msg) => notices.Add((n, from, msg.Kind, msg.Text));
+            l.ActionReceived += (from, action) => restraints.Add((n, from, action));
             l.WorldReceived += (from, w, t) => worlds.Add((n, from, w.Entities.Count));
         }
         a.HitReceived += (from, h) => hits.Add((from, h));
@@ -4496,12 +4501,15 @@ static class NetTests
         for (ushort i = 1; i <= 48; i++) big.Add(Ent(i, i));
         a.SendWorld(new WorldSnapshot { Seq = 1, Entities = big });
         b.SendHit(a.MyId, 11, 25, 0);
+        b.SendAction(a.MyId, ActionKind.CutFree, 11);
         c.SendHit(a.MyId, 12, 30, 0);
         d.SendHit(a.MyId, 13, 35, 0);
 
-        Check(PumpUntil(() => notices.Count >= 12 && worlds.Count >= 3 && hits.Count >= 3, a, b, c, d), "4-player broadcast and hits delivered");
+        Check(PumpUntil(() => notices.Count >= 12 && worlds.Count >= 3 && hits.Count >= 3 && restraints.Count > 0, a, b, c, d), "4-player broadcast, hits and restraint delivered");
         Thread.Sleep(80); foreach (var l in new[] { a, b, c, d }) l.Poll(Clock.ElapsedMilliseconds);
         Check(notices.All(x => x.who != "a" && x.from == a.MyId), "broadcast notices reached guests only, from host");
+        Check(restraints.Count == 1 && restraints[0].who == "a" && restraints[0].from == b.MyId && restraints[0].action.Kind == ActionKind.CutFree
+            && restraints[0].action.EntityId == 11, "cut-free reached its NPC owner once");
         foreach (var who in new[] { "b", "c", "d" })
         {
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Conversation && x.text.Contains("BRT2_intro1")), who + " got dialogue");
@@ -4887,12 +4895,12 @@ static class NetTests
 
         var st = new HitFeelStats();
         Check(!st.Any, "no stats yet");
-        st.Hits = 12; st.Guessed = 3; st.GuessedWrong = 1; st.OwnerKills = 5;
+        st.Hits = 12; st.Staggers = 3; st.OwnerKills = 5;
         st.Confirmed(100); st.Confirmed(300); st.Confirmed(-5); st.Confirmed(99999);
         string line = st.Line();
-        Check(st.Any && line.Contains("12 hits") && line.Contains("3 shown at once (1 got up again)") && line.Contains("200 ms (max 300)"), "log line: " + line);
+        Check(st.Any && line.Contains("12 hits") && line.Contains("3 local staggers") && line.Contains("5 kills confirmed by owner") && line.Contains("200 ms (max 300)"), "log line: " + line);
         st.Reset();
-        Check(!st.Any && st.Line().Contains("came - after"), "reset");
+        Check(!st.Any && st.Line().Contains("receipt delay -"), "reset");
     }
 
     static void FeedRowLayout()

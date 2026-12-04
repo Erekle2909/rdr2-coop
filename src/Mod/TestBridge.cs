@@ -35,6 +35,7 @@ namespace RDR2Coop.Mod
         {
             _http?.Dispose();
             _http = null;
+            DevActions.Close();
         }
 
         /// <summary>bump: hurts the copies of the owner's people a little, with no one to blame (a knock, a short

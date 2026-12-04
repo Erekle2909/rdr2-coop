@@ -113,6 +113,7 @@ namespace RDR2Coop.Net
         Antagonize = 9,
         Defuse = 10,
         Tackle = 11,    // tackled/grappled a partner (EntityId 0) or a mirrored NPC copy (EntityId > 0) (#21)
+        CutFree = 12,   // follower -> owner: completed cutting a hogtied NPC free
     }
 
     // Clock: the host's time and weather (older versions ignore kinds they don't know).
@@ -143,7 +144,8 @@ namespace RDR2Coop.Net
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
         CompanionEnd = 31,
         // Localized short objective text, separate from objective marker coordinates.
-        ObjectiveText = 32 }
+        ObjectiveText = 32,
+        ConfirmedKill = 33 }
 
     public struct NoticeMsg
     {

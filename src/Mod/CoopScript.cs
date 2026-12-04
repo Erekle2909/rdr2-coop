@@ -459,6 +459,12 @@ namespace RDR2Coop.Mod
                     _horseStow.OnNotice(from, n.Text, _link, _remotes.TryGetValue(from, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null, mp, mm, _clock.ElapsedMilliseconds);
                     return;
                 }
+                if (n.Kind == NoticeKind.ConfirmedKill)
+                {
+                    var view = _bubbleMode ? (_bubbleMirrors.TryGetValue(from, out var mirror) ? mirror : null) : from == _owner ? _mirror : null;
+                    view?.ConfirmKill(from, n.Text, _clock.ElapsedMilliseconds);
+                    return;
+                }
                 if (n.Kind == NoticeKind.Law) { _law.OnNotice(from, n.Text, _link, _owner, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Door) { _doors.OnNotice(from, n.Text, _link, _owner, _remotes.TryGetValue(from, out var dr) && dr.HasLast ? dr.Last : (PlayerState?)null, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.MissionStep) { _assist.OnObjectives(from, MissionMarkers.Parse(n.Text, MissionAssist.DefaultRadius), _link); return; }   // the host's mission markers
@@ -518,8 +524,12 @@ namespace RDR2Coop.Mod
                             _clock.ElapsedMilliseconds);
                     return;
                 }
-                if (_remotes.TryGetValue(from, out var r) && r.HasLast && (_bubbleMode ? _linked.Contains(from) : _owner == _link.MyId && r.Last.Following == _link.MyId))
-                    _owned.ApplyAction(a, r.Puppet);
+                if (_remotes.TryGetValue(from, out var r) && r.HasLast
+                    && (!Restraints.IsAction(a.Kind) || (r.Last.Flags & (StateFlags.Dead | StateFlags.Downed)) == 0)
+                    && (_bubbleMode ? _linked.Contains(from) : _owner == _link.MyId && r.Last.Following == _link.MyId))
+                    _owned.ApplyAction(from, a, r.Puppet, _clock.ElapsedMilliseconds);
+                else if (Restraints.IsAction(a.Kind))
+                    _owned.RejectRestraint(from, a, _clock.ElapsedMilliseconds, "guest down, absent or outside this owner's area");
             };
             _link.EntityLookReceived += (from, id, a) =>
             {
@@ -1028,6 +1038,8 @@ namespace RDR2Coop.Mod
             {
                 var r = kv.Value;
                 bool scripted = r.Puppet != null && r.Puppet.Exists && Cutscenes.Scripted.Contains(r.Puppet.Handle);
+                if (r.Puppet != null && r.Puppet.RopeTarget != 0 && (scripted || Cutscenes.Active || MissionProbe.InMissionScene))
+                    r.Puppet.EndLasso(r.Puppet.RopeTarget, false);
                 if (scripted)
                 {
                     Blips.Remove(ref r.FarBlip);
@@ -1183,7 +1195,6 @@ namespace RDR2Coop.Mod
             }
             if (bubble)
             {
-                _posse.Clear();
                 BubbleTick(me, myId, myPos, owner, puppets, others, followTransition, now);
             }
             else if (owner == myId)
@@ -1202,7 +1213,7 @@ namespace RDR2Coop.Mod
                 _law.OwnerTick(_link, followers, now);
                 _doors.Tick(_link, owner, positions, now);
                 Trace("tick: posse combat");
-                _posse.Tick(followers, myId, _down.IsDown, id => _remotes.TryGetValue(id, out var pc) && pc.HasLast ? pc.Last : (PlayerState?)null, _link.NameOf, now);
+                TickPosseCombat(followers, myId, now);
                 Trace("tick: take hits");
                 foreach (var kv in followers)
                 {
@@ -1369,6 +1380,10 @@ namespace RDR2Coop.Mod
 
         Puppet RemotePuppet(byte id) => _remotes.TryGetValue(id, out var r) ? r.Puppet : null;
 
+        void TickPosseCombat(IDictionary<byte, Puppet> partners, byte myId, long now) =>
+            _posse.Tick(partners, myId, _link.IAmHost, _down.IsDown, id => _remotes.TryGetValue(id, out var pc)
+                && pc.HasLast && now - pc.HeardMs <= Authority.AwayMs ? pc.Last : (PlayerState?)null, _link.NameOf, now);
+
         // The local vehicle (real when our game runs the area, else a copy) a
         // remote player says they sit in, if we share the same area owner.
         MirrorWorld BubbleMirror(byte id)
@@ -1410,6 +1425,8 @@ namespace RDR2Coop.Mod
             OwnedWorld.Skip.UnionWith(_doubles.Hidden);   // our people hidden as doubles: never sent either
             Trace("tick: owned (bubbles)");
             _owned.Tick(_link, linkedPuppets, puppets.Values, positions, now, id => _remotes.TryGetValue(id, out var pr) && pr.HasLast ? pr.Last.Pose : PoseFlags.None);
+            if (_link.IAmHost) TickPosseCombat(linkedPuppets, myId, now);
+            else _posse.Clear();
             foreach (var kv in linkedPuppets)
             {
                 kv.Value.TakeHitsSplit(me.Handle, out int npcDmg, out int myDmg, out int bone, OwnedWorld.Skip);   // our NPCs hurting their stand-in: theirs to feel (copies' hits are their own games')
@@ -1496,7 +1513,7 @@ namespace RDR2Coop.Mod
                     // Burning here: our fire burns it (a partner's fire bottle is made here too), so their copy's burns would count twice.
                     if (Sync.Explosions && Peds.Exists(victim) && FIRE.IS_ENTITY_ON_FIRE(victim)) return;
                     _law.BeforeGuestHit(from, victim, _clock.ElapsedMilliseconds);   // the crime is theirs, not ours
-                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet));
+                    _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs);
                 }
                 return;
             }

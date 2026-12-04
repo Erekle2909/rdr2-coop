@@ -15,7 +15,7 @@ namespace RDR2Coop.Mod
         public static bool Wear = true;       // wet, dirty or bloody clothes
         public static bool Emotes = true;     // emotes, sitting and other actions
         public static bool GameFont = true;   // the co-op menu in the game's own fonts (No: the plain font; a translation mod can blank them)
-        public static bool HitFeedback = true; // a marker at the crosshair for hits on another game's NPCs; a sure kill drops the copy at once (beta.20)
+        public static bool HitFeedback = true; // local impact marker and stagger; a red kill cue follows confirmation from the NPC owner
         public static bool FeedBox = true;     // co-op notes in a small box on the right instead of the game's subtitle line (beta.20)
 
         public static void Load(Ini ini)
@@ -54,6 +54,7 @@ namespace RDR2Coop.Mod
         public static bool FriendlyFire = false; // partners can shoot and hurt each other (off unless enabled)
         public static bool SplitAggro = true;    // enemies in a fight also go for the guests, not only the host (beta.20)
         public static bool PosseDifficulty = false;   // enemies shoot straighter and harder for each partner (beta.20, off unless asked for)
+        public static RDR2Coop.Net.DifficultyLevel DifficultyLevel = RDR2Coop.Net.DifficultyLevel.Balanced;
 
         public static void Load(Ini ini)
         {
@@ -71,6 +72,7 @@ namespace RDR2Coop.Mod
             FriendlyFire = ini.Get("Gameplay", "FriendlyFire", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             SplitAggro = On(ini, "SplitAggro");
             PosseDifficulty = ini.Get("Gameplay", "PosseDifficulty", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
+            DifficultyLevel = RDR2Coop.Net.PosseDifficultyRules.Parse(ini.Get("Gameplay", "DifficultyScale", "Balanced"));
             Puppet.CarrySteer = ini.Get("Testing", "RideDoubleSteer", "rider").Trim().ToLowerInvariant();   // a stand-in's horse with our player behind: rider | horse | none
             Puppet.CarryGroup = ini.Get("Testing", "RideDoubleGroup", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);
             BubbleCrowd.Volumes = ini.Get("Testing", "BubbleVolumes", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // spawn blocks round players instead of whole-map suppression

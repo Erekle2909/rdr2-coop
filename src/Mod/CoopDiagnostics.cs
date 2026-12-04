@@ -52,8 +52,13 @@ namespace RDR2Coop.Mod
             }
             if (request.Path == "/net")
             {
-                var peers = _link.Roster.Select(r => "{\"id\":" + r.Id + ",\"role\":" + TestBridge.JsonStr(r.Role.ToString()) +
-                    ",\"name\":" + TestBridge.JsonStr(r.Name) + "}");
+                var peers = _link.Roster.Select(r =>
+                {
+                    int ped = r.Id == _link.MyId ? PLAYER.PLAYER_PED_ID() :
+                        _remotes.TryGetValue(r.Id, out var remote) && remote.Puppet != null && remote.Puppet.Exists ? remote.Puppet.Handle : 0;
+                    return "{\"id\":" + r.Id + ",\"role\":" + TestBridge.JsonStr(r.Role.ToString()) +
+                           ",\"name\":" + TestBridge.JsonStr(r.Name) + ",\"ped\":" + ped + "}";
+                });
                 return new DevHttpReply(200, "{\"protocol\":" + Protocol.Version + ",\"connection\":" + TestBridge.JsonStr(_link.State.ToString()) +
                     ",\"playerId\":" + _link.MyId + ",\"hostId\":" + _link.HostId + ",\"roster\":[" + string.Join(",", peers) + "]}");
             }
