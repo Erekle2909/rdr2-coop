@@ -35,6 +35,7 @@ namespace RDR2Coop.Mod
 
         // Host: a guest asked us over.
         byte _askedBy;
+        public bool Asking => _askedBy != 0;
         long _offerUntil, _lastSay;
         bool _goPending, _moving;
 

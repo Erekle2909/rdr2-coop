@@ -263,7 +263,9 @@ static class FakePlayer
         bool gauntlet = owner && mode == "gauntlet";
         bool crowd = owner && mode == "crowd";   // owner crowd: 13 people walk round you and a coach, nobody hostile (spawn pacing)
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
-        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective);   // markers: the party without the cycle
+        bool appearance = owner && mode == "appearance";
+        long lastAppearance = -2000;
+        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective || appearance);
         byte gauntletGuest = 0; Vec3? gauntletGuestPos = null; long gauntletStart = -1;
         int gauntletStageDone = 0; bool gauntletDlgSent = false, gauntletCutSent = false, gauntletObjCleared = false, gauntletRewardSent = false;
         var gauntletMembers = new List<byte>();
@@ -353,6 +355,8 @@ static class FakePlayer
         {
             if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
             if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
+            if (n.Kind == NoticeKind.ReadyCheck) control?.TravelNotice(link, from, n.Text);
+            if (n.Kind == NoticeKind.TeamSupport) control?.SupportNotice(from, n.Text);
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
             if (n.Kind == NoticeKind.Objective) objNotices++;
@@ -456,7 +460,7 @@ static class FakePlayer
         link.PartyReceived += (from, m) =>
         {
             Console.WriteLine($"{DateTime.Now:HH:mm:ss} party from player {from}: {m.Kind}");
-            if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId))
+            if (m.Kind == PartyKind.Revive && m.Members != null && m.Members.Contains(link.MyId) && control?.ModernSupport != true)
             {
                 revived = true;
                 control?.Revived();
@@ -784,6 +788,18 @@ static class FakePlayer
                             dlgSent = false;
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, new ConversationMsg { Root = dlgRoot, End = true }.Write());
                             Console.WriteLine($"{DateTime.Now:HH:mm:ss} conversation over");
+                        }
+                    }
+                    else if (appearance && partyStart >= 0)
+                    {
+                        long t = now - partyStart;
+                        bool cast = t >= 4000 && t < 24000;
+                        if (t < 24000) s.Flags |= StateFlags.InMission;
+                        if (t >= 4000 && other != 0 && now - lastAppearance >= 1600)
+                        {
+                            lastAppearance = now;
+                            link.SendNotice(other, cast ? NoticeKind.Companion : NoticeKind.CompanionEnd, cast ? "Charles" : "");
+                            link.SendNotice(other, NoticeKind.CompanionAppearance, cast ? $"v1 {partyId} 1 53DD98DF 0" : $"v1 {partyId} 2 0 0");
                         }
                     }
                     else if (partyStart >= 0 && !markers)

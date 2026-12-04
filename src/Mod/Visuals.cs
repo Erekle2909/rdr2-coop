@@ -43,6 +43,7 @@ namespace RDR2Coop.Mod
         public static bool Law = true;          // crimes count for the player who did them
         public static bool SharedLaw;
         public static bool SharedLoot = true;
+        public static bool CompanionAppearance = true;
         public static int PosseLootPercent = 100;
         public static bool Doors = true;        // doors and broken things match
         public static bool Trains = true;       // trains players drive, and ones the mod didn't know
@@ -65,6 +66,7 @@ namespace RDR2Coop.Mod
             Law = On(ini, "Law"); Doors = On(ini, "Doors"); Trains = On(ini, "Trains"); MiniGames = On(ini, "MiniGames");
             SharedLaw = ini.Get("Gameplay", "SharedLaw", "No").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
             SharedLoot = On(ini, "SharedLoot");
+            CompanionAppearance = On(ini, "CompanionAppearance");
             PosseLootPercent = Math.Max(1, Math.Min(100, ini.Get("Gameplay", "PosseLootPercent", 100)));
             Cutscenes.On = On(ini, "Cutscenes");
             MissionDialogue.On = On(ini, "MissionDialogue");

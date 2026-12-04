@@ -73,6 +73,8 @@ namespace RDR2Coop.Mod
 
         public bool InHostStory => _guard != null;
         public string StateName => _g.ToString();
+        public bool ChangingStory => Swapping || (_g != G.Off && _g != G.Joined);
+        public Func<bool> PreparePlayerSnapshot;
 
         /// <summary>Every frame, connected or not, host or guest.</summary>
         public void Tick(ServerLink link, long now)
@@ -344,6 +346,7 @@ namespace RDR2Coop.Mod
         void CheckpointTick(long now)
         {
             if (!InHostStory || _g != G.Joined || now - _lastCheckpointMs < CheckpointMs || !File.Exists(OwnFile)) return;
+            if (PreparePlayerSnapshot?.Invoke() == false) return;
             _lastCheckpointMs = now;
             try
             {
@@ -396,6 +399,7 @@ namespace RDR2Coop.Mod
         void AutosaveTick(long now)
         {
             if (_autosaveAt < 0 || now < _autosaveAt || Swapping) return;
+            if (PreparePlayerSnapshot?.Invoke() == false) return;
             _autosaveAt = -1;
             bool ok = SAVE.SAVEGAME_SAVE_SP(AutosaveType);
             CoopScript.Log($"host world: saved your own story (autosave {(ok ? "started" : "refused by the game")})");
@@ -479,6 +483,7 @@ namespace RDR2Coop.Mod
 
         unsafe void BeginSwap(ServerLink link, long now)
         {
+            if (PreparePlayerSnapshot?.Invoke() == false) return;
             if (!_pendingOwn && !InHostStory)
             {
                 try

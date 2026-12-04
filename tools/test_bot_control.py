@@ -29,9 +29,9 @@ def stop(proc):
 
 
 class Bot:
-    def __init__(self, stack, port, password, role, name):
+    def __init__(self, stack, port, password, role, name, seconds=60):
         self.p = subprocess.Popen(["dotnet", str(DLL), "127.0.0.1", port, password, role, "walk", "--name", name,
-                                   "--control-stdin", "--seconds", "60"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   "--control-stdin", "--seconds", str(seconds)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
         self.responses = queue.Queue()
         self.serial = 0
@@ -143,6 +143,26 @@ def main():
                                  "--seconds", "3", "--json"], capture_output=True, text=True, check=True, timeout=12)
         summary = next(json.loads(s[len("JSON_SUMMARY "):]) for s in legacy.stdout.splitlines() if s.startswith("JSON_SUMMARY "))
         assert summary["joined"] and summary["snapshots"] > 0 and summary["maxRoster"] == 4, summary
+        assert guest.ask("move", owner=host.id, x=13, y=13, z=14)["ok"]
+        host.until("state", {"position": [13, 13, 14]}, player=guest.id)
+        for peer in (host, guest):
+            assert peer.ask("support", enabled=True)["supportActive"]
+        assert guest.ask("down")["ok"]
+        host.until("state", {"down": True}, player=guest.id)
+        assert host.ask("revive", player=guest.id)["ok"]
+        guest.until("support", {"partner": host.id})
+        assert host.ask("move", x=6, y=13, z=14)["ok"]
+        guest.until("support", {"partner": 0})
+        assert host.ask("state", player=guest.id)["down"]
+        assert host.ask("move", x=12, y=13, z=14)["ok"]
+        guest.until("state", {"position": [12, 13, 14]}, player=host.id)
+        host.until("support", {"partner": 0})
+        assert host.ask("revive", player=guest.id)["ok"]
+        host.until("state", {"down": False}, player=guest.id)
+        assert guest.ask("support")["reviveMs"] >= 2800
+        assert host.ask("supply", player=guest.id, type="tonic")["ok"]
+        guest.until("support", {"tonics": 2})
+        host.until("support", {"tonics": 0})
         print("PASS bot control: stable host anchor with three peers, follow/move(owner), down/revive, owner-scoped hits and kill receipts, crime, reconnect, legacy walk/JSON, four peers.")
 
 

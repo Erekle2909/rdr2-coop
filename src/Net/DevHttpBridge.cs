@@ -150,7 +150,7 @@ namespace RDR2Coop.Net
             switch (path)
             {
                 case "/state": case "/nearby": case "/net": case "/watchdog": expected = "GET"; break;
-                case "/act/move": case "/act/combat": case "/world/spawn": case "/world/env": expected = "POST"; break;
+                case "/act/move": case "/act/combat": case "/act/support": case "/world/spawn": case "/world/env": expected = "POST"; break;
                 default: return DevHttpReply.Error(404, "Unknown endpoint");
             }
             if (http.HttpMethod != expected) return DevHttpReply.Error(405, "Unsupported method");

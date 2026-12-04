@@ -62,7 +62,24 @@ namespace RDR2Coop.Mod
                 return new DevHttpReply(200, "{\"protocol\":" + Protocol.Version + ",\"connection\":" + TestBridge.JsonStr(_link.State.ToString()) +
                     ",\"playerId\":" + _link.MyId + ",\"hostId\":" + _link.HostId + ",\"roster\":[" + string.Join(",", peers) + "]}");
             }
+            if (request.Path == "/act/support")
+            {
+                var args = DevActionArgs.Parse(request.Path, request.Arguments);
+                bool ok = args.Action == "interact" ? HandleSupportInteraction() :
+                    SupportInputAvailable() && _support.Offer((byte)args.Target, args.Action == "tonic" ? SupportItem.Tonic : SupportItem.Ammo);
+                return ok ? new DevHttpReply(200, "{\"ok\":true}") : DevHttpReply.Error(409, "Support interaction unavailable");
+            }
             return DevActions.Handle(request, handle => _owned?.IdOf(handle) ?? (ushort)0);
+        }
+
+        bool SupportInputAvailable() => _link != null && _link.State == LinkState.Connected && !_browser.IsOpen && !PickList.IsOpen && !Chat.Typing;
+        bool HandleSupportInteraction()
+        {
+            if (!SupportInputAvailable()) return false;
+            var me = RDR2.Game.Player.Character;
+            if (me == null || !me.Exists()) return false;
+            _support.Interact(DownedNear(me.Position));
+            return true;
         }
     }
 }

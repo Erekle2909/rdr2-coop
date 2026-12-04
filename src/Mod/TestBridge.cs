@@ -62,6 +62,8 @@ namespace RDR2Coop.Mod
             public int PlayerCount;
             public string Role;
             public string HostWorldState;
+            public MissionCompanion Companions;
+            public TeamSupport Support;
             public bool IsDown;
         }
 
@@ -236,6 +238,31 @@ namespace RDR2Coop.Mod
             }
             sb.Append("] },\n");
             if (developer) sb.Append("  \"objectiveText\": ").Append(JsonStr(s.ObjectiveText ?? "")).Append(",\n");
+            if (developer && s.Support != null)
+            {
+                sb.Append("  \"support\": {\"phase\":").Append(JsonStr(s.Support.Phase))
+                    .Append(",\"partner\":").Append(s.Support.PartnerId)
+                    .Append(",\"elapsedMs\":").Append(s.Support.ElapsedMs)
+                    .Append(",\"animating\":").Append(s.Support.Animating ? "true" : "false")
+                    .Append(",\"tonics\":").Append(hasMe ? SupportInventory.Count(SupportItem.Tonic).ToString(CultureInfo.InvariantCulture) : "null")
+                    .Append(",\"revolverAmmo\":").Append(hasMe ? SupportInventory.Count(SupportItem.Ammo).ToString(CultureInfo.InvariantCulture) : "null")
+                    .Append(",\"lastCompletedMs\":").Append(s.Support.LastCompletedMs).Append("},\n");
+            }
+            if (developer && s.Companions != null)
+            {
+                var role = s.Companions;
+                sb.Append("  \"appearance\": {\"state\":").Append(JsonStr(role.GuestAppearanceStatus))
+                    .Append(",\"player\":").Append(hasMe ? me.Handle : 0)
+                    .Append(",\"playerModel\":").Append(hasMe ? ENTITY.GET_ENTITY_MODEL(me.Handle) : 0u)
+                    .Append(",\"health\":").Append(hasMe ? ENTITY.GET_ENTITY_HEALTH(me.Handle) : 0)
+                    .Append(",\"weapon\":").Append(hasMe ? Peds.CurrentWeapon(me.Handle) : 0u)
+                    .Append(",\"roleModel\":").Append(role.GuestAppearanceModel)
+                    .Append(",\"head\":").Append(role.GuestAppearanceHead)
+                    .Append(",\"sourceHead\":").Append(role.GuestAppearanceSourceHead)
+                    .Append(",\"originalHead\":").Append(role.GuestAppearanceOriginalHead)
+                    .Append(",\"originalLook\":").Append(role.GuestAppearanceOriginalLook)
+                    .Append(",\"look\":").Append(role.GuestAppearanceLook).Append("},\n");
+            }
             sb.Append("  \"cutscene\": { \"active\": ").Append(s.CutsceneActive ? "true" : "false")
               .Append(", \"name\": ").Append(JsonStr(s.CutsceneName)).Append(" },\n");
             sb.Append("  \"playerCount\": ").Append(s.PlayerCount.ToString(CultureInfo.InvariantCulture)).Append(",\n");

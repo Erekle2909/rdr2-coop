@@ -8,6 +8,8 @@
 // leaves the room and rejoins under the same name. Wait for the next "joined" event before sending more commands.
 // {"cmd":"posseloot","enabled":true} accepts nearby matching shares; {"cmd":"posseloot"} reads completed credits in cents.
 // {"cmd":"posseloot","amount":840} simulates finding 840 cents and sends a matching offer to each eligible, capable peer.
+// {"cmd":"ready"} reads a travel vote; "enabled":true/false answers Y/N. A host may add "start":"rest" or "travel" with x/y/z.
+// {"cmd":"support","enabled":true} opts into timed revives and supplies. "supply" takes player and type "ammo" or "tonic".
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -34,6 +36,7 @@ sealed class BotCommand
     [DataMember(Name = "type")] public string Crime { get; set; }
     [DataMember(Name = "enabled")] public bool? Enabled { get; set; }
     [DataMember(Name = "amount")] public int? Amount { get; set; }
+    [DataMember(Name = "start")] public string Start { get; set; }
 }
 
 [DataContract]
@@ -58,6 +61,14 @@ sealed class BotReply
     [DataMember(Name = "posseCredits", EmitDefaultValue = false)] public int? PosseCredits { get; set; }
     [DataMember(Name = "offers", EmitDefaultValue = false)] public int? Offers { get; set; }
     [DataMember(Name = "recipients", EmitDefaultValue = false)] public int[] Recipients { get; set; }
+    [DataMember(Name = "asking", EmitDefaultValue = false)] public bool? Asking { get; set; }
+    [DataMember(Name = "readyAction", EmitDefaultValue = false)] public string ReadyAction { get; set; }
+    [DataMember(Name = "readyApplied", EmitDefaultValue = false)] public int? ReadyApplied { get; set; }
+    [DataMember(Name = "supportActive", EmitDefaultValue = false)] public bool? SupportActive { get; set; }
+    [DataMember(Name = "partner", EmitDefaultValue = false)] public byte? Partner { get; set; }
+    [DataMember(Name = "reviveMs", EmitDefaultValue = false)] public long? ReviveMs { get; set; }
+    [DataMember(Name = "tonics", EmitDefaultValue = false)] public int? Tonics { get; set; }
+    [DataMember(Name = "ammoBundles", EmitDefaultValue = false)] public int? AmmoBundles { get; set; }
 }
 
 sealed class BotInput
@@ -117,6 +128,12 @@ sealed class BotControl
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     readonly Dictionary<byte, long> _lastState = new Dictionary<byte, long>();
     PosseLootLedger _loot;
+    BotSupport _support;
+    public bool ModernSupport => _support != null;
+    public void SupportNotice(byte from, string text) => _support?.Receive(from, text, _clock.ElapsedMilliseconds);
+    PlayerState? FreshState(byte peer) => _lastState.TryGetValue(peer, out long at) && _clock.ElapsedMilliseconds - at <= 1500 ? StateOf(peer) : null;
+    readonly PosseTravelBook _travel = new PosseTravelBook();
+    int _travelApplied;
     long _lootCents;
     int _lootCredits;
     Vec3? _position;
@@ -147,7 +164,15 @@ sealed class BotControl
             }
         _worlds[peer] = w.Entities;
     }
-    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _lastState.Clear(); _loot = null; _follow = 0; }
+    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _lastState.Clear(); _loot = null; _support = null; _follow = 0; _travel.Clear(); }
+    bool TravelContext(ServerLink link)
+    {
+        bool busy = _players.TryGetValue(link.MyId, out var self) && !PosseLootRules.Active(self);
+        _travel.Context(link.MyId, link.HostId, link.Roster.Select(p => p.Id), busy, _clock.ElapsedMilliseconds);
+        return busy;
+    }
+    public void TravelNotice(ServerLink link, byte from, string text) =>
+        _travel.Receive(from, text, TravelContext(link), _clock.ElapsedMilliseconds);
     public void LootNotice(ServerLink link, byte from, string text)
     {
         if (_loot == null) return;
@@ -194,6 +219,15 @@ sealed class BotControl
 
     public bool Tick(ServerLink link, Dictionary<ushort, int> damage)
     {
+        if (link.State == LinkState.Connected)
+        {
+            _support?.Tick(_clock.ElapsedMilliseconds);
+            TravelContext(link);
+            string travel = _travel.Outgoing(_clock.ElapsedMilliseconds, out byte to);
+            if (travel != null) link.SendNotice(to, NoticeKind.ReadyCheck, travel);
+            var plan = _travel.TakeTransition();
+            if (plan != null) { _travelApplied++; if (plan.Destination.HasValue) _position = plan.Destination; }
+        }
         if (_loot != null && link.State == LinkState.Connected)
             foreach (var p in _loot.Update(link.Roster.Select(e => e.Id), _clock.ElapsedMilliseconds))
                 link.SendNotice(p.To, NoticeKind.PosseLoot, p.Text);
@@ -210,6 +244,33 @@ sealed class BotControl
     {
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
+        if (cmd.Cmd == "support")
+        {
+            if (cmd.Enabled == true && _support == null) _support = new BotSupport(link, FreshState, Revived);
+            else if (cmd.Enabled == false) _support = null;
+            r.SupportActive = ModernSupport; r.Partner = _support?.Partner; r.ReviveMs = _support?.LastReviveMs;
+            r.Tonics = _support?.Tonics; r.AmmoBundles = _support?.Ammo;
+            return null;
+        }
+        if (cmd.Cmd == "supply")
+        {
+            var item = cmd.Crime == "ammo" ? SupportItem.Ammo : cmd.Crime == "tonic" ? SupportItem.Tonic : SupportItem.None;
+            return _support != null && _support.Offer(cmd.Player, item, _clock.ElapsedMilliseconds) ? null : "supply needs a nearby eligible peer, stock and ammo or tonic";
+        }
+        if (cmd.Cmd == "ready")
+        {
+            if (cmd.Start != null)
+            {
+                if (cmd.Start != "rest" && cmd.Start != "travel") return "start must be rest or travel";
+                if (cmd.Start == "travel" && (!Coord(cmd.X) || !Coord(cmd.Y) || !Coord(cmd.Z))) return "supply valid destination x, y, z";
+                Vec3? destination = cmd.Start == "travel" ? new Vec3(cmd.X.Value, cmd.Y.Value, cmd.Z.Value) : (Vec3?)null;
+                if (!_travel.Begin((ulong)DateTime.UtcNow.Ticks, new TravelPlan(destination), TravelContext(link), _clock.ElapsedMilliseconds))
+                    return "only an available host with partners and no active round can start a check";
+            }
+            else if (cmd.Enabled.HasValue && !_travel.Answer(cmd.Enabled.Value)) return "no unanswered ready check";
+            r.Asking = _travel.Asking; r.ReadyAction = _travel.Question; r.ReadyApplied = _travelApplied;
+            return null;
+        }
         if (cmd.Cmd == "posseloot")
         {
             if (cmd.Enabled == true && _loot == null)
@@ -258,6 +319,7 @@ sealed class BotControl
             if (cmd.Cmd == "revive")
             {
                 if (player == me) { Revived(); return null; }
+                if (_support != null) return _support.Begin(player, _clock.ElapsedMilliseconds) ? null : "timed revive needs a nearby downed support peer";
                 if (!_players.TryGetValue(me, out var self) || Down(self) || !Down(p) || p.Dead || Vec3.Distance(self.Position, p.Position) >= 2.5f)
                     return "revive requires a living helper within 2.5 m of a downed partner";
                 link.SendParty(new PartyMsg { Kind = PartyKind.Revive, Members = new List<byte> { player } });

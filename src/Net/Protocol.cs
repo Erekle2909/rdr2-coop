@@ -147,7 +147,10 @@ namespace RDR2Coop.Net
         ObjectiveText = 32,
         ConfirmedKill = 33,
         PosseLoot = 34,
-        SharedLaw = 35 }
+        SharedLaw = 35,
+        TeamSupport = 36,
+        CompanionAppearance = 37,
+        ReadyCheck = 38 }
 
     public struct NoticeMsg
     {

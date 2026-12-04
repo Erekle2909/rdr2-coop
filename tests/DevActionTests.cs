@@ -28,6 +28,12 @@ static class DevActionTests
               && Rejects(move, "action", "teleport", "x", "1", "y", "0", "z", "9000"), "invalid positions cannot move the player");
         check(Parse(move, "action", "stop").Action == "stop" && Rejects(move, "action", "stop", "x", "1"), "stop cannot carry a destination");
         var shot = Parse(combat, "action", "shoot", "target", "23");
+        const string support = "/act/support";
+        check(Parse(support).Action == "interact" && Parse(support, "action", "ammo", "target", "2").Target == 2
+            && Parse(support, "action", "tonic", "target", "3").Action == "tonic", "support accepts the shared F7 action and specific inventory offers");
+        check(Rejects(support, "action", "reviveNow") && Rejects(support, "action", "interact", "target", "2")
+            && Rejects(support, "action", "ammo", "target", "255") && Rejects(support, "action", "tonic")
+            && Rejects(support, "action", "ammo", "target", "2", "quantity", "99"), "developer support cannot override the partner, timer or quantity");
         check(shot.Target == 23 && shot.DurationMs == 1000 && Parse(combat, "action", "aim", "target", "1", "durationMs", "100").DurationMs == 100,
               "combat targets and durations");
         check(Rejects(combat, "action", "shoot", "target", "0") && Rejects(combat, "action", "shoot", "target", "5", "durationMs", "5001")

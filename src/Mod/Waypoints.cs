@@ -24,6 +24,15 @@ namespace RDR2Coop.Mod
         long _lastCheckMs = -CheckEveryMs, _sentMs = -ResendMs;
         string _sent = "";
         Vec3? _route;   // where the GPS route we drew goes; null = none of ours
+        public bool FollowHost { get; private set; } = true;
+        public void ToggleFollow(ServerLink link)
+        {
+            if (link == null || link.State != LinkState.Connected || link.IAmHost) return;
+            if (!Extras.Waypoint) { CoopScript.Note("Enable shared waypoints to follow the host."); return; }
+            FollowHost = !FollowHost;
+            _lastCheckMs = -CheckEveryMs;
+            CoopScript.Note(FollowHost ? "Following the host's waypoint when your own map route is clear." : "Host waypoint GPS off.");
+        }
 
         public void Tick(ServerLink link, long now)
         {
@@ -63,7 +72,7 @@ namespace RDR2Coop.Mod
                 m.Moved = false;
             }
 
-            var want = Objectives.Route(link.IAmHost, own, MissionProbe.StoryMission, MissionObjectives.Goals,
+            var want = WaypointNotice.Route(FollowHost, link.IAmHost, own, MissionProbe.StoryMission, MissionObjectives.Goals,
                                         CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())),
                                         _marks.TryGetValue(link.HostId, out var host) ? host.At : (Vec3?)null);
             if (want == null ? _route == null : _route != null && Near(want.Value, _route.Value)) return;   // a goal on the move: not a new route every second

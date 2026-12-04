@@ -54,6 +54,13 @@ namespace RDR2Coop.Net
                     result.Target = Integer("target", 1, int.MaxValue);
                     result.DurationMs = args.ContainsKey("durationMs") ? Integer("durationMs", 100, 5000) : 1000;
                     break;
+                case "/act/support":
+                    result.Action = args.ContainsKey("action") ? Value("action") : "interact";
+                    if (result.Action == "interact") { Keys("action"); break; }
+                    if (result.Action != "tonic" && result.Action != "ammo") throw new ArgumentException("action must be interact, tonic or ammo");
+                    Keys("action", "target");
+                    result.Target = Integer("target", 1, 254);
+                    break;
                 case "/world/spawn":
                     Keys("kind", "model", "distance", "armed");
                     result.Action = Value("kind");
