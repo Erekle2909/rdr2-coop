@@ -42,6 +42,8 @@ static class NetTests
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
         Run("oversized world snapshot is cut to 192", WorldCapped);
         Run("NPCs in a fight are sent first, out to the full 424 m", FightersFirst);
+        Run("a pause pauses everyone: who, lapse, resend", PauseRules);
+        Run("notice kinds and pose flags: no number used twice, the fork's kept", ProtocolNumbers);
         Run("48 NPCs + 16 vehicles split into packets under the budget", WorldSplitsAcrossPackets);
         Run("far-apart areas split by origin range", WorldFarApartSplits);
         Run("trains round trip with NPCs and vehicles", TrainsRoundTrip);
@@ -4913,5 +4915,40 @@ static class NetTests
         Check(p.Take(40).All(h => h >= 1000), "fighters first");
         var far = EntitySelector.Pick(new[] { new Candidate { Handle = 1, Position = new Vec3(423, 0, 0) }, new Candidate { Handle = 2, Position = new Vec3(425, 0, 0) } }, new[] { new Vec3(0, 0, 0) }, 24);
         Check(far.Count == 1 && far[0] == 1, "out to 424 m, not past it");
+    }
+
+    static void PauseRules()
+    {
+        var s = new PauseShare();
+        Check(!s.Any && s.Who == 0, "nobody at first");
+        s.OnNotice(3, "1", 1000);
+        s.OnNotice(2, "1", 1500);
+        Check(s.Any && s.Who == 3, "the first to pause is named: " + s.Who);
+        s.OnNotice(3, "1", 2000);
+        Check(s.Who == 3, "a resend keeps their place");
+        s.OnNotice(3, "0", 2100);
+        Check(s.Any && s.Who == 2, "they closed it: the next one");
+        Check(s.Expire(1500 + PauseShare.LapseMs) == 0 && s.Any, "not yet lapsed");
+        Check(s.Expire(1500 + PauseShare.LapseMs + 1) == 1 && !s.Any && s.Who == 0, "no word for 3 s: lapsed");
+        s.OnNotice(4, "1 extra", 5000);
+        Check(s.Any, "fields a newer version adds are left for it");
+        s.OnNotice(4, "", 5100);
+        Check(!s.Any, "anything but 1 ends it");
+        s.OnNotice(5, "1", 6000); s.Clear();
+        Check(!s.Any, "cleared (link dropped)");
+        Check(PauseShare.Due(false, 0, 10) && !PauseShare.Due(true, 10, 10 + PauseShare.EveryMs - 1) && PauseShare.Due(true, 10, 10 + PauseShare.EveryMs), "ours: at once, then every second");
+        Check(PauseShare.Format(true) == "1" && PauseShare.Format(false) == "0", "format");
+    }
+
+    static void ProtocolNumbers()
+    {
+        var kinds = Enum.GetValues(typeof(NoticeKind)).Cast<NoticeKind>().Select(k => (byte)k).ToArray();
+        Check(kinds.Distinct().Count() == kinds.Length, "a notice kind number used twice");
+        Check((byte)NoticeKind.Campfire == 27 && (byte)NoticeKind.HorseStow == 28 && (byte)NoticeKind.Conversation == 29 && (byte)NoticeKind.Objective == 30, "the fork's kinds stay where FORK.md says");
+        Check((byte)NoticeKind.Pause == 32, "pause: 32");
+        var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
+        Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
+        Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
+        Check(Protocol.Version == 14, "protocol stays 14");
     }
 }

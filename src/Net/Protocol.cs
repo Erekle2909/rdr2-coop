@@ -141,7 +141,10 @@ namespace RDR2Coop.Net
         // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
-        CompanionEnd = 31 }
+        CompanionEnd = 31,
+        // Any player's pause menu pauses every game: "1" every second while open, "0" when closed (src/Net/PauseShare.cs).
+        // Upstream sends this as 28 (taken here by HorseStow), so upstream players' pauses don't reach this fork's.
+        Pause = 32 }
 
     public struct NoticeMsg
     {

@@ -30,7 +30,7 @@ namespace RDR2Coop.Mod
         {
             if (!On) return;
             if (!_said) { _said = true; _startTick = System.Environment.TickCount; CoopScript.Log("no slow motion: the weapon wheel, Dead Eye and the like run at normal speed ([Gameplay] NoSlowMotion=No turns it off)"); }
-            if (Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
+            if (PauseAll.Paused || Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE()) { _slow = false; _run = 0; _ratioSum = 0; return; }
             HUD._DISABLE_REDUCED_MENU_TIME_SCALE();
             MISC.SET_TIME_SCALE(1f);
             float real = MISC.GET_SYSTEM_TIME_STEP(), game = MISC.GET_FRAME_TIME();
