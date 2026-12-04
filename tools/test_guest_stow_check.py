@@ -1,0 +1,119 @@
+import unittest
+from unittest.mock import Mock, patch
+
+import guest_stow_check as stow
+
+
+class RabbitPickup(unittest.TestCase):
+    def setUp(self):
+        self.rabbit = dict(slot=1, handle=31, worldId=44, position=[4, 5, 6], dead=True, stowed=False)
+        self.state = dict(stage=3, thread=23, horseHandle=55, horse=[14, 5, 6], rabbits=[self.rabbit])
+        self.identity = dict(thread=23, horseHandle=55, slot=1, handle=31, worldId=44)
+
+    def test_requires_original_native_rabbit_horse_thread_and_current_world_id(self):
+        self.assertEqual(stow.exact_rabbit(self.state, self.identity, 3), self.rabbit)
+        for key, value in [("handle", 32), ("worldId", 45), ("worldId", 0), ("slot", 2), ("dead", False), ("stowed", True)]:
+            with self.subTest(key=key):
+                self.assertFalse(stow.exact_rabbit(dict(self.state, rabbits=[dict(self.rabbit, **{key: value})]), self.identity, 3))
+        for key in ("thread", "horseHandle", "stage"):
+            self.assertFalse(stow.exact_rabbit(dict(self.state, **{key: 999}), self.identity, 3))
+
+    def test_native_cargo_can_leave_world_replication_after_attachment(self):
+        final = dict(self.rabbit, stowed=True, worldId=0)
+        self.assertEqual(stow.exact_rabbit(dict(self.state, stage=5, rabbits=[final]), self.identity, 5), final)
+        self.assertFalse(stow.exact_rabbit(dict(self.state, stage=5, rabbits=[dict(final, handle=32)]), self.identity, 5))
+        self.assertFalse(stow.exact_rabbit(dict(self.state, stage=5, rabbits=[dict(final, worldId=45)]), self.identity, 5))
+
+    def test_host_must_observe_fresh_state_for_this_guest_and_load(self):
+        remote = dict(id=2, pos=[4, 5, 6], hasState=True, stateSeq=7, heardAgeMs=38,
+                      carrying=0xDFB55C81, carryKind=1, downed=False)
+        def read(row, host=1):
+            return stow.guest_state(dict(myId=host, hostId=host, roster=[row]), 1, 2, True)
+        self.assertEqual(read(remote), remote)
+        for key, value in [("id", 3), ("stateSeq", 0), ("heardAgeMs", 2000), ("carrying", 0), ("carryKind", 2), ("downed", True)]:
+            with self.subTest(key=key):
+                self.assertFalse(read(dict(remote, **{key: value})))
+        self.assertFalse(read(remote, host=3))
+
+    def test_only_current_host_can_confirm_this_exact_shot_on_this_rabbit(self):
+        receipt = {"from": 1, "kind": "ConfirmedKill", "text": "29 44"}
+        self.assertTrue(stow.confirmed_shot(receipt, 1, 29, 44))
+        for change in ({"from": 2}, {"kind": "Text"}, {"text": "28 44"}, {"text": "29 45"}, {"text": "29 44 1"}):
+            self.assertFalse(stow.confirmed_shot(dict(receipt, **change), 1, 29, 44))
+        self.assertFalse(stow.confirmed_shot(dict(receipt, text="0 44"), 1, 0, 44))
+
+    def test_walk_to_horse_requires_in_transit_and_arrival_observations(self):
+        bot = Mock()
+        rows = [dict(id=2, pos=[x, 5, 6], hasState=True, stateSeq=i, heardAgeMs=2, carrying=0xDFB55C81,
+                     carryKind=1, downed=False) for i, x in enumerate((4, 8, 13.5), 1)]
+        nets = [dict(myId=1, hostId=1, roster=[r]) for r in rows]
+        with patch.object(stow, "rabbit_state", return_value=self.state), patch.object(stow, "call", side_effect=nets), patch.object(stow.time, "sleep"):
+            result = stow.walk_to_cargo(bot, self.identity, 1, 2, pickup=rows[0])
+        self.assertEqual(bot.send.call_args.args[0]["speed"], 2)
+        self.assertEqual(result["inTransit"]["stateSeq"], 2)
+        self.assertEqual(result["guest"]["stateSeq"], 3)
+
+    def test_shot_pickup_walk_and_stow_use_same_owner_and_entity(self):
+        bot = Mock(events=[])
+        phase, stage = "live", 1
+        seq = 0
+        walking = iter((8, 13.5))
+
+        def command(cmd):
+            nonlocal phase, stage
+            name = cmd["cmd"]
+            if name == "shoot":
+                self.assertEqual(cmd["target"], "44")
+                phase, stage = "shot", 3
+            elif name == "move":
+                if phase == "shot":
+                    self.assertEqual(cmd["x"], 4)
+                    phase = "atRabbit"
+                else:
+                    self.assertEqual((phase, cmd["x"], cmd["speed"]), ("holding", 14, 2))
+                    phase = "walking"
+            elif name in ("pickup", "stow"):
+                self.assertEqual((cmd["owner"], cmd["target"]), (1, 44))
+                if name == "pickup":
+                    self.assertEqual(phase, "atRabbit")
+                    phase = "holding"
+                else:
+                    self.assertEqual(phase, "atHorse")
+                    phase, stage = "stowed", 5
+
+        def event(name, timeout, pred=None, since=0):
+            entry = {"joined": dict(host=1, id=2), "world": dict(npcs=[dict(model="0xDFB55C81", id=44, dist=8)]),
+                     "shot": dict(entity=44, owner=1, sequence=29), "notice": {"from": 1, "kind": "ConfirmedKill", "text": "29 44"},
+                     "pickup": dict(entity=44, owner=1, dist=0.5),
+                     "stow": dict(entity=44, owner=1)}[name]
+            self.assertTrue(pred is None or pred(entry))
+            return entry
+
+        def mission():
+            rabbit = dict(self.rabbit, dead=stage != 1, stowed=stage == 5, worldId=0 if stage == 5 else 44)
+            return dict(self.state, stage=stage, rabbits=[rabbit])
+
+        def net(method, path):
+            nonlocal seq, phase
+            self.assertEqual((method, path), ("GET", "/net"))
+            seq += 1
+            x = next(walking) if phase == "walking" else 4
+            if x == 13.5:
+                phase = "atHorse"
+            carrying = phase in ("holding", "walking", "atHorse")
+            peer = dict(id=2, pos=[x, 5, 6], hasState=True, stateSeq=seq, heardAgeMs=0,
+                        carrying=0xDFB55C81 if carrying else 0, carryKind=int(carrying), downed=False)
+            return dict(myId=1, hostId=1, roster=[peer])
+
+        bot.send.side_effect = command
+        bot.wait_for.side_effect = event
+        evidence = {}
+        with patch.object(stow, "rabbit_state", mission), patch.object(stow, "call", net), patch.object(stow.time, "sleep"):
+            stow.run(bot, 1, evidence)
+        self.assertEqual(evidence["afterStow"]["stage"], 5)
+        self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
+        self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])
+
+
+if __name__ == "__main__":
+    unittest.main()

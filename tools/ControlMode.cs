@@ -8,6 +8,8 @@
 //   weapon name                    hold a weapon (weapon_revolver_cattleman...), "" for none
 //   aim [x y z | player]           aim at a point or the real player; aim off with {"cmd":"aim","off":true}
 //   shoot target=<npc id>|nearest|hostile [damage=40] [head=false]   hit an NPC of the area owner's world
+//   pickup owner=<host id> target=<npc id>  shoulder the host's dead rabbit within 2 metres
+//   stow owner=<same> target=<same>         send its normal horse stow notice at the horse
 //   shootplayer [damage=35]        friendly fire on the real player (both games need [Gameplay] FriendlyFire)
 //   crime                          headshot the nearest calm townsperson (law reacts in the area owner's game)
 //   down | up                      lie downed waiting for a revive / get up
@@ -142,6 +144,55 @@ static class ControlMode
         c.TryGetValue(k, out var v) && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : fallback;
     static bool B(Dictionary<string, string> c, string k) => c.TryGetValue(k, out var v) && (v == "true" || v == "1");
 
+    sealed class RabbitCarry
+    {
+        byte _source, _owner;
+        ushort _rabbit;
+        long _worldAt;
+        List<EntityState> _world;
+        uint _stowSeq;
+
+        public void World(byte source, List<EntityState> entities, long now)
+        {
+            _source = source;
+            _world = entities;
+            _worldAt = now;
+        }
+
+        public void Reset() { _source = 0; _world = null; Drop(); }
+        public void Drop() { _owner = 0; _rabbit = 0; }
+
+        public bool Pickup(byte owner, ushort id, Vec3 pos, long now, out float distance)
+        {
+            distance = 0;
+            if (_rabbit != 0 || id == 0 || owner == 0 || owner != _source || _world == null
+                || now < _worldAt || now - _worldAt > 2000) return false;
+            var body = _world.FirstOrDefault(e => e.Id == id);
+            distance = Vec3.Distance(pos, body.Position);
+            if (body.Id != id || !body.Dead || body.Model != HuntingRabbitStow.RabbitModel || !(distance <= 2f)) return false;
+            _rabbit = id;
+            _owner = owner;
+            return true;
+        }
+
+        public void State(ref PlayerState state, byte host)
+        {
+            if (_owner != host) Drop();
+            if (_rabbit == 0) return;
+            state.Carrying = HuntingRabbitStow.RabbitModel;
+            state.CarryKind = Carry.Shoulder;
+        }
+
+        public string Stow(byte owner, ushort id)
+        {
+            if (_rabbit == 0 || _owner != owner || id != _rabbit) return null;
+            if (++_stowSeq == 0) _stowSeq++;
+            string notice = HorseStowMsg.Write(_stowSeq, HuntingRabbitStow.RabbitModel, HorseStowKind.Dead, _rabbit);
+            Drop();
+            return notice;
+        }
+    }
+
     // ---- the bot -------------------------------------------------------------------------------------------
 
     static Stopwatch _clock = Stopwatch.StartNew();
@@ -165,6 +216,7 @@ static class ControlMode
         byte other = 0;
         PlayerState? otherState = null;
         List<EntityState> world = null;
+        var rabbit = new RabbitCarry();
         var heard = new Dictionary<string, string>();
         uint seq = 0;
         byte shots = 0;
@@ -180,9 +232,10 @@ static class ControlMode
 
         Action connect = () =>
         {
+            rabbit.Reset();
             link = new ServerLink(name, owner, password, server, port) { Build = "devbot" };
             var l = link;
-            l.Joined += () => Emit("joined", "id", (int)l.MyId, "host", (int)l.HostId);
+            l.Joined += () => { rabbit.Reset(); Emit("joined", "id", (int)l.MyId, "host", (int)l.HostId); };
             l.RosterChanged += () => Emit("roster", "players", new RawJson("[" + string.Join(",", l.Roster.Select(e =>
                 $"{{\"id\":{e.Id},\"name\":{Q(e.Name)},\"host\":{(e.Role == PlayerRole.Host ? "true" : "false")}}}")) + "]"));
             l.Disconnected += r => Emit("disconnected", "reason", r);
@@ -192,7 +245,11 @@ static class ControlMode
                 if (from == l.MyId) return;
                 if (other == 0 || other == from) { other = from; otherState = s; }
             };
-            l.WorldReceived += (from, w, t) => { if (from == other || (otherState.HasValue && otherState.Value.Following == from)) world = w.Entities; };
+            l.WorldReceived += (from, w, t) =>
+            {
+                if (from == l.HostId) rabbit.World(from, w.Entities, t);
+                if (from == other || (otherState.HasValue && otherState.Value.Following == from)) world = w.Entities;
+            };
             l.HitReceived += (from, h) => Emit("hit", "from", (int)from, "entity", (int)h.EntityId, "damage", (int)h.Damage, "bone", h.Bone, "weapon", "0x" + h.Weapon.ToString("X8"));
             l.ActionReceived += (from, a) => Emit("action", "from", (int)from, "kind", a.Kind.ToString(), "entity", (int)a.EntityId);
             l.PartyReceived += (from, m) =>
@@ -268,8 +325,9 @@ static class ControlMode
                                 aimAt = e.Position; aimPlayer = false; shots++;
                                 byte owner_ = otherState.HasValue && otherState.Value.Following != 0 ? otherState.Value.Following : other;
                                 short dmg = (short)Math.Max(1, Math.Min(N(c, "damage", crime ? 100 : 40), 1000));
-                                link.SendHit(owner_, e.Id, dmg, crime || B(c, "head") ? Hit.HeadBone : 0, weapon);
-                                Emit("shot", "entity", (int)e.Id, "owner", (int)owner_, "damage", (int)dmg, "dist", Vec3.Distance(e.Position, pos), "npcHealthPct", (int)e.HealthPct);
+                                uint serial = link.SendTrackedHit(owner_, e.Id, dmg, crime || B(c, "head") ? Hit.HeadBone : 0, weapon);
+                                Emit("shot", "entity", (int)e.Id, "owner", (int)owner_, "sequence", (long)serial,
+                                    "damage", (int)dmg, "dist", Vec3.Distance(e.Position, pos), "npcHealthPct", (int)e.HealthPct);
                                 break;
                             }
                         case "punch":
@@ -301,7 +359,31 @@ static class ControlMode
                                 Emit("shot", "player", (int)other, "damage", (int)dmg);
                                 break;
                             }
-                        case "down": downed = true; break;
+                        case "pickup":
+                        case "stow":
+                            {
+                                if (link == null || link.State != LinkState.Connected || link.IAmHost || downed || !havePos
+                                    || !byte.TryParse(S(c, "owner"), out byte giver) || giver == 0 || giver != link.HostId
+                                    || !ushort.TryParse(S(c, "target"), out ushort item) || item == 0)
+                                { Emit("error", "error", cmd + " needs a standing guest, the current host and an exact NPC id"); break; }
+                                if (cmd == "pickup")
+                                {
+                                    if (!rabbit.Pickup(giver, item, pos, now, out float distance))
+                                    { Emit("error", "error", "pickup needs empty hands and a freshly received dead rabbit within 2 m"); break; }
+                                    Emit("pickup", "owner", (int)giver, "entity", (int)item, "dist", distance);
+                                }
+                                else
+                                {
+                                    string notice = rabbit.Stow(giver, item);
+                                    if (notice == null)
+                                    { Emit("error", "error", "stow needs the exact rabbit currently on the shoulder"); break; }
+                                    link.SendNotice(giver, NoticeKind.HorseStow, notice);
+                                    link.SendNotice(giver, NoticeKind.HorseStow, notice);
+                                    Emit("stow", "owner", (int)giver, "entity", (int)item);
+                                }
+                                break;
+                            }
+                        case "down": downed = true; rabbit.Drop(); break;
                         case "up": downed = false; break;
                         case "revive":
                             {
@@ -365,6 +447,7 @@ static class ControlMode
                     Heading = vel.X == 0 && vel.Y == 0 ? 0 : (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360),
                     Following = link.IAmHost ? (byte)0 : other, Weapon = weapon, Shots = shots, Health = downed ? (byte)0 : health,
                 };
+                rabbit.State(ref s, link.HostId);
                 if (downed) s.Flags |= StateFlags.Downed;
                 if (aimPlayer) { s.Pose |= PoseFlags.Aiming | PoseFlags.FriendlyFire; s.AimAt = o; }
                 else if (aimAt.HasValue) { s.Pose |= PoseFlags.Aiming; s.AimAt = aimAt.Value; }

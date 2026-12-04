@@ -3,15 +3,20 @@
 Run with the development bridge and matching FakePlayer build. Use --replay on an
 idle Story host to drive the two rides and the stable tutorial. Without --replay,
 join a mission already in progress and wait for the native rabbit objective.
+Pickup is simulated by a relay guest. The host observes its shoulder-carry
+state on the walk and checks its own mission rabbit in the native horse cargo.
 """
 import argparse
 import json
+import math
 from pathlib import Path
 import time
 
 import rdr2_mcp as bridge
 from bots_live import Bot
 from hunting_replay import call, drive_to_rabbits
+
+RABBIT_MODEL = 0xDFB55C81
 
 
 def wait(read, condition, seconds, description):
@@ -35,7 +40,68 @@ def slot_state(state, slot):
     return next((r for r in state.get("rabbits", []) if r["slot"] == slot), {})
 
 
+def confirmed_shot(notice, owner, sequence, entity):
+    return (bool(sequence) and notice.get("from") == owner and notice.get("kind") == "ConfirmedKill"
+            and notice.get("text") == f"{sequence} {entity}")
+
+
+def exact_rabbit(state, target, stage):
+    if (state.get("stage") != stage or state.get("thread") != target["thread"]
+            or state.get("horseHandle") != target["horseHandle"]):
+        return None
+    rabbit = slot_state(state, target["slot"])
+    stowed = stage == 5
+    if (rabbit.get("handle") != target["handle"] or not rabbit.get("dead") or rabbit.get("stowed") is not stowed
+            or rabbit.get("worldId") not in ((target["worldId"], 0) if stowed else (target["worldId"],))):
+        return None
+    return rabbit
+
+
+def guest_state(net, owner, guest, carrying):
+    if net.get("myId") != owner or net.get("hostId") != owner:
+        return None
+    for peer in net["roster"]:
+        if (peer["id"] == guest and peer.get("hasState") and peer.get("stateSeq") and peer.get("pos")
+                and not peer.get("downed") and 0 <= peer.get("heardAgeMs", -1) <= 1000
+                and peer.get("carrying") == (RABBIT_MODEL if carrying else 0) and peer.get("carryKind") == int(carrying)):
+            return peer
+    return None
+
+
+def walk_to_cargo(bot, target, owner, guest, pickup=None):
+    carrying = pickup is not None
+    last_point = moving = None
+
+    def observe():
+        nonlocal last_point, moving
+        state = rabbit_state()
+        rabbit = exact_rabbit(state, target, 3)
+        if not rabbit or not state.get("horse"):
+            raise RuntimeError("Mission rabbit, horse, or stage changed during the guest's walk")
+        point = state["horse"] if carrying else rabbit["position"]
+        if last_point is None or math.dist(last_point, point) > .75:
+            bot.send(dict(cmd="move", x=point[0], y=point[1], z=point[2], speed=2 if carrying else 3))
+            last_point = point
+        peer = guest_state(call("GET", "/net"), owner, guest, carrying)
+        if not peer:
+            return None
+        distance = math.dist(point, peer["pos"])
+        if carrying and distance > 2 and math.dist(peer["pos"], pickup["pos"]) > 1 and peer["stateSeq"] != pickup["stateSeq"]:
+            if moving is None:
+                moving = peer
+        if distance <= 2 and (not carrying or (moving and moving["stateSeq"] != peer["stateSeq"])):
+            return dict(guest=peer, inTransit=moving, destination=point, distance=distance, mission=state)
+        return None
+
+    return wait(observe, bool, 120, "a host-observed shoulder carry to the tracked horse" if carrying else "the guest beside the dead rabbit")
+
+
 def run(bot, seconds, evidence):
+    joined = bot.wait_for("joined", 3)
+    if not joined:
+        raise RuntimeError("Guest join identity unavailable")
+    owner, guest = joined["host"], joined["id"]
+    evidence["pickupMode"] = "Simulated pickup from a replicated carcass. The host observes the guest's transmitted carry state."
     bot.send({"cmd": "follow", "dist": 3})
     start = wait(rabbit_state, lambda s: s.get("stage") in (1, 2) and s.get("horse")
                  and any(r["worldId"] and not r["dead"] for r in s["rabbits"]),
@@ -46,35 +112,63 @@ def run(bot, seconds, evidence):
         mark = len(bot.events)
         bot.send({"cmd": "world", "max": 192})
         world = bot.wait_for("world", 3, since=mark) or {}
-        sent = {e["id"]: e["dist"] for e in world.get("npcs", [])}
-        targets = [r for r in rabbit_state().get("rabbits", []) if not r["dead"] and r["worldId"] in sent]
-        return min(targets, key=lambda r: sent[r["worldId"]], default=None)
+        sent = {e["id"]: e["dist"] for e in world.get("npcs", []) if e.get("model", "").upper() == f"0X{RABBIT_MODEL:X}"}
+        state = rabbit_state()
+        if state.get("stage") not in (1, 2) or not state.get("thread") or not state.get("horseHandle"):
+            return None
+        targets = [r for r in state.get("rabbits", []) if not r["dead"] and r.get("handle") and r["worldId"] in sent]
+        rabbit = min(targets, key=lambda r: sent[r["worldId"]], default=None)
+        if rabbit:
+            return dict(slot=rabbit["slot"], handle=rabbit["handle"], worldId=rabbit["worldId"],
+                        thread=state["thread"], horseHandle=state["horseHandle"])
 
     target = wait(nearest_received, bool, 15, "the guest to receive a live mission rabbit's world ID")
-    slot, entity = target["slot"], target["worldId"]
-    evidence.update(slot=slot, worldId=entity)
+    entity = target["worldId"]
+    evidence.update(target)
     mark = len(bot.events)
     bot.send({"cmd": "shoot", "target": str(entity), "damage": 1000})
-    shot = bot.wait_for("shot", 5, pred=lambda e: e.get("entity") == entity, since=mark)
-    if not shot:
+    def selected(event):
+        return event.get("entity") == entity and event.get("owner") == owner
+
+    shot = bot.wait_for("shot", 5, pred=selected, since=mark)
+    if not shot or not shot.get("sequence"):
         raise RuntimeError("Guest did not shoot the selected mission entity")
     evidence["shot"] = shot
-    killed = wait(rabbit_state, lambda s: s.get("stage") == 3 and slot_state(s, slot).get("dead"),
+    confirmation = bot.wait_for("notice", 8, pred=lambda n: confirmed_shot(n, owner, shot["sequence"], entity), since=mark)
+    if not confirmation:
+        raise RuntimeError("Owner did not confirm the guest's hit as the fatal shot on this rabbit")
+    evidence["confirmedKill"] = confirmation
+    killed = wait(rabbit_state, lambda s: exact_rabbit(s, target, 3),
                   20, "the host to show this rabbit dead and request pickup")
     evidence["afterShot"] = killed
-    horse = killed.get("horse")
-    if not horse:
-        raise RuntimeError("Mission horse unavailable at the stow step")
+    bot.send(dict(cmd="aim", off=True))
+    bot.send(dict(cmd="weapon", name=""))
+    at_rabbit = walk_to_cargo(bot, target, owner, guest)
+    evidence["atRabbit"] = at_rabbit
     mark = len(bot.events)
-    bot.send(dict(cmd="move", x=horse[0], y=horse[1], z=horse[2], speed=12))
-    if not bot.wait_for("arrived", 40, since=mark):
-        raise RuntimeError("Guest did not reach the mission horse")
-    before_stow = rabbit_state()
-    if before_stow.get("stage") != 3 or slot_state(before_stow, slot).get("stowed") is not False:
-        raise RuntimeError("The rabbit step changed before the guest's stow request")
-    evidence["beforeStow"] = before_stow
-    bot.send({"cmd": "notice", "kind": "HorseStow", "to": shot["owner"], "text": f"stow 1 DFB55C81 2 {entity}"})
-    evidence["afterStow"] = wait(rabbit_state, lambda s: s.get("stage") == 5 and slot_state(s, slot).get("stowed"),
+    bot.send(dict(cmd="pickup", owner=owner, target=entity))
+    pickup = bot.wait_for("pickup", 5, pred=selected, since=mark)
+    if not pickup or not 0 <= pickup.get("dist", -1) <= 2:
+        raise RuntimeError("Guest could not pick up its nearby copy of the selected dead rabbit")
+    evidence["pickup"] = pickup
+
+    def holding_at_rabbit():
+        current = exact_rabbit(rabbit_state(), target, 3)
+        peer = guest_state(call("GET", "/net"), owner, guest, True)
+        return peer if current and peer and math.dist(peer["pos"], current["position"]) <= 2 else None
+
+    holding = wait(holding_at_rabbit, bool, 5, "host observation of the guest holding a rabbit at the pickup site")
+    evidence["holdingAtRabbit"] = holding
+    at_horse = walk_to_cargo(bot, target, owner, guest, pickup=holding)
+    evidence["carryToHorse"] = at_horse
+    evidence["beforeStow"] = at_horse["mission"]
+    mark = len(bot.events)
+    bot.send(dict(cmd="stow", owner=owner, target=entity))
+    receipt = bot.wait_for("stow", 5, pred=selected, since=mark)
+    if not receipt:
+        raise RuntimeError("Guest did not issue the stow notice for its carried mission rabbit")
+    evidence["stow"] = receipt
+    evidence["afterStow"] = wait(rabbit_state, lambda s: exact_rabbit(s, target, 5),
                                  16, "the exact rabbit in the horse's native cargo and stage 3 to advance to 5")
 
 

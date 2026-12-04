@@ -366,6 +366,7 @@ namespace RDR2Coop.Mod
                     {
                         j.Key("heardAgeMs").Num(now - r.HeardMs).Key("hasState").Bool(r.HasLast);
                         if (r.HasLast) j.Key("pos").Vec(r.Last.Position).Key("following").Num(r.Last.Following).Key("health").Num(r.Last.Health)
+                                        .Key("stateSeq").Num(r.Last.Seq).Key("carrying").Num(r.Last.Carrying).Key("carryKind").Num(r.Last.CarryKind)
                                         .Key("checkpointSerial").Num(r.Last.CheckpointSerial)
                                         .Key("downed").Bool((r.Last.Flags & StateFlags.Downed) != 0).Key("flags").Str(r.Last.Flags.ToString());
                         bool has = r.Puppet != null && r.Puppet.Exists;

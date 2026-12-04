@@ -471,11 +471,12 @@ namespace RDR2Coop.Mod
         {
             uint script = MISC.GET_HASH_KEY("hunting1");
             var slots = new ulong[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot + 1];
-            if (!ScriptMemory.Check(ScriptMemory.GameDir()) ||
-                ScriptMemory.Read(script, HuntingRabbitStow.FirstSlot, slots) <= 0 || slots[1] != 3) return;
+            if (!ScriptMemory.Check(ScriptMemory.GameDir())) return;
+            int thread = ScriptMemory.Read(script, HuntingRabbitStow.FirstSlot, slots);
+            if (thread <= 0 || slots[1] != 3) return;
             int horse = (int)slots[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot];
             bool hasHorse = Peds.Exists(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse));
-            j.Key("huntingRabbit").Obj().Key("stage").Num((int)slots[0]);
+            j.Key("huntingRabbit").Obj().Key("thread").Num(thread).Key("stage").Num((int)slots[0]);
             if (hasHorse) j.Key("horse").Vec(ToNet(Peds.Position(horse))).Key("horseHandle").Num(horse);
             var single = new ulong[1];
             // hunting1's tutorial step, original saddle horse and Hosea in its first companion slot.
@@ -494,7 +495,7 @@ namespace RDR2Coop.Mod
             {
                 int rabbit = HuntingRabbitStow.RabbitAt(slots, i);
                 if (!Peds.Exists(rabbit) || ENTITY.GET_ENTITY_MODEL(rabbit) != HuntingRabbitStow.RabbitModel) continue;
-                j.Obj().Key("slot").Num(i).Key("worldId").Num(_owned.IdOf(rabbit)).Key("position").Vec(ToNet(Peds.Position(rabbit)))
+                j.Obj().Key("slot").Num(i).Key("handle").Num(rabbit).Key("worldId").Num(_owned.IdOf(rabbit)).Key("position").Vec(ToNet(Peds.Position(rabbit)))
                     .Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(rabbit)).Key("stowed").Bool(hasHorse && HorseStow.Carries(horse, rabbit)).End();
             }
             j.End().End();
