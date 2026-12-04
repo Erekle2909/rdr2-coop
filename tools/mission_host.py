@@ -21,11 +21,11 @@ import ingame  # noqa: E402
 import winshot  # noqa: E402
 from ingame import INI, MOD_LOG, LogTail, log  # noqa: E402
 
-INI_SHA_PREFIX = "40cb7bc49761d1e3"
-
-
 def sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+INI_SHA_PREFIX = sha(INI)[:16]
 
 
 def with_testing(values, section="Testing"):

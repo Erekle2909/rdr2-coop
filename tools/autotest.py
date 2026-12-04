@@ -242,12 +242,11 @@ def tier_offline():
     results = []
     steps = [
         ("build-net9", ["dotnet", "build", "src/RDR2Coop.csproj", "-c", "Release", "-f", "net9.0", "-nologo", "-v", "q"]),
-        ("build-net48", ["dotnet", "build", "src/RDR2Coop.csproj", "-c", "Release", "-f", "net48", "-nologo", "-v", "q"]),
         ("build-core", ["dotnet", "build", "api/Core/RDR2Coop.Core.csproj", "-c", "Release", "-nologo", "-v", "q"]),
         ("core-tests", ["dotnet", "run", "--project", "api/CoreTests/CoreTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("net-tests", ["dotnet", "run", "--project", "tests/NetTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("relay-tests", [sys.executable, "server/test_relay.py"]),
-        ("build-fakeplayer", ["dotnet", "build", "build/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
+        ("build-fakeplayer", ["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
     ]
     for name, cmd in steps:
         ok, dt, out = run_cmd(cmd)

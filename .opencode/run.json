@@ -1,0 +1,1 @@
+{ "label": "Build and load into RDR2", "command": "python tools/ingame.py deploy" }

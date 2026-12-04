@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The test bot: a fake partner that joins a running game (tools/ingame.py builds it). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>FakePlayer</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <NoWarn>SYSLIB0014;SYSLIB0021</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs;../src/Net/*.cs" />
+  </ItemGroup>
+</Project>

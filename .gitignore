@@ -8,6 +8,7 @@ server/.password
 server/.password-online
 recordings/
 release/
+.ingame/
 __pycache__/
 bin/
 obj/

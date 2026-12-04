@@ -158,7 +158,7 @@ def build():
 
 
 def build_bot():
-    r = subprocess.run(["dotnet", "build", "build/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release",
+    r = subprocess.run(["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release",
                         "-nologo", "-v", "q"], cwd=REPO, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-4000:])
