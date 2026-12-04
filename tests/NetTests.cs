@@ -46,6 +46,7 @@ static partial class NetTests
         Run("carrying: a horse's biggest load", CarryBiggest);
         Run("horse stow notices: round trip, range, bad input refused", HorseStowNotices);
         Run("guest stow on a mirrored hunting horse requires the exact rabbit and mount", GuestHuntingHorseStow);
+        Run("a displayed horse load releases its native stow lock for the guest's rabbit", DisplayedHorseCargoPrompt);
         Run("hunting mission carcasses stay streamed during transport", HuntingRabbitTransport);
         Run("tackle: range, cooldown, guards, and action wire round trip", TackleRulesTest);
         Run("friendly fire: guards, range, and headshot damage scaling", FriendlyFireTests);

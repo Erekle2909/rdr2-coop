@@ -120,6 +120,25 @@ namespace RDR2Coop.Net
             handle != 0 && (_handles[0] == handle || _handles[1] == handle || _handles[2] == handle);
     }
 
+    // The mount-wide carrying flag also blocks adding cargo. Only lock a stand-in
+    // showing a replica, and release that lock for the guest's native stow.
+    public sealed class HorseCargoPrompt
+    {
+        readonly System.Action<int, bool> _setBlocked;
+        int _blockedHorse;
+
+        public HorseCargoPrompt(System.Action<int, bool> setBlocked) { _setBlocked = setBlocked; }
+
+        public void Update(int displayedOn, int stowingOn)
+        {
+            int next = displayedOn == stowingOn ? 0 : displayedOn;
+            if (_blockedHorse == next) return;
+            if (_blockedHorse != 0) _setBlocked(_blockedHorse, false);
+            if (next != 0) _setBlocked(next, true);
+            _blockedHorse = next;
+        }
+    }
+
     public static class Carry
     {
         public const byte Nothing = 0, Shoulder = 1, Horse = 2;   // CarryKind values

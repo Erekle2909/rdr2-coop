@@ -19,7 +19,11 @@ namespace RDR2Coop.Mod
     sealed class Carrying
     {
         const int EveryMs = 250, TakeMs = 2000, LoadMs = 10000;
-        const int HidePrompts = 37, NoTakingFromMount = 34;   // _SET_ENTITY_CARRYING_FLAG ids (eCarryingFlag)
+        const int HidePrompts = 37, DisableCarriableInteractionsOnMount = 34;
+        readonly HorseCargoPrompt _cargoPrompt = new HorseCargoPrompt((horse, block) =>
+        {
+            if (Peds.Exists(horse)) ENTITY._SET_ENTITY_CARRYING_FLAG(horse, DisableCarriableInteractionsOnMount, block);
+        });
 
         // ---- what we carry, for the partners ----
         static long _readMs;
@@ -147,10 +151,13 @@ namespace RDR2Coop.Mod
                     _carrier = carrier;
                     _sinceMs = now;
                 }
-                if (_show == 0 || _stop || _pelt || now < _nextMs) return;
-                _nextMs = now + EveryMs;
-                if (_copy == 0) Make(p.Handle, now);
-                else Hold(now);
+                if (_show != 0 && !_stop && !_pelt && now >= _nextMs)
+                {
+                    _nextMs = now + EveryMs;
+                    if (_copy == 0) Make(p.Handle, now);
+                    else Hold(now);
+                }
+                _cargoPrompt.Update(_on == Carry.Horse && _copy != 0 ? _carrier : 0, WaitingHorses.CargoTarget);
             }
             catch (Exception e) { _stop = true; Note("stopped showing a load after an error: " + e.Message); }
         }
@@ -222,7 +229,6 @@ namespace RDR2Coop.Mod
             // For show only: nothing to loot or skin, and no prompt to take it.
             ENTITY._SET_ENTITY_FULLY_LOOTED(_copy, true);
             ENTITY._SET_ENTITY_CARRYING_FLAG(_copy, HidePrompts, true);
-            if (_on == Carry.Horse) ENTITY._SET_ENTITY_CARRYING_FLAG(_carrier, NoTakingFromMount, true);
         }
 
         // A round after the copy appears (dead by then) the game is asked to carry it; if it hasn't
@@ -290,6 +296,7 @@ namespace RDR2Coop.Mod
         // Everything this puppet's load put in our world (Puppet.Delete calls this too).
         public void Delete()
         {
+            _cargoPrompt.Update(0, 0);
             RemoveCopy();
             if (_pelt) { PeltHorses.Remove(_carrier); if (Peds.Exists(_carrier)) PED._CLEAR_PELT_FROM_HORSE(_carrier, (int)_show); }
             if (_requested) STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(_show);

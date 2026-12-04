@@ -16,6 +16,7 @@ namespace RDR2Coop.Mod
         const int KeepMs = 10 * 60 * 1000;
         static readonly Dictionary<int, int> Waiting = new Dictionary<int, int>();   // horse -> when it was left (TickCount)
         static int _cargoTarget;
+        internal static int CargoTarget => _cargoTarget;
 
         // Partners' horses standing unridden: never NPCs to share, whoever's area they're in.
         public static IEnumerable<int> All => Waiting.Keys;

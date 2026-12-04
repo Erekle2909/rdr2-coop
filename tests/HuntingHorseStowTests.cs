@@ -4,6 +4,34 @@ using RDR2Coop.Net;
 
 static partial class NetTests
 {
+    static void DisplayedHorseCargoPrompt()
+    {
+        var locked = new HashSet<int>();
+        int calls = 0;
+        var prompts = new HorseCargoPrompt((horse, block) =>
+        {
+            Check(block ? locked.Add(horse) : locked.Remove(horse), "changed each native lock once");
+            calls++;
+        });
+        prompts.Update(37, 0);
+        prompts.Update(37, 91);
+        Check(locked.SetEquals(new[] { 37 }) && calls == 1, "another horse's stow preserves the displayed cargo lock");
+        prompts.Update(37, 37);
+        prompts.Update(37, 37);
+        Check(locked.Count == 0 && calls == 2, "native stow is available beside the intended horse");
+        prompts.Update(37, 0);
+        Check(locked.Contains(37), "stepping away restores the remaining display's protection");
+        prompts.Update(0, 0);
+        Check(locked.Count == 0, "removing reflected cargo must not block future stows on an empty horse");
+        prompts.Update(37, 37);
+        Check(locked.Count == 0, "displaying cargo during the interaction must not interrupt it");
+        prompts.Update(37, 0);
+        prompts.Update(91, 0);
+        Check(locked.SetEquals(new[] { 91 }), "replacing the carrier releases the old horse");
+        prompts.Update(0, 0);
+        Check(locked.Count == 0, "deleting the puppet releases its last cargo lock");
+    }
+
     static void HuntingRabbitTransport()
     {
         var pins = new HuntingRabbitPins();
