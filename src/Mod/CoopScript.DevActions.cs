@@ -117,6 +117,21 @@ namespace RDR2Coop.Mod
                 case "/world/spawn": return WorldSpawn(q, me);
                 case "/world/clear": { int n = _devPeds.Count + _devVehicles.Count; DevActionsStop(); return Done("removed", n); }
                 case "/world/env": return WorldEnv(q, me);
+                case "/world/hide-standins":   // test aid: hide every partner's stand-in as a cutscene could (ShowStandIn brings them back)
+                    {
+                        int n = 0;
+                        foreach (var r in _remotes.Values)
+                            if (r.Puppet != null && r.Puppet.Exists) { ENTITY.SET_ENTITY_VISIBLE(r.Puppet.Handle, false); n++; }
+                        Log($"dev bridge: hid {n} stand-in(s)");
+                        return Done("hidden", n);
+                    }
+                case "/world/fade":   // test aid: the screen black (out=1) or back (out=0), as a mission's scene change does
+                    {
+                        bool fadeOut = q.Q("out", "1") != "0";
+                        if (fadeOut) CAM.DO_SCREEN_FADE_OUT(300); else CAM.DO_SCREEN_FADE_IN(300);
+                        Log($"dev bridge: screen fade {(fadeOut ? "out" : "in")}");
+                        return Done("fade", fadeOut ? 1 : 0);
+                    }
                 case "/mission/list": return MissionList(null);
                 case "/mission/launch": return MissionList(q.Q("name", ""));
                 case "/mission/story": return MissionStory();
