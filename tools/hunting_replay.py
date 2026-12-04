@@ -41,7 +41,42 @@ def next_ride_point(pos, route, index):
     return index
 
 
-def drive_to_rabbits(out, seconds):
+def focus_original_saddle():
+    # The gameplay input native alone did not acquire the interaction target on PC.
+    # Keep both inputs inside the game's window and release them before restoring focus.
+    import winshot
+    u = winshot.user32
+    hwnd = winshot.find("Red Dead Redemption 2")
+    previous = u.GetForegroundWindow()
+    try:
+        if previous != hwnd:
+            winshot.raise_window(hwnd)
+            time.sleep(.35)
+        if u.GetForegroundWindow() != hwnd:
+            raise RuntimeError("Could not focus the game for the original saddle prompt")
+        u.mouse_event(8, 0, 0, 0, 0)  # right mouse down
+        try:
+            time.sleep(1)
+            story = call("GET", "/mission/story")
+            if story["running"] != "hunting1" or (story.get("huntingRabbit") or {}).get("task") != 2:
+                return
+            if u.GetForegroundWindow() != hwnd:
+                raise RuntimeError("Game focus changed during saddle transfer")
+            call("POST", "/act/prompt", dict(control="INPUT_SADDLE_TRANSFER", ms=1500))
+            scan = u.MapVirtualKeyW(0x48, 0)  # default PC saddle transfer, H
+            u.keybd_event(0x48, scan, 0, 0)
+            try:
+                time.sleep(1.6)
+            finally:
+                u.keybd_event(0x48, scan, 2, 0)
+        finally:
+            u.mouse_event(16, 0, 0, 0, 0)
+    finally:
+        if previous and previous != hwnd:
+            winshot.raise_window(previous)
+
+
+def drive_to_rabbits(out, seconds, skip_with=None):
     began = time.monotonic()
     checkpoint = None
     last_progress = began
@@ -49,6 +84,10 @@ def drive_to_rabbits(out, seconds):
     last_action = -100
     last_request = None
     previous_position = None
+    moving_position = None
+    moving_since = began
+    recovery_until = 0
+    recovery_side = 1
     ride_index = 0
     stable_tries = 0
     active = False
@@ -103,6 +142,11 @@ def drive_to_rabbits(out, seconds):
             if screen["cutscene"] or screen["fadingOut"] or screen["fadedOut"] or screen["loading"]:
                 time.sleep(1)
                 continue
+            if skip_with is not None and cp in (1, 3) and player["control"]:
+                from replay_checkpoint import skip_offered_checkpoint
+                skip_offered_checkpoint(skip_with, "hunting1", cp, cp + 1, out, record, deadline=began + seconds)
+                last_progress = time.monotonic()
+                continue
             if cp == 2 and shop is not None:
                 # The stock stable tutorial gates the horse disposition, purchase,
                 # and exit. Only send a menu input when that exact step is active.
@@ -131,11 +175,19 @@ def drive_to_rabbits(out, seconds):
                     move("approach " + source, horse, speed=1.4, stop=.45)
                 elif horse and (last_request != "saddle " + source or time.monotonic() - last_action > 3):
                     call("POST", "/act/interact", dict(action="face", target=native[source + "Handle"]))
-                    call("POST", "/act/prompt", dict(control="INPUT_CONTEXT_LT", ms=2800))
-                    if task in (2, 4):
-                        call("POST", "/act/prompt", dict(control="INPUT_SADDLE_TRANSFER", ms=1600))
+                    if task in (1, 2):
+                        focus_original_saddle()
+                    else:
+                        call("POST", "/act/prompt", dict(control="INPUT_CONTEXT_LT", ms=2800))
+                        if task == 4:
+                            call("POST", "/act/prompt", dict(control="INPUT_SADDLE_TRANSFER", ms=1600))
                     last_request, last_action = "saddle " + source, time.monotonic()
                     record(action=last_request, task=task)
+            elif cp == 1 and math.dist(pos, VALENTINE[-1]) < 6.5:
+                # The stock HorseShop volume requires both horse and player
+                # inside, and the player dismounted before its first cutscene.
+                if player["mount"]:
+                    send("dismount inside Valentine stable", "/act/interact", dict(action="dismount"), 5)
             elif cp in (0, 1, 3) and not player["mount"] and native.get("horse") and (cp != 0 or task in (5, 51)):
                 if math.dist(pos, native["horse"]) > 3:
                     move("approach mount", native["horse"], stop=1)
@@ -145,7 +197,22 @@ def drive_to_rabbits(out, seconds):
                 route = VALENTINE if cp == 1 else CLEARING
                 ride_index = next_ride_point(pos, route, ride_index)
                 hosea = native.get("hosea")
-                if hosea and math.dist(pos, hosea) > 22:
+                now = time.monotonic()
+                if moving_position is None or math.dist(pos, moving_position) > 3:
+                    moving_position, moving_since = pos, now
+                if now < recovery_until:
+                    pass
+                elif now - moving_since > 18:
+                    # A tree can block a mounted movement task while Hosea waits
+                    # on the road. Give the horse a short sideways approach.
+                    toward = hosea or route[ride_index]
+                    dx, dy = toward[0] - pos[0], toward[1] - pos[1]
+                    length = max(1, math.hypot(dx, dy))
+                    side = (pos[0] + recovery_side * dy / length * 10,
+                            pos[1] - recovery_side * dx / length * 10, pos[2])
+                    move("ride around obstacle", side)
+                    moving_since, recovery_until, recovery_side = now, now + 5, -recovery_side
+                elif hosea and math.dist(pos, hosea) > 22:
                     move("rejoin Hosea", hosea)
                 else:
                     move(f"ride {cp}.{ride_index}", route[ride_index])

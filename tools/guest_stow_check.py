@@ -82,7 +82,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wait", type=int, default=1800, help="seconds to wait for the rabbit stage")
     parser.add_argument("--replay", action="store_true", help="start and drive a completed hunting1 Story replay, then restore free roam")
+    parser.add_argument("--skip-rides", action="store_true", help="stage the rabbit test with the game's offered Skip Checkpoint button for the two rides (English UI and dxcam)")
     args = parser.parse_args()
+    if args.skip_rides and not args.replay:
+        parser.error("--skip-rides needs --replay")
     out = Path(bridge.REPO, ".ingame", time.strftime("%Y%m%d-%H%M%S") + "-guest-stow")
     out.mkdir(parents=True, exist_ok=False)
     evidence = {"passed": False}
@@ -107,7 +110,7 @@ def main():
             bot.send({"cmd": "follow", "dist": 3})
             call("POST", "/mission/replay", {"name": "hunting1"})
             finished = story["finished"]
-            drive_to_rabbits(out, args.wait)
+            drive_to_rabbits(out, args.wait, skip_with=bot if args.skip_rides else None)
         run(bot, 30 if args.replay else args.wait, evidence)
         evidence["passed"] = True
     except (OSError, RuntimeError) as exc:

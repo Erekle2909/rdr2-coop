@@ -517,9 +517,15 @@ namespace RDR2Coop.Mod
         {
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game: no mission list"));
             var story = MissionProbe.Story();
+            int failMessage = MissionProbe.GInt(FailScreen);
             var j = new Json().Obj().Key("ok").Bool(true).Key("running").Str(_missionProbe.Running)
                 .Key("finished").Num(story.Count(m => m.state == 5)).Key("of").Num(story.Count)
-                .Key("failScreen").Bool(MissionProbe.GInt(FailScreen) != 0).Key("missions").Arr();
+                .Key("failScreen").Bool(failMessage != 0);
+            if (failMessage != 0)
+                j.Key("failChoices").Obj().Key("message").Num(failMessage)
+                    .Key("skip").Bool((MissionProbe.GInt(FailFlags) & 8) != 0)
+                    .Key("nextCheckpoint").Num(MissionProbe.GInt(1572864 + 10)).End();
+            j.Key("missions").Arr();
             foreach (var m in story)
                 j.Obj().Key("name").Str(m.name).Key("record").Num(m.record).Key("state").Num(m.state).Key("done").Bool(m.state == 5)
                  .Key("replayable").Bool(m.kind == 1 && m.state == 5).Key("offered").Bool(m.offered).End();
