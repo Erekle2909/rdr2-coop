@@ -1,30 +1,43 @@
-# RDR2 Co-op (Erekle fork)
+# RDR2 Co-op (Enzo's fork)
 
-A fork of [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop), started from
-its 0.9.0-beta.8.7 source (commit 9905ec6) in December 2026 and maintained by Erekle Macharadze.
-All credit for the original mod to its author. This fork isn't made or supported by them.
+A fork of [Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21, itself a
+fork of [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop) started from
+its 0.9.0-beta.8.7 source. Maintained by enzoCayetano. All credit for the original mod to its
+author; this fork isn't made or supported by either upstream.
 The licence stays GPL-3.0, and LICENSE, NOTICE and the attribution stay as they are.
 
-The idea is to keep upstream's foundation as it is and build on top of it, so the parts below are
-the only places the fork goes its own way.
+The idea is to keep the foundation from upstream and Erekle's fork as it is and build on top of
+it, so the parts below are where this fork goes its own way.
 
-## What differs from upstream
+## What this fork adds
 
-- **No calls to upstream's services.** Log uploads go to this fork's own store (`log-server/`, a
-  Cloudflare Worker with D1 on the maintainer's account, `LogShare.DefaultStore`), only after the
-  player says yes; `[Testing] LogStore=Off` turns sharing off. The update check and the one-press
-  update read this fork's releases, signed with this fork's key (src/Mod/Updater.cs, src/Net/UpdateCheck.cs). Neither the
-  mod nor `server/relay.py` has a default online room list, so games are found on the LAN unless
-  `ListServer=` / `--list-server` names one you run.
-- **Name.** "RDR2 Co-op (Erekle fork)" in the README, NOTICE, README-PLAYERS, the log's first
-  line and the F10 menu footer. File, folder and zip names are unchanged, because the loader,
-  the updater and setup.py depend on them. Upstream's ko-fi row and Discord pointers are gone,
-  and help goes to this repository's issues.
-- **Features merged here.** These were sent upstream as PRs #27–#41 and are closed there with
+- **The co-op UI in the game's own look.** Partners' names use the game's overhead markers, and
+  co-op notes go out as the game's right-side notifications. The F10 menu and the pick-lists are
+  a side panel on the game's ink, header plaque, red selection frame, tick boxes and scroll
+  arrows, in its own fonts (`src/Mod/SidePanel.cs`, `src/Mod/Ui.cs`).
+- **Settings in the menu.** Everyday ini settings are rows in the F10 Settings tab, saved as they
+  change (`src/Mod/SettingsTab.cs`).
+- **Partners see me as.** Pick the story character your partners see you as.
+- **Shared slow motion.** One player's Dead Eye or weapon wheel slows every game.
+
+## What differs from upstream (inherited from Erekle's fork)
+
+- **No calls to upstream's services.** The mod and `server/relay.py` have no default online room
+  list, so games are found on the LAN unless `ListServer=` / `--list-server` names one you run.
+  Upstream's ko-fi row and Discord pointers are gone, and help goes to this repository's issues.
+- **Name.** "RDR2 Co-op (Enzo's fork)" in the README, README-PLAYERS, INSTALL-GUIDE and
+  FORK (NOTICE keeps the lineage). File, folder and zip names are unchanged, because the loader
+  and `setup.py` depend on them.
+- **Features merged there.** These were sent upstream as PRs #27–#41 and are closed there with
   integration notes: saddle look, AppearAs docs, explosion ragdolls, fire bottles, mission
   waypoint note, F10 hardening, horseback aiming, NPC hit stagger, corpse carrying, wagon
   explosions, fishing, cutscene sync, campfires, horse stowing and tackling. Friendly fire is
-  here too, and it's still offered upstream as PR #42.
+  offered upstream as PR #42.
+- **Updates and logs are off.** `UpdateCheck=No`, `AutoUpdate=No` and `LogStore=Off` ship in
+  `RDR2Coop.ini`: this fork never phones home. Players update by hand, the same way they
+  installed it, and keep the group on the same version. The inherited updater and log sender
+  stay in the source (`src/Mod/Updater.cs`, `src/Mod/LogSender.cs`) but do nothing while those
+  settings are off.
 
 ## Decisions to keep
 
@@ -41,36 +54,25 @@ the only places the fork goes its own way.
 
 ## Upstream code that isn't used here
 
-`bug-sync/`, `rooms-server/` and `list-server/` are upstream's Cloudflare workers and Discord
-tooling, deployed under upstream's accounts. They're kept for reference and so a future
-maintainer could deploy their own. Nothing in the mod or the server points at upstream's
-deployments. `tools/publish-nexus.py` is upstream's tool for its Nexus page, unused here too.
-
-## The log store
-
-`log-server/` runs as the Worker `rdr2coop-logs` on the maintainer's Cloudflare account
-(`https://rdr2coop-logs.erekle-rdr2coop.workers.dev`), keeping logs in the D1 database
-`rdr2coop-logs` (upstream used R2, which needs a card on file). Logs older than 30 days are
-deleted by a daily cron, and no IP is stored.
-
-- Read: `python tools/fetch-logs.py` lists the last two days, `--days N` more, and
-  `python tools/fetch-logs.py <key>` downloads one. It needs the read token in
-  `~/.config/rdr2-coop/logs-read-token` (the Worker's `LOG_READ_TOKEN` secret). Back it up with
-  the release key; a new one is set with `npx wrangler secret put LOG_READ_TOKEN`.
-- Change: edit `log-server/src`, then `npx wrangler deploy` in `log-server/`
-  (`npx wrangler login` first on a new machine). The table is in `log-server/schema.sql`.
+`bug-sync/`, `rooms-server/`, `list-server/` and `log-server/` are upstream's and Erekle's
+Cloudflare workers and Discord tooling, deployed under their accounts. They're kept for
+reference and so a future maintainer could deploy their own. Nothing in the mod or the server
+points at their deployments. `tools/publish-nexus.py` is upstream's tool for its Nexus page,
+unused here too.
 
 ## Taking fixes from upstream
 
-```
+```text
+git fetch erekle
+git merge erekle/main
 git fetch upstream
 git merge upstream/main
 ```
 
-Upstream publishes one snapshot commit per release, so expect conflicts. In VERSION,
-CHANGELOG.md, Updater.cs, UpdateCheck.cs (`ReleaseKey`), LogSender.cs, RoomList.cs /
-`DefaultListServer`, relay.py's `DEFAULT_LIST_SERVER`, README*, NOTICE and the F10 footer, keep
-this fork's side. Then run all the tests and `python tools/ingame.py ff`.
+Both publish one snapshot commit per release, so expect conflicts. In VERSION, CHANGELOG.md,
+Updater.cs, UpdateCheck.cs (`ReleaseKey`), LogSender.cs, RoomList.cs / `DefaultListServer`,
+relay.py's `DEFAULT_LIST_SERVER`, README*, NOTICE and the F10 footer, keep this fork's side.
+Then run all the tests and `python tools/ingame.py ff`.
 
 If `api/` or `host/` changed, the installed loader no longer matches the source, and
 `tools/pack-release.py` will refuse to pack it. Build them with `build.sh` (Linux: zig, mono)
@@ -78,23 +80,24 @@ before releasing.
 
 ## Releasing
 
+No release has been published yet. When you make one:
+
 1. Bump `VERSION`, then turn `## Unreleased` in CHANGELOG.md into `## <version> (beta, <date>) -
-   protocol <n>`. Its first entry becomes the line players see in the update note.
+   protocol <n>`.
 2. Run the tests: `dotnet run --project tests/NetTests.csproj -c Release`,
    `dotnet api/CoreTests/bin/Release/net9.0/CoreTests.dll`, and in `server/`,
    `python -m unittest test_relay`.
 3. Test in game: `python tools/ingame.py ff` (it builds, deploys, reloads and checks, with no keys
    to press).
 4. Commit, then push main and an annotated `v<version>` tag.
-5. Run `python tools/pack-release.py --draft`, look over the draft, then publish it as **latest**
-   (not a pre-release), because the update check reads `releases/latest`.
-6. Scan the new build's own files on VirusTotal (`RDR2CoopSetup.exe`, `RDR2Coop.asi`, and
-   `RDR2Coop.dll`, `RDR2Coop.Core.dll`, `RDR2Coop.Api.dll` from the zip's `RDR2Coop` folder),
-   then point README's "Is it safe?" links at the new hashes and add the results to the
-   release notes. Files that didn't change keep their old scans.
+5. Run `python tools/pack-release.py --draft`, look over the draft, then publish it.
+6. Put the download on the repository's Releases page and keep the release notes honest: the
+   fork does not update itself, so players must install the new build by hand.
 
 ## The release key
 
-The private key is at `~/.config/rdr2-coop/release-signing.pem`. Its public half is
-`UpdateCheck.ReleaseKey`. Keep a backup somewhere safe and never commit it. Without it, no update
-can be signed, and every player would have to update by hand to a build with a new key.
+Erekle's updater reads `UpdateCheck.ReleaseKey` and only installs builds signed with the matching
+private key. With `UpdateCheck=No` and `AutoUpdate=No` this fork never runs that path, so the key
+is only needed if you turn the inherited updater back on. If you do, keep the private key out of
+the repository, back it up, and remember that a lost key means every player has to update by hand
+to a build with a new one.

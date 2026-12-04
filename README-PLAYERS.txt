@@ -1,7 +1,8 @@
-RDR2 Co-op (Erekle fork) - play Red Dead Redemption 2's story with friends (unofficial mod)
+RDR2 Co-op (Enzo's fork) - play Red Dead Redemption 2's story with friends (unofficial mod)
 ===========================================================================================
-Based on RDR2 Co-op by BigCheeseThe3st (https://github.com/BigCheeseThe3st/rdr2-coop);
-this fork isn't made or supported by them: report its problems to the fork (HELP below).
+Based on RDR2 Co-op by BigCheeseThe3st (https://github.com/BigCheeseThe3st/rdr2-coop),
+through Erekle's fork (https://github.com/Erekle2909/rdr2-coop); this fork isn't made
+or supported by either: report its problems to this fork (HELP below).
 
 You need:
   - RDR2 (Steam, Rockstar Games Launcher or Epic).
@@ -12,9 +13,10 @@ You need:
     TOGETHER below). A separate server is optional.
 
 INSTALL ON WINDOWS (2 minutes)
-  Step-by-step visual guide (with 1-click download & Playit.gg / Tailscale):
-  https://erekle2909.github.io/rdr2-coop/
-  (Also included in this folder as INSTALL-GUIDE.txt.)
+  No packaged zip has been published for this fork yet: build it (BUILDING.md) or
+  install by hand, below. Once a release exists, its zip carries these steps:
+  RDR2CoopSetup.exe, with the step-by-step guide (Playit.gg / Tailscale) as
+  INSTALL-GUIDE.txt.
 
   1. Right-click RDR2-Coop-<version>.zip and click "Extract All..." to unpack
      it into a normal folder (NOT inside the game folder, and do NOT run
@@ -40,8 +42,8 @@ INSTALL BY HAND (Windows and Linux, 5 minutes)
      Steam > Red Dead Redemption 2 > Properties:
        Launch options:  WINEDLLOVERRIDES="dinput8=n,b" %command%
        Compatibility:   Proton Experimental
-  Linux installer that does all of this and asks for the settings: on GitHub,
-  https://github.com/Erekle2909/rdr2-coop/releases (python3 setup.py).
+  Linux installer that does all of this and asks for the settings: it ships in a
+  release zip (https://github.com/enzoCayetano/rdr2-coop/releases), python3 setup.py.
 
 PLAYING TOGETHER
   The host's game runs the server; nobody needs anything else.
@@ -153,19 +155,12 @@ IN GAME
   and the host can press Y to join you there.
   F10 twice opens the co-op menu: the mission party switch (host), host
   your own game again after joining someone else's, and the server browser.
-  When a newer version is out (the mod checks at start and every 30 minutes),
-  F10 twice > Update installs it right away. If you don't, it installs itself
-  a day after your game first saw it, only when you're not in a session or
-  cutscene; every download's cryptographic signature is checked first. Didn't
-  like the new version? F10 twice > More > Go back puts the one you had before
-  back, and that version won't install itself again. AutoUpdate=No in
-  RDR2Coop.ini stops updates installing on their own (F10 twice > Update still
-  works), and UpdateCheck=No turns update checks off.
-  Co-op logs: the mod asks once whether to send its logs to the fork's
-  developer (Y or N). With a yes they go up now and then, with addresses,
-  server names and user folders removed; F10 > More switches it later, and
-  LogStore=Off in RDR2Coop.ini turns the question off. Nothing goes without
-  your yes.
+  This fork doesn't check for updates or install them for you (UpdateCheck=No
+  and AutoUpdate=No in RDR2Coop.ini): get a new build the same way you got
+  this one, and keep everyone in the group on the same version.
+  Co-op logs: this fork doesn't upload them. They stay in the game's scripts
+  folder; F10 twice > More > Save logs to the Desktop puts them in a zip to
+  attach to a report. Nothing leaves your PC unless you send it.
   While you fish, play a mini-game (poker, blackjack, dominoes, five finger
   fillet), take a bath, sit in the barber's chair or watch a show, co-op leaves
   your game alone until you're done (no fades or moves, your own world around
@@ -270,7 +265,7 @@ IF F10 DOES NOTHING
     game folder and scripts\RDR2Coop.log, as before.
 
 HELP
-  Questions, ideas and bugs: https://github.com/Erekle2909/rdr2-coop/issues
+  Questions, ideas and bugs: https://github.com/enzoCayetano/rdr2-coop/issues
        (F10 > More > "Save logs to the Desktop" and attach that zip)
 
 Credits: ScriptHookRDR2 by Alexander Blade (not included; link above). The

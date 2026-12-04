@@ -1,19 +1,19 @@
-# RDR2 Co-op (Erekle fork) — Complete Beginner Install & Internet Play Guide
+# RDR2 Co-op (Enzo's fork) — Complete Beginner Install & Internet Play Guide
 
 Play Red Dead Redemption 2's Story Mode with up to 3 friends using this unofficial early-beta mod. One person hosts (their story and missions run the world) and up to 3 friends join.
 
-> **Prefer a 1-click download button and interactive Host/Friend tabs?** Use the **[RDR2 Co-op Setup Website](https://erekle2909.github.io/rdr2-coop/)** instead of browsing GitHub.
+> **No packaged release yet for this fork.** Either build it ([BUILDING.md](BUILDING.md)) or install by hand (Part 1, "Manual install"). The installer steps below apply as soon as a release zip is published.
 
-- **One-click download & guide:** https://erekle2909.github.io/rdr2-coop/
-- **GitHub Releases page:** https://github.com/Erekle2909/rdr2-coop/releases/latest
-- **Problems / bugs for this fork:** https://github.com/Erekle2909/rdr2-coop/issues
-- *(Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop). This fork is maintained independently by Erekle Macharadze — please report problems here, not on the original repository.)*
+- **Releases:** https://github.com/enzoCayetano/rdr2-coop/releases
+- **Problems / bugs for this fork:** https://github.com/enzoCayetano/rdr2-coop/issues
+- **Source and build:** https://github.com/enzoCayetano/rdr2-coop ([BUILDING.md](BUILDING.md))
+- *(Based on [Erekle's fork](https://github.com/Erekle2909/rdr2-coop) of [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop). This fork is maintained independently by enzoCayetano — please report problems here, not on either repository it came from.)*
 
 ---
 
 ## Which File Do I Download?
 
-Click **Download for Windows** at **https://erekle2909.github.io/rdr2-coop/** (or go to https://github.com/Erekle2909/rdr2-coop/releases/latest and scroll down to **Assets**):
+With no release published yet, build the mod ([BUILDING.md](BUILDING.md)) or install by hand (below). When a release exists, download from https://github.com/enzoCayetano/rdr2-coop/releases and pick:
 
 - **Windows players (Host AND Friends):** download **`RDR2-Coop-<version>.zip`**
   *(Example: `RDR2-Coop-0.9.0-beta.14.zip` — the version number may be newer.)*
@@ -49,7 +49,7 @@ Every player (both the host and every friend) does this once.
 
 ### Step 2: Run `RDR2CoopSetup.exe`
 1. Open the extracted `RDR2-Coop` folder and double-click **`RDR2CoopSetup.exe`**.
-2. Windows may show a warning. If it does, pause and verify that you used [this fork's linked release](https://github.com/Erekle2909/rdr2-coop/releases/latest), then review the [current security notes and version-specific scan information](https://github.com/Erekle2909/rdr2-coop#is-it-safe) before deciding whether to run that download.
+2. Windows may show a warning. If it does, pause: the installer has no paid code-signing certificate. Check that it came from a release of [this repository](https://github.com/enzoCayetano/rdr2-coop/releases) and read [the safety notes](https://github.com/enzoCayetano/rdr2-coop#is-it-safe) before deciding whether to run it.
 3. If Windows asks for permission to make changes, review the request before approving it. The installer needs permission to copy files into your chosen game folder and add the game's Windows Firewall rule.
 4. The setup window automatically finds your RDR2 folder (Steam, Rockstar Games Launcher, or Epic). If it wasn't found or you have more than one copy, pick it from the dropdown or click **Browse...** and choose the folder containing `RDR2.exe`.
 
@@ -117,7 +117,7 @@ Then open `scripts\RDR2Coop.ini` in Notepad and set:
 - **Friends:** `RunServer=No` and `Server=HostsAddressHere` (or leave `Server=` blank and use `F10` twice -> `F` in game).
 
 ### Linux (Steam + Proton)
-1. Download BOTH **`RDR2-Coop-<version>.zip`** and **`RDR2-Coop-Linux-Installer-<version>.zip`** from [Releases](https://github.com/Erekle2909/rdr2-coop/releases/latest).
+1. Download BOTH **`RDR2-Coop-<version>.zip`** and **`RDR2-Coop-Linux-Installer-<version>.zip`** from [this repository's Releases](https://github.com/enzoCayetano/rdr2-coop/releases). No release yet? Build with `./build.sh` and follow [BUILDING.md](BUILDING.md).
 2. Unpack both zips into the same folder so `setup.py` sits next to `RDR2Coop.asi` and `RDR2Coop/`.
 3. Open a terminal in that folder and run:
    ```bash
@@ -270,13 +270,13 @@ Tailscale creates a private virtual network between your PCs. It attempts a dire
 - **Friend is stuck in the snow / Colter:**
   The friend loaded a Chapter 1 save. Have the friend load a save from **Chapter 2 or later**, then join again.
 - **Still stuck?**
-  Press **`F10` twice** -> **More** -> **Save logs to the Desktop**. That creates a zip with your logs (`scripts\RDR2Coop.log`, `RDR2Coop.Host.log`, `RDR2Coop.Core.log`). Open an issue at https://github.com/Erekle2909/rdr2-coop/issues and attach that zip.
+  Press **`F10` twice** -> **More** -> **Save logs to the Desktop**. That creates a zip with your logs (`scripts\RDR2Coop.log`, `RDR2Coop.Host.log`, `RDR2Coop.Core.log`). Open an issue at https://github.com/enzoCayetano/rdr2-coop/issues and attach that zip.
 
 ---
 
 ## Part 5: Updating & Uninstalling
 
-- **Updating:** When a new release is published, **`F10` twice** -> **`Update`** installs it right away. If you don't, it installs itself (`AutoUpdate=Yes`) a day after your game first saw it, never during a session with friends or a cutscene, and only after checking it is signed by this fork's key. Don't like a new version? **`F10` twice** -> **More** -> **`Go back to ...`** puts your previous version back, and that version won't install itself again. Set `AutoUpdate=No` in `scripts\RDR2Coop.ini` to only update by hand, or `UpdateCheck=No` to disable checks.
+- **Updating:** This fork does not check for updates or install them by itself (`UpdateCheck=No` and `AutoUpdate=No` in `scripts\RDR2Coop.ini`). To update, install the new build the same way you installed this one, and keep everyone in the group on the same version.
 - **Uninstalling:**
   - **Windows:** run `RDR2CoopSetup.exe` again and click **`Uninstall`**.
   - **Linux:** run `python3 setup.py --uninstall`.
