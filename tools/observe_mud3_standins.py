@@ -23,8 +23,9 @@ def sample(row, anchors):
         raise ValueError("Visible stand-in is missing or unfrozen")
     if row.get("puppetRigClear") is False:
         raise ValueError("Visible stand-in overlaps the wagon, harness or cast")
-    if not -.081 <= row.get("ankleHeight", 99) <= .221:
-        raise ValueError("Visible stand-in has no verified footing")
+    for foot in ("ankleHeight", "rightAnkleHeight"):
+        if not -.081 <= row.get(foot, 99) <= .221:
+            raise ValueError(f"Visible stand-in has no verified footing at {foot}")
     x, y = row.get("screenX", -1), row.get("screenY", -1)
     if not (.039 <= x <= .231 or .769 <= x <= .961) or not .079 <= y <= .921:
         raise ValueError("Visible stand-in is outside the frame edge")
