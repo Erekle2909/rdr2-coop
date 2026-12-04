@@ -46,6 +46,20 @@ def confirmed_shot(notice, owner, sequence, entity):
             and notice.get("text") == f"{sequence} {entity}")
 
 
+def rabbit_scores(events, owner, sequence, entity):
+    """Every rabbit credit delivered to this guest since its single shot, including duplicates and untagged kills."""
+    credits = []
+    for notice in events:
+        if notice.get("ev") != "notice" or notice.get("from") != owner or notice.get("kind") != "Score":
+            continue
+        lines = notice.get("text", "").splitlines()
+        for i, line in enumerate(lines):
+            if line == f"kill animal {RABBIT_MODEL}":
+                tag = lines[i + 1] if i + 1 < len(lines) else ""
+                credits.append(dict(matched=tag == f"shot {sequence} {entity}", notice=notice))
+    return credits
+
+
 def stow_route(state, guest_world):
     # A guest who joined on foot never saw the mounted snapshot that creates the waiting stand-in.
     if (state.get("horseIsStandIn") and guest_world.get("hostMountModel") == state["horseModel"]
@@ -196,6 +210,7 @@ def run(bot, seconds, evidence):
     evidence["shotMode"] = "Relay guest bow aim and synthetic 1000-damage hit. Native guest draw, release and arrow collision require a rendered guest."
     evidence["bowHold"] = hold_bow(bot, target, owner, guest)
     mark = len(bot.events)
+    score_mark = mark
     bot.send({"cmd": "shoot", "target": str(entity), "damage": 1000})
     def selected(event):
         return event.get("entity") == entity and event.get("owner") == owner
@@ -213,6 +228,7 @@ def run(bot, seconds, evidence):
     killed = wait(rabbit_state, lambda s: exact_rabbit(s, target, 3),
                   20, "the host to show this rabbit dead and request pickup")
     evidence["afterShot"] = killed
+    evidence["rabbitScores"] = rabbit_scores(bot.events[score_mark:], owner, shot["sequence"], entity)
     bot.send(dict(cmd="aim", off=True))
     bot.send(dict(cmd="weapon", name=""))
     at_rabbit = walk_to_cargo(bot, target, owner, guest)
@@ -249,6 +265,10 @@ def run(bot, seconds, evidence):
     evidence["stow"] = receipt
     evidence["afterStow"] = wait(rabbit_state, lambda s: exact_rabbit(s, target, 5),
                                  16, "the exact rabbit in the horse's native cargo and stage 3 to advance to 5")
+    credits = rabbit_scores(bot.events[score_mark:], owner, shot["sequence"], entity)
+    evidence["rabbitScores"] = credits
+    if len(credits) != 1 or not credits[0]["matched"]:
+        raise RuntimeError("Expected one owner-issued guest Score for the rabbit's model, world ID and shot sequence")
 
 
 def parse_args(argv=None):

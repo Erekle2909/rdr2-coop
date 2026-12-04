@@ -655,7 +655,9 @@ namespace RDR2Coop.Mod
             if (dead)
             {
                 int killer = PED.GET_PED_SOURCE_OF_DEATH(ped);
-                if (killer == 0 || killer == inflictor) SendKillReceipt(from, hit.EntityId, hit.Seq);
+                bool confirmed = PED.IS_PED_HUMAN(ped) ? killer == 0 || killer == inflictor
+                    : LethalImpact.Immediate(before, after, killer, inflictor);
+                if (confirmed) SendKillReceipt(ped, from, hit.EntityId, hit.Seq);
                 return;
             }
             var impact = LethalImpact.Applied(now, before, after, damage, inflictor, inflictor != me && inflictor != 0);
@@ -683,16 +685,21 @@ namespace RDR2Coop.Mod
                 var verdict = hit.impact.Observe(now, health, dead, source, eligible);
                 if (verdict == ImpactVerdict.Wait) continue;
                 _lethalHits.Remove(ped);
-                if (verdict == ImpactVerdict.Confirm) SendKillReceipt(hit.guest, id, hit.seq);
+                if (verdict == ImpactVerdict.Confirm) SendKillReceipt(ped, hit.guest, id, hit.seq);
                 CoopScript.Log($"hit feedback: delayed owner verdict {verdict} for ped {id} shot {hit.seq}, health {health}, dead {dead}, source {source}");
             }
         }
 
-        void SendKillReceipt(byte guest, ushort id, uint seq)
+        public bool AwaitingLethalVerdict(int ped, uint model) => _lethalHits.TryGetValue(ped, out var hit)
+            && hit.model == model && _ids.HandleFor(hit.id) == ped;
+
+        void SendKillReceipt(int ped, byte guest, ushort id, uint seq)
         {
             string receipt = KillReceipt.Write(seq, id);
             _link?.SendNotice(guest, NoticeKind.ConfirmedKill, receipt);
             _link?.SendNotice(guest, NoticeKind.ConfirmedKill, receipt);
+            if (_link != null && seq != 0 && id != 0 && !PED.IS_PED_HUMAN(ped))
+                Kills.ConfirmedAnimal(ped, ENTITY.GET_ENTITY_MODEL(ped), guest, seq, id);
         }
 
         // Hurting a story mission's ally (or an ally's horse) fails the mission for everyone, so a guest's hits on

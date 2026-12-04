@@ -214,6 +214,15 @@ class RabbitPickup(unittest.TestCase):
             self.assertFalse(stow.confirmed_shot(dict(receipt, **change), 1, 29, 44))
         self.assertFalse(stow.confirmed_shot(dict(receipt, text="0 44"), 1, 0, 44))
 
+    def test_one_raw_score_for_the_exact_rabbit_independent_of_fatal_visual_receipts(self):
+        line = f"kill animal {stow.RABBIT_MODEL}"
+        score = dict(ev="notice", kind="Score", text=line + "\nshot 29 44", **{"from": 1})
+        read = lambda events: [s["matched"] for s in stow.rabbit_scores(events, 1, 29, 44)]
+        self.assertEqual(read([dict(score, kind="ConfirmedKill"), dict(score, **{"from": 3}), score]), [True])
+        self.assertEqual(read([score, score]), [True, True])
+        self.assertEqual(read([dict(score, text=line + "\nshot 29 45"), dict(score, text=line)]), [False, False])
+        self.assertEqual(read([dict(score, text="kill animal 13\nshot 29 44")]), [])
+
     def test_held_bow_rejects_changed_shot_counter_and_replaced_rabbit(self):
         before = dict(shots=7, stateSeq=1)
         aimed = dict(before, weapon=0x88A8505C, aiming=True, aimAt=[4,5,6], stateSeq=2, stateTimeMs=1200)
@@ -274,6 +283,7 @@ class RabbitPickup(unittest.TestCase):
                 self.assertEqual((weapon, aim), (0x88A8505C, [4,5,6]))
                 shots += 1
                 self.assertEqual(cmd["target"], "44")
+                bot.events.append({"ev": "notice", "from": 1, "kind": "Score", "text": f"kill animal {stow.RABBIT_MODEL}\nshot 29 44"})
                 phase, stage = "shot", 3
             elif name == "move":
                 if phase == "shot":
@@ -323,6 +333,7 @@ class RabbitPickup(unittest.TestCase):
             stow.run(bot, 1, evidence)
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
+        self.assertEqual([credit["matched"] for credit in evidence["rabbitScores"]], [True])
         self.assertEqual(evidence["bowHold"]["last"]["shots"], 0)
         self.assertGreaterEqual(evidence["bowHold"]["elapsedMs"], 5000)
         self.assertEqual(evidence["bowRelease"]["shots"], 1)

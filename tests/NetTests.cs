@@ -168,6 +168,7 @@ static partial class NetTests
         Run("room by name (Server= holding a room's name): exact name any case, else the only one containing it", RoomByName);
         Run("stats: counters add, share and parse, bad parts dropped", StatsRoundTrip);
         Run("score: kill and stats notices round trip, odd lines dropped, only the area's owner credits", ScoreRules);
+        Run("animal scores: confirmed guest shots win once across both corpse and receipt orderings", () => AnimalScoreTests.Run(Check));
         Run("contests: messages parsed, ids checked, odd text refused", ContestMessages);
         Run("contests: the host's run: in, countdown, GO, standings, end, results window, nobody joined", ContestHostRun);
         Run("contests: a player's run: in until GO, finish on a horse, done until seen, win counted, cancel, host leaving", ContestPlayerRun);

@@ -154,6 +154,10 @@ namespace RDR2Coop.Mod
             if (HitFeedback) HitMarker.Kill();
             CoopScript.Log($"hit feedback: owner {owner} confirmed kill of copy {id} for shot {seq} after {delay} ms");
         }
+        public bool ScoreAnimal(byte owner, uint seq, ushort id, uint model, long now) =>
+            owner == _ownerId && _mirrors.TryGetValue(id, out var m) && m.Model == model && m.Guarded != true
+            && m.Sent.Score(seq, now);
+
         public long NewestMs => _buffer.NewestMs;
 
         // owner: the game whose area we show; puppets: every other player here.

@@ -281,7 +281,8 @@ static class ControlMode
                 string kind = n.Kind.ToString();
                 if (n.Kind == NoticeKind.Door || n.Kind == NoticeKind.Clock || n.Kind == NoticeKind.Names || n.Kind == NoticeKind.WorldShare) return;   // chatty, not about the story
                 string key = from + "/" + kind;
-                if (heard.TryGetValue(key, out var was) && was == n.Text) return;   // repeated every few seconds
+                bool killScore = n.Kind == NoticeKind.Score && n.Text != null && n.Text.StartsWith("kill ", StringComparison.Ordinal);
+                if (!killScore && heard.TryGetValue(key, out var was) && was == n.Text) return;   // repeated status notices
                 heard[key] = n.Text;
                 Emit("notice", "from", (int)from, "kind", kind, "text", n.Text ?? "");
             };

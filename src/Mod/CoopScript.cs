@@ -539,14 +539,13 @@ namespace RDR2Coop.Mod
                 }
                 if (n.Kind == NoticeKind.ConfirmedKill)
                 {
-                    var view = _bubbleMode ? (_bubbleMirrors.TryGetValue(from, out var mirror) ? mirror : null) : from == _owner ? _mirror : null;
-                    view?.ConfirmKill(from, n.Text, _clock.ElapsedMilliseconds);
+                    ReceivedWorld(from)?.ConfirmKill(from, n.Text, _clock.ElapsedMilliseconds);
                     return;
                 }
                 if (n.Kind == NoticeKind.Law) { _law.OnNotice(from, n.Text, _link, _owner, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Door) { _doors.OnNotice(from, n.Text, _link, _owner, _remotes.TryGetValue(from, out var dr) && dr.HasLast ? dr.Last : (PlayerState?)null, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.MissionStep) { _assist.OnObjectives(from, MissionMarkers.Parse(n.Text, MissionAssist.DefaultRadius), _link); return; }   // the host's mission markers
-                if (n.Kind == NoticeKind.Score) { _scoreboard.OnNotice(from, n.Text, _link, _owner, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Score) { _scoreboard.OnNotice(from, n.Text, _link, _owner, ReceivedWorld(from), _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.EntityKeys) { _doubles.OnNotice(from, n.Text); return; }
                 if (n.Kind == NoticeKind.WorldShare) { _hostWorld.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -1499,7 +1498,7 @@ namespace RDR2Coop.Mod
             }
             if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked)
                 NameTags.Draw(puppets, _link.NameOf, me.Position);
-            Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, now);
+            Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, _owned, now);
             _scoreboard.Tick(_link, now, _contests.Showing);   // the contest panel has the slot while it shows
             _contests.Tick(_link, myPos, now);
             _pings.Tick(_link, me, now); _gifts.Tick(_link, now);
@@ -1542,6 +1541,8 @@ namespace RDR2Coop.Mod
         void TickPosseCombat(IDictionary<byte, Puppet> partners, byte myId, long now) =>
             _posse.Tick(partners, myId, _link.IAmHost, _down.IsDown, id => _remotes.TryGetValue(id, out var pc)
                 && pc.HasLast && now - pc.HeardMs <= Authority.AwayMs ? pc.Last : (PlayerState?)null, _link.NameOf, now);
+
+        MirrorWorld ReceivedWorld(byte id) => _bubbleMode ? (_bubbleMirrors.TryGetValue(id, out var m) ? m : null) : id == _owner ? _mirror : null;
 
         // The local vehicle (real when our game runs the area, else a copy) a
         // remote player says they sit in, if we share the same area owner.
