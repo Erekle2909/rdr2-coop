@@ -79,7 +79,7 @@ namespace RDR2Coop.Mod
                         ped && PED.IS_PED_LASSOED(e.Id) ? PED._GET_LASSOER_OF_PED(e.Id).ToString(Invariant) : "null",
                         tetherHolder == 0 ? "null" : tetherHolder.ToString(Invariant));
                 });
-            return Ok("{\"radius\":80,\"entities\":[" + string.Join(",", entities) + "]}");
+            return Ok("{\"radius\":80,\"cashCents\":" + Money.Cents.ToString(Invariant) + ",\"entities\":[" + string.Join(",", entities) + "]}");
         }
 
         static DevHttpReply Move(Ped me, DevActionArgs args)

@@ -145,7 +145,9 @@ namespace RDR2Coop.Net
         CompanionEnd = 31,
         // Localized short objective text, separate from objective marker coordinates.
         ObjectiveText = 32,
-        ConfirmedKill = 33 }
+        ConfirmedKill = 33,
+        PosseLoot = 34,
+        SharedLaw = 35 }
 
     public struct NoticeMsg
     {

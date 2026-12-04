@@ -18,6 +18,14 @@ namespace RDR2Coop.Mod
 
         /// <summary>Cents Give added that the mission party hasn't counted yet: money the mod moved is never mission money.</summary>
         public static int Given;
+        // Lifetime total for independent cash observers. MissionParty consumes/resets Given.
+        public static long TotalGranted { get; private set; }
+        public static void RecordGrant(int cents)
+        {
+            if (cents <= 0) return;
+            TotalGranted += cents;
+            Given = (int)Math.Min(int.MaxValue, (long)Given + cents);
+        }
 
         /// <summary>Takes cents from the player's cash: false when they don't have it (nothing taken).</summary>
         public static bool Take(int cents)
@@ -31,7 +39,7 @@ namespace RDR2Coop.Mod
         {
             if (cents <= 0 || cents > MaxCents) return false;
             bool ok = MONEY._MONEY_INCREMENT_CASH_BALANCE(cents, Reason);
-            if (ok) Given += cents;
+            if (ok) RecordGrant(cents);
             return ok;
         }
 

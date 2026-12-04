@@ -119,6 +119,8 @@ namespace RDR2Coop.Mod
         readonly Contests _contests = new Contests();   // races, duels, shooting, hunting: the mod's contests
         readonly Spectator _spectate = new Spectator();   // watching a partner while we're down or dead
         readonly Pings _pings = new Pings(); readonly MoneyGifts _gifts = new MoneyGifts();   // "look here" pings, giving a partner money
+        readonly PosseLoot _loot = new PosseLoot();
+        PlayerState? _localState;
         readonly EmoteMenu _emotes = new EmoteMenu();   // wave, point, laugh...: partners see them
         readonly Tables _modTables = new Tables();   // the mod's own card and dice tables (poker, blackjack...)
         readonly GamePoker _gamePoker = new GamePoker();   // guests in card players' seats at the game's own poker
@@ -237,6 +239,8 @@ namespace RDR2Coop.Mod
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
             ServerBrowser.Extras.Add(new MenuExtra(() => "Posse HUD: " + (PosseHudSettings.On ? "On" : "Off"), TogglePosseHud,
                 MenuExtra.More, () => "Show teammate health, distance, companion roles and the shared mission objective."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => "Shared law: " + (Sync.SharedLaw ? "On" : "Off"), ToggleSharedLaw,
+                MenuExtra.More, () => "Answer as an accomplice when someone witnesses a nearby partner's crime."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _emotes.MenuLabel(_link), () => _emotes.Open(), help: () => "Wave, tip your hat, point, clap and more. Your partners see it."));
             // Not while we're in the host's story as a guest: our own story comes back through this version's leave.
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.SwitchLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.Switch(); }, MenuExtra.More, () => _updater?.SwitchHelp));
@@ -477,6 +481,8 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.Conversation) { _dialogue.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Ping) { _pings.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Money) { _gifts.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.PosseLoot) { _loot.OnNotice(from, n.Text); return; }
+                if (n.Kind == NoticeKind.SharedLaw) { _law.OnSharedNotice(from, n.Text, _link, _owner, _down.IsDown, PossePeer, _clock.ElapsedMilliseconds, _bubbleMode); return; }
                 if (n.Kind == NoticeKind.Emote) { _emotes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Contest) { _contests.OnNotice(from, n.Text, _link, id => _remotes.TryGetValue(id, out var cr) && cr.HasLast ? cr.Last.Position : (Vec3?)null, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.GamePoker) { _gamePoker.OnNotice(from, n.Text, id => _remotes.TryGetValue(id, out var gp) && gp.HasLast ? gp.Last.Position : (Vec3?)null); return; }
@@ -588,6 +594,8 @@ namespace RDR2Coop.Mod
             _horseStow.Clear();
             _tackle.Clear();
             _law.Clear();
+            _loot.Clear();
+            _localState = null;
             Melee.Clear();   // our melee defence back to full
             _doors.Clear();
             _tables.Clear();
@@ -716,6 +724,8 @@ namespace RDR2Coop.Mod
                 _companions.GuestLeft(id, _remotes[id].Puppet);
                 _hostWorld?.OnRosterLeft(id);
                 _owned.DropGuest(id, _clock.ElapsedMilliseconds);   // its migration loans end (its mirror's Clear hands the peds back)
+                _loot.Drop(id);
+                _law.Drop(id);
                 if (_bubbleMirrors.TryGetValue(id, out var bm)) { bm.Clear(); _bubbleMirrors.Remove(id); }
                 _linked.Remove(id);
                 _doubles.Forget(id);
@@ -993,6 +1003,7 @@ namespace RDR2Coop.Mod
                 }
                 Activities.Outgoing(ref s);
                 _link.SendState(s);
+                _localState = s;
             }
 
             Trace("tick: look");
@@ -1246,6 +1257,7 @@ namespace RDR2Coop.Mod
                     }
                 }
             }
+            _law.SharedTick(_link, owner, bubble || owner == myId, _down.IsDown, PossePeer, now);
             _law.FollowerTick(!bubble && owner != myId, now);   // another game's area: its owner judges our crimes there
             CheckFriendlyFireLanded(me, now);
             Trace("tick: explosions");
@@ -1340,6 +1352,7 @@ namespace RDR2Coop.Mod
             _scoreboard.Tick(_link, now, _contests.Showing);   // the contest panel has the slot while it shows
             _contests.Tick(_link, myPos, now);
             _pings.Tick(_link, me, now); _gifts.Tick(_link, now);
+            if (_localState.HasValue) _loot.Tick(_link, _localState.Value, PossePeer, now);
             _emotes.Tick(_link, me.Handle, _down.IsDown, puppets, now);
             _gamePoker.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var gt) && gt.HasLast ? gt.Last.Position : (Vec3?)null, now);
             _modTables.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var tr) && tr.HasLast ? tr.Last.Position : (Vec3?)null, _down.IsDown, _browser.IsOpen, now);
@@ -1512,8 +1525,9 @@ namespace RDR2Coop.Mod
                     int victim = _owned.PedOf(hit.EntityId);
                     // Burning here: our fire burns it (a partner's fire bottle is made here too), so their copy's burns would count twice.
                     if (Sync.Explosions && Peds.Exists(victim) && FIRE.IS_ENTITY_ON_FIRE(victim)) return;
-                    _law.BeforeGuestHit(from, victim, _clock.ElapsedMilliseconds);   // the crime is theirs, not ours
+                    _law.BeforeGuestHit(from, victim, nowMs);   // the crime is theirs, not ours
                     _owned.ApplyHit(hit, r.Puppet, _remotes.Values.Where(x => x.Puppet != null).Select(x => x.Puppet), from, nowMs);
+                    _law.AfterGuestHit(from, victim, nowMs);
                 }
                 return;
             }
@@ -1798,6 +1812,9 @@ namespace RDR2Coop.Mod
             _horseStow.Clear();
             _tackle.Clear();
             Melee.Clear();         // nor with their melee defence lowered
+            _law.Clear();
+            _loot.Clear();
+            _localState = null;
             _assist?.Clear();
             _missionBlock.Restore();   // a guest's own missions back before the mod goes
             _doors.Clear();    // doors back as our own game had them
@@ -1889,6 +1906,29 @@ namespace RDR2Coop.Mod
 
         internal static Vec3 ToNet(Vector3 v) => new Vec3(v.X, v.Y, v.Z);
         internal static Vector3 ToGame(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
+
+        PlayerState? PossePeer(byte id)
+        {
+            if (!_remotes.TryGetValue(id, out var remote) || !remote.HasLast
+                || _clock.ElapsedMilliseconds - remote.HeardMs > Authority.AwayMs) return null;
+            byte peerOwner = remote.Last.Following == 0 ? id : remote.Last.Following;
+            return (_bubbleMode ? _linked.Contains(id) : peerOwner == _owner) ? remote.Last : (PlayerState?)null;
+        }
+
+        void ToggleSharedLaw()
+        {
+            bool next = !Sync.SharedLaw;
+            try
+            {
+                Ini.Set(_iniPath, "Gameplay", new Dictionary<string, string> { { "SharedLaw", next ? "Yes" : "No" } });
+                Sync.SharedLaw = next;
+            }
+            catch (Exception e)
+            {
+                Log("couldn't save SharedLaw: " + e.Message);
+                Note("Couldn’t save the shared law setting");
+            }
+        }
 
         void TogglePosseHud()
         {

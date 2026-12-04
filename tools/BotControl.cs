@@ -6,6 +6,8 @@
 // {"cmd":"crime","player":2,"type":"murder"} (or murderLaw, assaultLaw). {"cmd":"revive","player":2} revives a nearby partner.
 // {"cmd":"state","player":2} and {"cmd":"ped","owner":1,"ped":2} query the last snapshots. {"cmd":"reconnect"}
 // leaves the room and rejoins under the same name. Wait for the next "joined" event before sending more commands.
+// {"cmd":"posseloot","enabled":true} accepts nearby matching shares; {"cmd":"posseloot"} reads completed credits in cents.
+// {"cmd":"posseloot","amount":840} simulates finding 840 cents and sends a matching offer to each eligible, capable peer.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -30,6 +32,8 @@ sealed class BotCommand
     [DataMember(Name = "player")] public byte Player { get; set; }
     [DataMember(Name = "damage")] public int? Damage { get; set; }
     [DataMember(Name = "type")] public string Crime { get; set; }
+    [DataMember(Name = "enabled")] public bool? Enabled { get; set; }
+    [DataMember(Name = "amount")] public int? Amount { get; set; }
 }
 
 [DataContract]
@@ -49,6 +53,11 @@ sealed class BotReply
     [DataMember(Name = "dead", EmitDefaultValue = false)] public bool? Dead { get; set; }
     [DataMember(Name = "action", EmitDefaultValue = false)] public string Action { get; set; }
     [DataMember(Name = "lassoer", EmitDefaultValue = false)] public byte? Lassoer { get; set; }
+    [DataMember(Name = "posseActive", EmitDefaultValue = false)] public bool? PosseActive { get; set; }
+    [DataMember(Name = "posseCents", EmitDefaultValue = false)] public long? PosseCents { get; set; }
+    [DataMember(Name = "posseCredits", EmitDefaultValue = false)] public int? PosseCredits { get; set; }
+    [DataMember(Name = "offers", EmitDefaultValue = false)] public int? Offers { get; set; }
+    [DataMember(Name = "recipients", EmitDefaultValue = false)] public int[] Recipients { get; set; }
 }
 
 sealed class BotInput
@@ -106,6 +115,10 @@ sealed class BotControl
     readonly Dictionary<(byte owner, ushort id), ImpactShots> _pending = new Dictionary<(byte, ushort), ImpactShots>();
     readonly Dictionary<(byte owner, ushort id), int> _kills = new Dictionary<(byte, ushort), int>();
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    readonly Dictionary<byte, long> _lastState = new Dictionary<byte, long>();
+    PosseLootLedger _loot;
+    long _lootCents;
+    int _lootCredits;
     Vec3? _position;
     byte _follow;
     bool? _down;
@@ -119,7 +132,7 @@ sealed class BotControl
         return link.Roster.Where(p => p.Id != link.MyId).OrderBy(p => p.Id).Select(p => p.Id).FirstOrDefault();
     }
     public PlayerState? StateOf(byte peer) => _players.TryGetValue(peer, out var s) ? s : (PlayerState?)null;
-    public void RecordState(byte peer, PlayerState state) => _players[peer] = state;
+    public void RecordState(byte peer, PlayerState state) { _players[peer] = state; _lastState[peer] = _clock.ElapsedMilliseconds; }
     public void RecordWorld(byte peer, WorldSnapshot w)
     {
         if (_pending.Count != 0 && _worlds.TryGetValue(peer, out var previous))
@@ -134,7 +147,17 @@ sealed class BotControl
             }
         _worlds[peer] = w.Entities;
     }
-    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _follow = 0; }
+    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _lastState.Clear(); _loot = null; _follow = 0; }
+    public void LootNotice(ServerLink link, byte from, string text)
+    {
+        if (_loot == null) return;
+        long now = _clock.ElapsedMilliseconds;
+        foreach (var p in _loot.Receive(from, text, NearbyForLoot(link.MyId, from, now), cents => { _lootCents += cents; _lootCredits++; return true; }, now))
+            link.SendNotice(p.To, NoticeKind.PosseLoot, p.Text);
+    }
+    bool NearbyForLoot(byte me, byte other, long now) => other != me && _players.TryGetValue(other, out var peer)
+        && _players.TryGetValue(me, out var self) && _lastState.TryGetValue(other, out long seen)
+        && now - seen < 2000 && PosseLootRules.Near(self, peer);
     public void Receipt(byte owner, string text)
     {
         if (!KillReceipt.Read(text, out uint seq, out ushort id)) return;
@@ -147,7 +170,7 @@ sealed class BotControl
     {
         foreach (byte peer in _players.Keys.Concat(_worlds.Keys).Distinct().Where(id => !link.Roster.Any(p => p.Id == id)).ToList())
         {
-            _players.Remove(peer); _worlds.Remove(peer);
+            _players.Remove(peer); _worlds.Remove(peer); _lastState.Remove(peer); _loot?.Drop(peer);
             if (peer == _follow) _follow = 0;
             foreach (var key in _pending.Keys.Where(key => key.owner == peer).ToList())
             { _pending.Remove(key); _kills.Remove(key); }
@@ -171,6 +194,9 @@ sealed class BotControl
 
     public bool Tick(ServerLink link, Dictionary<ushort, int> damage)
     {
+        if (_loot != null && link.State == LinkState.Connected)
+            foreach (var p in _loot.Update(link.Roster.Select(e => e.Id), _clock.ElapsedMilliseconds))
+                link.SendNotice(p.To, NoticeKind.PosseLoot, p.Text);
         if (!_input.TryRead(out var cmd)) return false;
         var reply = new BotReply { Event = "reply", Id = cmd.Id };
         if (cmd.Cmd != "reconnect" && link.State != LinkState.Connected) reply.Error = "peer is disconnected";
@@ -184,6 +210,27 @@ sealed class BotControl
     {
         var me = link.MyId;
         if (cmd.Cmd == "reconnect") return null;
+        if (cmd.Cmd == "posseloot")
+        {
+            if (cmd.Enabled == true && _loot == null)
+                _loot = new PosseLootLedger(me, () => BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0));
+            else if (cmd.Enabled == false) _loot = null;
+            r.PosseActive = _loot != null; r.PosseCents = _lootCents; r.PosseCredits = _lootCredits;
+            if (cmd.Amount.HasValue)
+            {
+                r.Offers = 0;
+                if (_loot == null) return "enable posseloot before simulating a pickup";
+                int cents = cmd.Amount.Value;
+                if (cents < 1 || cents > PosseLootRules.MaxCents) return $"amount must be 1..{PosseLootRules.MaxCents} cents";
+                long now = _clock.ElapsedMilliseconds;
+                var nearby = link.Roster.Select(p => p.Id).Where(id => NearbyForLoot(me, id, now));
+                var offers = _loot.Share(PosseLootRules.ShareCents(cents, 100), nearby, now);
+                r.Offers = offers.Count; r.Recipients = offers.Select(p => (int)p.To).ToArray();
+                if (offers.Count == 0) return "no nearby eligible peer with a current posseloot ticket";
+                foreach (var p in offers) link.SendNotice(p.To, NoticeKind.PosseLoot, p.Text);
+            }
+            return null;
+        }
         if (cmd.Cmd == "move" || cmd.Cmd == "follow")
         {
             if (cmd.Owner != 0 && (cmd.Owner == me || !link.Roster.Any(p => p.Id == cmd.Owner)))

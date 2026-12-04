@@ -148,7 +148,8 @@ namespace RDR2Coop.Mod
                     _lastRewardMs = _lastNow;
                     int amount = Math.Min(m.Amount, MaxRewardCents);
                     if ((long)MONEY._MONEY_GET_CASH_BALANCE() + amount > int.MaxValue / 2) break;   // never near an overflow
-                    MONEY._MONEY_INCREMENT_CASH_BALANCE(amount, MISC.GET_HASH_KEY("ADD_REASON_DEFAULT"));
+                    if (!MONEY._MONEY_INCREMENT_CASH_BALANCE(amount, MISC.GET_HASH_KEY("ADD_REASON_DEFAULT"))) break;
+                    Money.RecordGrant(amount);
                     CoopScript.Note($"Co-op: mission money shared: +${amount / 100.0:0.00}");
                     CoopScript.Log($"party {_partyId}: received ${amount / 100.0:0.00}");
                     break;

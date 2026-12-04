@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Threading;
 using RDR2Coop.Net;
 
-static class NetTests
+static partial class NetTests
 {
     static int _failed, _passed;
 
@@ -16,6 +16,8 @@ static class NetTests
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
+        Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
+        Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));
         Run("posse HUD: partner health, role, direction and revive state", () => PosseHudTests.Run(Check));
         Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
@@ -212,6 +214,7 @@ static class NetTests
                 Run(s + ": join, roster, first in hosts", () => ServerJoin(server.Port));
                 Run(s + ": positions, NPC updates and hits reach the right game", () => ServerRouting(server.Port));
                 Run(s + ": 4-player mission fan-out: notices, multi-packet world, concurrent hits, mid-mission rejoin", () => ServerFourPlayerMission(server.Port));
+                Run(s + ": four-player posse loot and optional witnessed law", () => ServerPosseEconomy(server.Port));
                 Run(s + ": cutscene relay with a duo, a mid-scene third player and a fourth on retry", () => ServerCutsceneRoster(server.Port));
                 Run(s + ": friendly fire: the setting and a partner's shot reach the target with weapon and bone", () => ServerFriendlyFire(server.Port));
                 Run(s + ": wrong password refused", () => ServerWrongPassword(server.Port));

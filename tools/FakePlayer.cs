@@ -352,6 +352,7 @@ static class FakePlayer
         link.NoticeReceived += (from, n) =>
         {
             if (n.Kind == NoticeKind.ConfirmedKill) control?.Receipt(from, n.Text);
+            if (n.Kind == NoticeKind.PosseLoot) control?.LootNotice(link, from, n.Text);
             if (n.Kind == NoticeKind.WorldShare) hostWorldNotices++;
             if (n.Kind == NoticeKind.Conversation) convNotices++;
             if (n.Kind == NoticeKind.Objective) objNotices++;
