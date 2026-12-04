@@ -9,7 +9,7 @@ class GuestObservations(unittest.TestCase):
         self.run = GuestRun()
         screen = dict(cutscene=False, cutsceneName=None, fadedOut=False, fadingOut=False, fadingIn=False, loading=False)
         mission = dict(running="mudtown3", checkpoint=0, objectives=[[-354.75, 795.64, 116.22]],
-                       checkpointSerial=7, wagonPos=[-100, -25, 96])
+                       checkpointSerial=7, wagonPos=[-100, -25, 96], objectiveText="Ride to Valentine")
         player = dict(handle=1234, pos=[1, 2, 3], visible=True, control=True, down=False, dead=False)
         self.host = dict(ok=True, session=dict(role="host", myId=1, hostId=1, partyId=42, partyHost=True, partyMembers=[2]),
                          screen=dict(screen, hostSceneRun=11), mission=mission, player=player)
@@ -47,6 +47,19 @@ class GuestObservations(unittest.TestCase):
         self.assertTrue(opening_wagon_goal(mission))
         self.assertFalse(opening_wagon_goal(dict(mission, wagonPos=None)))
         self.assertFalse(opening_wagon_goal(dict(mission, objectives=[mission["wagonPos"]])))
+
+    def test_retry_restores_opening_objective_text_on_both_clients(self):
+        self.release()
+        self.guest["screen"]["hostCheckpointSerial"] = self.host["mission"]["checkpointSerial"] = 8
+        for t, host_text, guest_text in [(12, "", ""), (15, "Later objective", "Later objective"),
+                                          (18, "Ride to Valentine", "Later objective")]:
+            self.host["mission"]["objectiveText"] = host_text
+            self.guest["mission"]["objectiveText"] = guest_text
+            self.assertFalse(self.step(t))
+            self.assertIsNone(self.run.settled)
+        self.guest["mission"]["objectiveText"] = "Ride to Valentine"
+        self.assertFalse(self.step(19))
+        self.assertTrue(self.step(21))
 
     def test_full_fallback_can_satisfy_presentation(self):
         self.release("wait")

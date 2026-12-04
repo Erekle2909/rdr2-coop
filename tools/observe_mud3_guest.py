@@ -62,6 +62,7 @@ class GuestRun:
         self.seconds = {"playback": 0., "waitingScreen": 0.}
         self.seq = self.old_serial = 0
         self.goals = None
+        self.objective_text = None
         self.settled = None
         self.ended = False
         self.release_distance = None
@@ -137,15 +138,18 @@ class GuestRun:
             return False
         distance = math.dist(host["player"]["pos"], guest["player"]["pos"])
         goals = mission["objectives"]
+        text = mission.get("objectiveText")
         serial = mission.get("checkpointSerial", 0)
         if (not serial or gs.get("hostCheckpointSerial") != serial or distance > 15
-                or not opening_wagon_goal(mission) or not same_goals(goals, guest["mission"]["objectives"])):
+                or not opening_wagon_goal(mission) or not same_goals(goals, guest["mission"]["objectives"])
+                or not text or text != guest["mission"].get("objectiveText")):
             self.settled = None
             return False
         if self.goals is None:
             self.old_serial, self.goals, self.release_distance = serial, goals, distance
+            self.objective_text = text
             return False
-        if serial == self.old_serial or not same_goals(self.goals, goals):
+        if serial == self.old_serial or not same_goals(self.goals, goals) or text != self.objective_text:
             self.settled = None
             return False
         if serial != ((self.old_serial + 1) % (1 << 32) or 1):
@@ -180,7 +184,8 @@ def main():
                     modes = [k for k, duration in tracker.seconds.items() if duration >= .25]
                     result.update(passed=True, presentation=modes, seconds=tracker.seconds, run=tracker.run,
                                   releaseDistance=tracker.release_distance, beforeSerial=tracker.old_serial,
-                                  afterSerial=host["mission"]["checkpointSerial"], wagonGoals=tracker.goals)
+                                  afterSerial=host["mission"]["checkpointSerial"], wagonGoals=tracker.goals,
+                                  objectiveText=tracker.objective_text)
                     break
                 time.sleep(.25)
             else:
