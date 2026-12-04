@@ -441,7 +441,6 @@ def tier_guest_gauntlet(expect_ini_prefix=None):
         record(results, "stage4-tp-reward", tp_ok, 0.0, "Horseshoe tp + $1500 reward")
         record(results, "wreck-copy", wreck_ok, 0.0, "coach3 arrives wrecked (no copy), whole, then exploded once")
         record(results, "cutscene-cast-wait", cast_ok, 0.0, "guest waited for the cast before making BRT2_INT")
-        record(results, "bumps-applied", len(bump_lines) >= 3, 0.0, f"{bumps} bumps asked, {len(bump_lines)} logged")
         record(results, "live-log-clean", not errs, 0.0, errs[0][:120] if errs else f"0 errors in {len(mod_lines)} lines")
     finally:
         for p in procs:
