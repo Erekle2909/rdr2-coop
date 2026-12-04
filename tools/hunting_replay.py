@@ -85,7 +85,7 @@ def focus_original_saddle():
             winshot.raise_window(previous)
 
 
-def drive_to_rabbits(out, seconds, skip_with=None):
+def drive_to_rabbits(out, seconds, skip_with=None, *, skip_checkpoints=(1, 3)):
     began = time.monotonic()
     checkpoint = None
     last_progress = began
@@ -151,7 +151,7 @@ def drive_to_rabbits(out, seconds, skip_with=None):
             if screen["cutscene"] or screen["fadingOut"] or screen["fadedOut"] or screen["loading"]:
                 time.sleep(1)
                 continue
-            if skip_with is not None and cp in (1, 3) and player["control"]:
+            if skip_with is not None and cp in (1, 3) and cp in skip_checkpoints and player["control"]:
                 from replay_checkpoint import skip_offered_checkpoint
                 skip_offered_checkpoint(skip_with, "hunting1", cp, cp + 1, out, record, deadline=began + seconds,
                                         destination_ui=stable_menu_ready if cp == 1 else None)

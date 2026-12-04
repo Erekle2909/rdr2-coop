@@ -1,7 +1,49 @@
+import contextlib
+import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 import guest_stow_check as stow
+import hunting_replay as hunt
+import replay_checkpoint
+
+
+class HuntingReplayRoute(unittest.TestCase):
+    def test_each_cli_mode_uses_only_its_offered_ride_edges(self):
+        for flag, edges in [(None, []), ("--skip-valentine-ride", [(1, 2)]), ("--skip-rides", [(1, 2), (3, 4)])]:
+            with self.subTest(flag=flag), TemporaryDirectory() as output:
+                args = stow.parse_args(["--replay"] + ([flag] if flag else []))
+                guest = Mock()
+                cp = -1
+                moves = []
+                def game(method, path, params=None):
+                    nonlocal cp
+                    if path == "/state":
+                        cp += 1
+                        return dict(player=dict(control=True, pos=[0, 0, 0], mount=0 if cp == 4 else 10),
+                                    screen=dict(cutscene=False, cutsceneName=None, fadingOut=False, fadedOut=False, loading=False),
+                                    mission=dict(checkpoint=cp, objectives=[]))
+                    if path == "/mission/story":
+                        return dict(running="hunting1", failScreen=False, huntingRabbit=dict(task=1 if cp in (1, 3, 4) else None,
+                                    hosea=[50, 0, 0], stage=1, rabbits=[dict(worldId=55, dead=False)]))
+                    if path == "/act/move":
+                        moves.append((cp, params["x"]))
+                    else:
+                        self.fail(path)
+                with (patch.object(hunt, "call", game), patch.object(hunt.time, "sleep"),
+                      patch.object(replay_checkpoint, "skip_offered_checkpoint") as skip):
+                    hunt.drive_to_rabbits(Path(output), 20, skip_with=guest, skip_checkpoints=args.skip_checkpoints)
+                self.assertEqual([(row.args[2], row.args[3]) for row in skip.call_args_list], edges)
+                self.assertTrue(all(row.args[:2] == (guest, "hunting1") for row in skip.call_args_list))
+                self.assertEqual(moves, [(source, 50) for source in (1, 3) if (source, source + 1) not in edges])
+                guest.quit.assert_not_called()
+
+    def test_skip_options_are_exclusive_and_require_replay(self):
+        for argv in (["--skip-rides"], ["--skip-valentine-ride"], ["--replay", "--skip-rides", "--skip-valentine-ride"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                stow.parse_args(argv)
 
 
 class RabbitPickup(unittest.TestCase):
