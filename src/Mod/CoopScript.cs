@@ -908,7 +908,9 @@ namespace RDR2Coop.Mod
             bool hostInScene = _remotes.TryGetValue(_link.HostId, out var sceneHost) && sceneHost.HasLast
                 && now - sceneHost.HeardMs <= Authority.CutsceneAwayMs && (sceneHost.Last.Flags & StateFlags.InCutscene) != 0;
             _companions.GuestTick(_link, _party, Cutscenes.Active || _cutscenes.HasGuestScene || MissionProbe.InMissionScene || hostInScene,
-                _hostWorld.ChangingStory, now);
+                // The companion's face and outfit only while the save guard holds the guest's own saves: a save made
+                // without it would keep the companion's look in the guest's story.
+                _hostWorld.ChangingStory || !_hostWorld.InHostStory, now);
             _hostWorld.Tick(_link, now);   // every frame, connected or not: a dropped link takes the guest's own story back
             NoSlowMo.Tick();
 #if !NET48
