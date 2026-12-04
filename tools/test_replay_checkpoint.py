@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import replay_checkpoint as fixture
+import hunting_replay as hunt
 
 
 class SkipCheckpointTest(unittest.TestCase):
@@ -14,6 +15,9 @@ class SkipCheckpointTest(unittest.TestCase):
         self.destination = 2
         self.serial = 1
         self.absent_on = set()
+        self.destination_control = True
+        self.destination_story = {}
+        self.destination_screen = {}
         self.party = dict(role="host", players=2, partyHost=True, partyMembers=[2], partyId=9, myId=1, hostId=1)
         self.requests = []
         self.guest = Mock()
@@ -26,12 +30,14 @@ class SkipCheckpointTest(unittest.TestCase):
         self.requests.append((method, path))
         if path == "/state":
             return dict(mission=dict(running=self.running(), checkpoint=self.cp, checkpointSerial=self.serial),
-                        session=self.party, player=dict(control=True, dead=False, down=False),
-                        screen=dict(fadedOut=False, loading=False))
+                        session=self.party, player=dict(control=self.cp != self.destination or self.destination_control, dead=False, down=False),
+                        screen=dict({"fadedOut": False, "loading": False}, **(self.destination_screen if self.cp == self.destination else {})))
         if path == "/net":
             return dict(roster=[dict(id=2, downed=True)])
         if path == "/mission/story":
             value = {"failScreen": self.failed, "running": self.running(), "replay": {"name": "hunting1"}}
+            if self.cp == self.destination:
+                value.update(self.destination_story)
             if self.failed:
                 value["failChoices"] = dict(message=self.attempt, skip=self.attempt >= 3, nextCheckpoint=self.destination)
             return value
@@ -54,10 +60,10 @@ class SkipCheckpointTest(unittest.TestCase):
             self.assertEqual(action, "Retry")
             self.serial += 1
 
-    def run_fixture(self, press):
+    def run_fixture(self, press, **options):
         rows = []
         with patch.object(fixture, "call", side_effect=self.game), patch.object(fixture, "press_button", side_effect=press):
-            fixture.skip_offered_checkpoint(self.guest, "hunting1", 1, 2, Path("."), lambda **fields: rows.append(fields))
+            fixture.skip_offered_checkpoint(self.guest, "hunting1", 1, 2, Path("."), lambda **fields: rows.append(fields), **options)
         return rows
 
     def test_two_retries_and_the_offered_destination(self):
@@ -73,6 +79,35 @@ class SkipCheckpointTest(unittest.TestCase):
         self.assertEqual([r["runningOnOffer"] for r in rows if "offered" in r], [None, "hunting1", None])
         self.assertEqual(self.requests.count(("POST", "/mission/retry-checkpoint")), 1)
         self.assertEqual(rows[-1]["restoredCheckpoint"], 2)
+
+    def test_skip_to_native_stable_menu_can_hand_off_without_locomotion(self):
+        self.destination_control = False
+        self.destination_story = dict(huntingRabbit=dict(thread=91, stableTask=2))
+        rows = self.run_fixture(self.press, destination_ui=hunt.stable_menu_ready)
+        self.assertEqual((rows[-1]["restoredCheckpoint"], rows[-1]["restoredVia"]), (2, "destination UI"))
+
+    def test_default_and_inactive_stable_still_require_player_control(self):
+        def once(check, seconds, detail, deadline):
+            result = check()
+            if not result:
+                raise RuntimeError(detail)
+            return result
+
+        for label in ("default", "thread absent", "still in cutscene", "mission changed", "no stable task", "fail screen"):
+            with self.subTest(label=label), patch.object(fixture, "wait", side_effect=once):
+                self.setUp()
+                self.destination_control = False
+                self.destination_story = dict(huntingRabbit=dict(thread=0 if label == "thread absent" else 53,
+                                                                  stableTask=0 if label == "no stable task" else 2))
+                if label == "still in cutscene":
+                    self.destination_screen["cutscene"] = True
+                if label == "mission changed":
+                    self.destination_story["running"] = "mudtown2"
+                if label == "fail screen":
+                    self.destination_story["failScreen"] = True
+                options = {} if label == "default" else dict(destination_ui=hunt.stable_menu_ready)
+                with self.assertRaisesRegex(RuntimeError, "expected hunting1 checkpoint 2"):
+                    self.run_fixture(self.press, **options)
 
     def test_party_replaced_while_reading_skip_button(self):
         def change_party(action, out, cp, verify, deadline):

@@ -41,6 +41,15 @@ def next_ride_point(pos, route, index):
     return index
 
 
+def stable_menu_ready(state, story):
+    # shop_horse_shop_sp owns input during the sale, purchase and exit tutorial.
+    # The ordinary locomotion check cannot hand that menu back to the route driver.
+    native = story.get("huntingRabbit") or {}
+    return (state["mission"]["checkpoint"] == 2 and story.get("running") == "hunting1"
+            and not state["screen"].get("cutscene") and not state["screen"].get("fadingOut")
+            and native.get("thread", 0) > 0 and native.get("stableTask") in (2, 3, 4, 5))
+
+
 def focus_original_saddle():
     # The gameplay input native alone did not acquire the interaction target on PC.
     # Keep both inputs inside the game's window and release them before restoring focus.
@@ -144,7 +153,8 @@ def drive_to_rabbits(out, seconds, skip_with=None):
                 continue
             if skip_with is not None and cp in (1, 3) and player["control"]:
                 from replay_checkpoint import skip_offered_checkpoint
-                skip_offered_checkpoint(skip_with, "hunting1", cp, cp + 1, out, record, deadline=began + seconds)
+                skip_offered_checkpoint(skip_with, "hunting1", cp, cp + 1, out, record, deadline=began + seconds,
+                                        destination_ui=stable_menu_ready if cp == 1 else None)
                 last_progress = time.monotonic()
                 continue
             if cp == 2 and shop is not None:

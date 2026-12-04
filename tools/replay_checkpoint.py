@@ -95,7 +95,7 @@ def press_button(action, out, checkpoint, verify_offer, deadline):
             winshot.raise_window(previous)
 
 
-def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None):
+def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, deadline=None, destination_ui=None):
     """A joined bots_live.Bot stays connected. record(**fields) logs each native offer and verified destination."""
     joined = bot.wait_for("joined", remaining(deadline, 1))
     if not joined:
@@ -177,10 +177,17 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
             m, p, screen = state["mission"], state["player"], state["screen"]
             last_state.update(running=m["running"], checkpoint=m["checkpoint"], serial=m["checkpointSerial"],
                               control=p and p["control"], loading=screen["loading"], faded=screen["fadedOut"])
-            return (m["running"] == mission and m["checkpoint"] == destination
-                    and (skipping or m["checkpointSerial"] != source_serial)
-                    and p and p["control"] and not p["dead"] and not p["down"] and not screen["loading"]
-                    and not screen["fadedOut"] and not call("GET", "/mission/story", deadline)["failScreen"])
+            if (m["running"] != mission or m["checkpoint"] != destination or not (skipping or m["checkpointSerial"] != source_serial)
+                    or not p or p["dead"] or p["down"] or screen["loading"] or screen["fadedOut"]):
+                return False
+            if not p["control"] and (not skipping or destination_ui is None):
+                return False
+            story = call("GET", "/mission/story", deadline)
+            if story["failScreen"]:
+                return False
+            if p["control"]:
+                return True
+            return story.get("running") == mission and destination_ui(state, story)
 
         try:
             wait(restored, 110, "Native action did not restore playable Story", deadline)
@@ -190,6 +197,7 @@ def skip_offered_checkpoint(bot, mission, checkpoint, expected, out, record, *, 
         if not skipping:
             record(mission=mission, retriedCheckpoint=checkpoint, sourceSerial=source_serial, restoredSerial=last_state["serial"])
         if skipping:
-            record(mission=mission, skippedCheckpoint=checkpoint, restoredCheckpoint=expected)
+            record(mission=mission, skippedCheckpoint=checkpoint, restoredCheckpoint=expected,
+                   restoredVia="player control" if last_state["control"] else "destination UI")
             return
     raise RuntimeError("The game did not offer Skip Checkpoint after three failures")
