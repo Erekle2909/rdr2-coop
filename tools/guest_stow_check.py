@@ -60,6 +60,26 @@ def rabbit_scores(events, owner, sequence, entity):
     return credits
 
 
+def score_result(before, after, credits):
+    def off(settings):
+        return isinstance(settings, dict) and all(settings.get(key) is False for key in ("scoreboard", "huntingContest"))
+
+    if off(before) and off(after):
+        status, reason = ("failed", "A Score arrived while both host tracking settings were off") if credits else (
+            "disabled", "Scoreboard and hunting contest tracking were both disabled on the host")
+    elif not credits:
+        status, reason = "unverified", "No guest Score for the rabbit was observed"
+    elif len(credits) != 1 or not credits[0]["matched"]:
+        status, reason = "failed", "Expected one guest Score matching the rabbit model, world ID and shot sequence"
+    else:
+        status, reason = "verified", "The guest received one matching Score from the owner"
+    return dict(status=status, reason=reason, beforeShot=before, afterShot=after)
+
+
+def pending_results():
+    return dict(guestStow=dict(status="unverified"), animalScore=dict(status="unverified", reason="Rabbit shot not yet observed"))
+
+
 def stow_route(state, guest_world):
     # A guest who joined on foot never saw the mounted snapshot that creates the waiting stand-in.
     if (state.get("horseIsStandIn") and guest_world.get("hostMountModel") == state["horseModel"]
@@ -110,17 +130,17 @@ def hold_bow(bot, target, owner, guest):
                 or state.get("stage") not in (1, 2) or rabbit.get("handle") != target["handle"]
                 or rabbit.get("worldId") != target["worldId"] or rabbit.get("dead") is not False):
             raise RuntimeError("Mission rabbit changed or died while the guest held aim")
-        return rabbit
+        return rabbit["position"], state.get("scoreTracking")
 
     before = wait(lambda: bow_peer(owner, guest), bool, 5, "the guest's initial shot counter")
-    point = live_target()["position"]
+    point, _ = live_target()
     bot.send(dict(cmd="weapon", name="weapon_bow"))
     bot.send(dict(cmd="aim", x=point[0], y=point[1], z=point[2]))
     first = None
 
     def held():
         nonlocal first
-        live_target()
+        _, tracking = live_target()
         peer = bow_peer(owner, guest)
         if not peer:
             first = None
@@ -135,7 +155,7 @@ def hold_bow(bot, target, owner, guest):
             first = peer
         elapsed = (peer["stateTimeMs"] - first["stateTimeMs"]) & 0xffffffff
         if peer["stateSeq"] != first["stateSeq"] and 5000 <= elapsed <= 10000:
-            return dict(before=before, first=first, last=peer, elapsedMs=elapsed, point=point)
+            return dict(before=before, first=first, last=peer, elapsedMs=elapsed, point=point, scoreTracking=tracking)
         return None
 
     return wait(held, bool, 10, "five seconds of transmitted bow aim with the selected rabbit alive")
@@ -178,7 +198,8 @@ def walk_to_cargo(bot, target, owner, guest, pickup=None):
     return wait(observe, bool, 120, "a host-observed shoulder carry to the tracked horse" if carrying else "the guest beside the dead rabbit")
 
 
-def run(bot, seconds, evidence):
+def run(bot, seconds, evidence, *, require_score=False):
+    evidence.update(pending_results())
     joined = bot.wait_for("joined", 3)
     if not joined:
         raise RuntimeError("Guest join identity unavailable")
@@ -209,6 +230,7 @@ def run(bot, seconds, evidence):
     evidence.update(target)
     evidence["shotMode"] = "Relay guest bow aim and synthetic 1000-damage hit. Native guest draw, release and arrow collision require a rendered guest."
     evidence["bowHold"] = hold_bow(bot, target, owner, guest)
+    tracking = evidence["bowHold"]["scoreTracking"]
     mark = len(bot.events)
     score_mark = mark
     bot.send({"cmd": "shoot", "target": str(entity), "damage": 1000})
@@ -229,6 +251,7 @@ def run(bot, seconds, evidence):
                   20, "the host to show this rabbit dead and request pickup")
     evidence["afterShot"] = killed
     evidence["rabbitScores"] = rabbit_scores(bot.events[score_mark:], owner, shot["sequence"], entity)
+    evidence["animalScore"] = score_result(tracking, killed.get("scoreTracking"), evidence["rabbitScores"])
     bot.send(dict(cmd="aim", off=True))
     bot.send(dict(cmd="weapon", name=""))
     at_rabbit = walk_to_cargo(bot, target, owner, guest)
@@ -265,15 +288,20 @@ def run(bot, seconds, evidence):
     evidence["stow"] = receipt
     evidence["afterStow"] = wait(rabbit_state, lambda s: exact_rabbit(s, target, 5),
                                  16, "the exact rabbit in the horse's native cargo and stage 3 to advance to 5")
+    evidence["guestStow"] = dict(status="verified", thread=target["thread"], rabbit=target["handle"],
+                                 horse=target["horseHandle"], stage=5)
     credits = rabbit_scores(bot.events[score_mark:], owner, shot["sequence"], entity)
     evidence["rabbitScores"] = credits
-    if len(credits) != 1 or not credits[0]["matched"]:
-        raise RuntimeError("Expected one owner-issued guest Score for the rabbit's model, world ID and shot sequence")
+    score = evidence["animalScore"] = score_result(tracking, killed.get("scoreTracking"), credits)
+    if score["status"] in ("unverified", "failed") or (require_score and score["status"] == "disabled"):
+        raise RuntimeError(score["reason"])
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wait", type=int, default=1800, help="seconds to wait for the rabbit stage")
+    parser.add_argument("--require-animal-score", action="store_true",
+                        help="require one verified guest Score even when both host tracking settings are disabled")
     parser.add_argument("--replay", action="store_true", help="start and drive a completed hunting1 Story replay, then restore free roam")
     parser.add_argument("--check-rendered-bow", action="store_true",
                         help="draw Arthur's already equipped bow for five seconds, then shoot one regular arrow at clear ground")
@@ -295,7 +323,7 @@ def main():
     args = parse_args()
     out = Path(bridge.REPO, ".ingame", time.strftime("%Y%m%d-%H%M%S") + "-guest-stow")
     out.mkdir(parents=True, exist_ok=False)
-    evidence = {"passed": False}
+    evidence = dict(passed=False, requireAnimalScore=args.require_animal_score, **pending_results())
     bot = None
     finished = None
     try:
@@ -320,7 +348,7 @@ def main():
             drive_to_rabbits(out, args.wait, skip_with=bot, skip_checkpoints=args.skip_checkpoints)
             if args.check_rendered_bow:
                 evidence["renderedHostBow"] = run_rendered_bow(bot, out)
-        run(bot, 30 if args.replay else args.wait, evidence)
+        run(bot, 30 if args.replay else args.wait, evidence, require_score=args.require_animal_score)
         evidence["passed"] = True
     except (OSError, RuntimeError) as exc:
         evidence["error"] = str(exc)
@@ -335,8 +363,8 @@ def main():
             except (OSError, RuntimeError) as exc:
                 evidence.update(passed=False, returnedToStory=False, cleanupError=str(exc))
         (out / "result.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
-    print("PASS" if evidence["passed"] else "FAIL",
-          evidence.get("error") or evidence.get("cleanupError") or "guest stow advanced hunting1", out)
+    print("PASS" if evidence["passed"] else "FAIL", "guest stow", evidence["guestStow"]["status"],
+          "| animal score", evidence["animalScore"]["status"], evidence.get("error") or evidence.get("cleanupError") or "", out)
     return 0 if evidence["passed"] else 1
 
 

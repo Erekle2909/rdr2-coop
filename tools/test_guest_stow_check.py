@@ -265,7 +265,7 @@ class RabbitPickup(unittest.TestCase):
         self.assertEqual(result["inTransit"]["stateSeq"], 2)
         self.assertEqual(result["guest"]["stateSeq"], 3)
 
-    def test_shot_pickup_walk_and_stow_use_same_owner_and_entity(self):
+    def run_stow_fixture(self, tracking, emit_score, require_score=False):
         bot = Mock(events=[])
         phase, stage = "live", 1
         weapon, shots, aim = 0, 0, None
@@ -283,7 +283,8 @@ class RabbitPickup(unittest.TestCase):
                 self.assertEqual((weapon, aim), (0x88A8505C, [4,5,6]))
                 shots += 1
                 self.assertEqual(cmd["target"], "44")
-                bot.events.append({"ev": "notice", "from": 1, "kind": "Score", "text": f"kill animal {stow.RABBIT_MODEL}\nshot 29 44"})
+                if emit_score:
+                    bot.events.append({"ev": "notice", "from": 1, "kind": "Score", "text": f"kill animal {stow.RABBIT_MODEL}\nshot 29 44"})
                 phase, stage = "shot", 3
             elif name == "move":
                 if phase == "shot":
@@ -311,7 +312,8 @@ class RabbitPickup(unittest.TestCase):
 
         def mission():
             rabbit = dict(self.rabbit, dead=stage != 1, stowed=stage == 5, worldId=0 if stage == 5 else 44)
-            return dict(self.state, stage=stage, rabbits=[rabbit], horseIsStandIn=False, horseWorldId=67, horseModel=80)
+            return dict(self.state, stage=stage, rabbits=[rabbit], horseIsStandIn=False, horseWorldId=67, horseModel=80,
+                        scoreTracking=tracking)
 
         def net(method, path):
             nonlocal seq, phase
@@ -330,7 +332,17 @@ class RabbitPickup(unittest.TestCase):
         bot.wait_for.side_effect = event
         evidence = {}
         with patch.object(stow, "rabbit_state", mission), patch.object(stow, "call", net), patch.object(stow.time, "sleep"):
-            stow.run(bot, 1, evidence)
+            try:
+                stow.run(bot, 1, evidence, require_score=require_score)
+            except RuntimeError as err:
+                evidence["error"] = str(err)
+        return evidence
+
+    def test_shot_pickup_walk_and_stow_use_same_owner_and_entity(self):
+        evidence = self.run_stow_fixture(dict(scoreboard=True, huntingContest=False), True)
+        self.assertNotIn("error", evidence)
+        self.assertEqual(evidence["guestStow"]["status"], "verified")
+        self.assertEqual(evidence["animalScore"]["status"], "verified")
         self.assertEqual(evidence["afterStow"]["stage"], 5)
         self.assertEqual(evidence["confirmedKill"]["text"], "29 44")
         self.assertEqual([credit["matched"] for credit in evidence["rabbitScores"]], [True])
@@ -339,6 +351,20 @@ class RabbitPickup(unittest.TestCase):
         self.assertEqual(evidence["bowRelease"]["shots"], 1)
         self.assertEqual(evidence["stowRoute"], "mirrored world horse")
         self.assertEqual(evidence["carryToHorse"]["inTransit"]["pos"], [8, 5, 6])
+
+    def test_verified_cargo_survives_missing_disabled_or_required_scoring(self):
+        for tracking, required, status, error in [
+                (dict(scoreboard=False, huntingContest=False), False, "disabled", False),
+                (dict(scoreboard=False, huntingContest=False), True, "disabled", True),
+                (dict(scoreboard=False, huntingContest=True), False, "unverified", True),
+                (dict(scoreboard=True, huntingContest=False), True, "unverified", True),
+                (None, False, "unverified", True)]:
+            with self.subTest(tracking=tracking, required=required):
+                evidence = self.run_stow_fixture(tracking, False, required)
+                self.assertEqual(evidence["guestStow"]["status"], "verified")
+                self.assertEqual((evidence["stow"]["entity"], evidence["afterStow"]["stage"]), (44, 5))
+                self.assertEqual(evidence["animalScore"]["status"], status)
+                self.assertEqual("error" in evidence, error)
 
 
 if __name__ == "__main__":

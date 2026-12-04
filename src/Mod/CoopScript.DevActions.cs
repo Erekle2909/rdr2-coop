@@ -507,7 +507,8 @@ namespace RDR2Coop.Mod
             if (thread <= 0 || slots[1] != 3) return;
             int horse = (int)slots[HuntingRabbitStow.HorseSlot - HuntingRabbitStow.FirstSlot];
             bool hasHorse = Peds.Exists(horse) && PED._IS_THIS_MODEL_A_HORSE(ENTITY.GET_ENTITY_MODEL(horse));
-            j.Key("huntingRabbit").Obj().Key("thread").Num(thread).Key("stage").Num((int)slots[0]);
+            j.Key("huntingRabbit").Obj().Key("thread").Num(thread).Key("stage").Num((int)slots[0])
+                .Key("scoreTracking").Obj().Key("scoreboard").Bool(Extras.Scoreboard).Key("huntingContest").Bool(Games.Hunting).End();
             if (hasHorse)
             {
                 int me = PLAYER.PLAYER_PED_ID();
