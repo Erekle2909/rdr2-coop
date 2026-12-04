@@ -2,8 +2,8 @@ namespace RDR2Coop.Net
 {
     public sealed class SceneFooting
     {
-        long _readAfter, _stableSince;
-        bool _observing;
+        long _readAfter, _stableSince, _revealUntil;
+        bool _observing, _visible;
         float _left, _right;
 
         public void Reset(long now)
@@ -11,11 +11,18 @@ namespace RDR2Coop.Net
             // A newly stopped ped can keep blending out of locomotion after its root freezes.
             _readAfter = now + 650;
             _observing = false;
+            _visible = false;
+            _revealUntil = 0;
         }
 
-        public bool Read(long now, float left, float right, out float correction)
+        public bool Read(long now, float left, float right, out float correction, bool visible = false)
         {
             correction = 0;
+            if (visible != _visible)
+            {
+                _revealUntil = visible ? now + 200 : 0;
+                _visible = visible;
+            }
             float low = System.Math.Min(left, right), high = System.Math.Max(left, right);
             if (now < _readAfter || !(low >= -.40f && high <= .60f && high - low <= .16f))
             {
@@ -30,9 +37,17 @@ namespace RDR2Coop.Net
                 _observing = false;
                 return false;
             }
-            if (!_observing || System.Math.Abs(left - _left) > .025f || System.Math.Abs(right - _right) > .025f)
+            float dl = left - _left, dr = right - _right;
+            if (!_observing || System.Math.Abs(dl) > .025f || System.Math.Abs(dr) > .025f)
             {
-                _stableSince = now;
+                // Exposing a frozen stand-in can update both foot bones together.
+                // The quad's hidden ankles read .042/.045 m, then .098/.098 m
+                // on reveal. Restarting the settle timer hid it again every time.
+                bool revealPose = _observing && _visible && now <= _revealUntil && now - _stableSince >= 200
+                    && low >= .08f && high <= .12f && dl * dr > 0f && System.Math.Abs(dl - dr) <= .012f
+                    && System.Math.Abs(dl) <= .065f && System.Math.Abs(dr) <= .065f;
+                if (!revealPose) _stableSince = now;
+                _revealUntil = 0;
                 _left = left;
                 _right = right;
                 _observing = true;

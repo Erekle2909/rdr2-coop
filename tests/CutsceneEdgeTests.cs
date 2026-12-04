@@ -65,6 +65,41 @@ static partial class NetTests
         Check(!footing.Read(5000, .097f, .094f, out _) && footing.Read(5300, .095f, .093f, out _),
               "a settled standing pose with two supported ankles can become visible");
         Check(!footing.Read(5316, .096f, float.NaN, out _), "a missing right-foot floor hides the actor");
+        // Host samples at the same unmoving mark: duo and trio passed; the quad's
+        // fourth seat showed only 2/61 samples inside the stricter reveal window.
+        foreach (var pose in new (float left, float right, float x, float y)[] {
+            (.086f, .091f, .175f, .402f), (.084f, .087f, .853f, .415f), (.041f, .043f, .854f, .421f)
+        })
+        {
+            var mark = new SceneFooting();
+            mark.Reset(0);
+            Check(!mark.Read(650, pose.left, pose.right, out _) && mark.Read(900, pose.left, pose.right, out _),
+                  "two supported feet must settle before the first reveal");
+            Check(CutsceneEdge.CanShow(true, pose.x, pose.y, false)
+                  && mark.Read(916, .098f, .098f, out float dy, visible: true) && dy == 0
+                  && mark.Read(932, .098f, .098f, out _, visible: true),
+                  "a fixed grounded guest stays visible when rendering updates both foot bones to the standing pose");
+            Check(!mark.Read(950, .155f, .098f, out _, visible: true), "one lifting foot still requires a new settle");
+        }
+        foreach (var invalid in new (int time, float left, float right)[] {
+            (916, .098f, .045f), (916, .118f, .120f), (916, .15f, .15f), (1160, .098f, .098f),
+            (916, float.NaN, .098f), (916, .3f, .098f)
+        })
+        {
+            var mark = new SceneFooting();
+            mark.Reset(0);
+            mark.Read(650, .042f, .045f, out _);
+            mark.Read(900, .042f, .045f, out _);
+            mark.Read(901, .042f, .045f, out _, visible: true);
+            Check(!mark.Read(invalid.time, invalid.left, invalid.right, out _, visible: true),
+                  "a split, excessive, late, missing or raised-foot change cannot use the reveal allowance");
+        }
+        var oneReveal = new SceneFooting();
+        oneReveal.Reset(0);
+        oneReveal.Read(650, .042f, .045f, out _);
+        oneReveal.Read(900, .042f, .045f, out _);
+        Check(oneReveal.Read(916, .082f, .084f, out _, visible: true)
+              && !oneReveal.Read(932, .118f, .120f, out _, visible: true), "only one supported pose change per reveal");
         var wagon = new Vec3(-102.0015f, -25.9114f, 95.91282f);
         var oldAnchor = new Vec3(-101.873f, -25.138f, 95.927f);
         var low = new Vec3(-1.25f, -2.5f, -.8f);

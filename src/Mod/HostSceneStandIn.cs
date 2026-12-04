@@ -120,7 +120,7 @@ namespace RDR2Coop.Mod
             if (_anchored && free)
             {
                 var root = Peds.Position(ped);
-                if (_footing.Read(now, AnkleHeight() ?? float.NaN, RightAnkleHeight() ?? float.NaN, out float dz))
+                if (_footing.Read(now, AnkleHeight() ?? float.NaN, RightAnkleHeight() ?? float.NaN, out float dz, visible: !Hidden))
                 {
                     show = (!_firstVisible.HasValue || root.DistanceTo(_firstVisible.Value) <= .12f) && Framed();
                     if (show && !_firstVisible.HasValue) _firstVisible = root;
