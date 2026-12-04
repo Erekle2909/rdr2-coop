@@ -250,13 +250,27 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => _gamePoker.MenuLabel(_link), () => _gamePoker.MenuAct(_link), help: () => "Take a card player's seat at the host's poker table: the game deals you in and you play their chips."));
             ServerBrowser.Extras.Add(new MenuExtra(
                 () => Sync.FriendlyFire ? "Friendly fire: on" : "Friendly fire: off",
-                () => { Sync.FriendlyFire = !Sync.FriendlyFire; Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}"); Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)"); },
+                () =>
+                {
+                    bool ff = !Sync.FriendlyFire;
+                    if (!SettingsTab.Save("Gameplay", "FriendlyFire", ff ? "Yes" : "No")) Sync.FriendlyFire = ff;   // kept in the ini (F10 > Settings shows the same), or for this session only
+                    Say($"Co-op: friendly fire {(Sync.FriendlyFire ? "on" : "off")}"); Log($"friendly fire: {(Sync.FriendlyFire ? "on" : "off")} (menu)");
+                },
                 help: () => "Let partners shoot and hurt each other (both players need it on)."));
             if (ini.Get("Games", "HighCard", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase)) Tables.Register("highcard", () => new HighCard());   // the tables' sample game
             Tables.Register("dice", () => new LiarsDice());
             Tables.Register("dominoes", () => new Dominoes());
             Tables.Register("blackjack", () => new Blackjack());
             Tables.Register("poker", () => new Poker());
+            SettingsTab.Register(_iniPath, fresh =>   // F10 > Settings: on/off ones now; name and hosting ones at the next join or host
+            {
+                Visuals.Load(fresh); Sync.Load(fresh); Extras.Load(fresh); Games.Load(fresh);
+                _name = fresh.Get("Coop", "Name", _name);
+                _roomName = fresh.Get("Coop", "RoomName", _name + "'s game");
+                _upnpOn = !fresh.Get("Coop", "UPnP", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
+                _preferHost = fresh.Get("Coop", "PreferHost", "No").StartsWith("y", StringComparison.OrdinalIgnoreCase);
+                Punch.Enabled = !fresh.Get("Coop", "HolePunch", "Yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
+            });
             ServerBrowser.Status = () => _link == null ? null
                 : _link.State != LinkState.Connected ? "Not connected (" + _link.State + ")"
                 : string.Join(", ", _link.Roster.Select(p => p.Name + (p.Role == PlayerRole.Host ? " (host)" : "")))

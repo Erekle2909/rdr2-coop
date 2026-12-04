@@ -1975,6 +1975,20 @@ static class NetTests
         string v = Ini.Apply("[Coop]\r\nName=Arthur\r\n", "Testing", new System.Collections.Generic.Dictionary<string, string> { { "SendLogs", "No" } });
         Check(v.EndsWith("[Testing]\r\nSendLogs=No\r\n") && v.StartsWith("[Coop]"), "a missing section is added at the end: " + v.Replace("\r\n", "|"));
         Check(Ini.Parse(v).Get("Testing", "SendLogs", "") == "No", "and reads back");
+        // F10 > Settings: a [Convenience] switch never lands on the [Keys] line of the same name (upstream 0.9.0-beta.8.13).
+        string k = "[Convenience]\r\nPing=Yes\r\n\r\n[Keys]\r\nChat=T\r\nPing=P\r\n";
+        string w = Ini.Apply(k, "Convenience", new System.Collections.Generic.Dictionary<string, string> { { "Chat", "No" }, { "Ping", "No" } });
+        Check(Ini.Parse(w).Get("Keys", "Chat", "") == "T" && Ini.Parse(w).Get("Keys", "Ping", "") == "P", "a [Keys] line of the same name stays: " + w.Replace("\r\n", "|"));
+        Check(Ini.Parse(w).Get("Convenience", "Chat", "") == "No" && Ini.Parse(w).Get("Convenience", "Ping", "") == "No", "both set in [Convenience]");
+        // The shipped file: every switch F10 > Settings writes lands in its own section, nothing else changes.
+        string shipped = System.IO.File.ReadAllText("RDR2Coop.ini");
+        foreach (var s in new[] { "Gameplay", "Convenience", "Coop", "Visuals" })
+        {
+            var parsed = Ini.Parse(shipped);
+            string flipped = Ini.Apply(shipped, s, new System.Collections.Generic.Dictionary<string, string> { { "Chat", "Maybe" } });
+            Check(Ini.Parse(flipped).Get(s, "Chat", "") == "Maybe", "written in [" + s + "]");
+            Check(Ini.Parse(flipped).Get("Keys", "Chat", "") == parsed.Get("Keys", "Chat", ""), "[Keys] Chat untouched after writing [" + s + "]");
+        }
     }
 
     static void UpdateSignature()
