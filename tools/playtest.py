@@ -208,6 +208,10 @@ class Recorder:
         self.standin_said = set()
         self.last_nearby = 0
         self.mark_n = 0
+        self.guest_shots = 0
+        self.guest_kills = 0
+        self.guest_targets = set()
+        self.guest_seen = set()
 
     def t(self):
         return round(time.time() - self.t0, 1)
@@ -330,8 +334,17 @@ class Recorder:
         self.modlog.pull()
         if self.bot is not None:
             for e in self.bot.drain():
-                if e.get("ev") in ("disconnected", "error"):
-                    self.event("guest " + e["ev"], detail=e.get("error") or e.get("why"))
+                if e.get("ev") in ("disconnected", "error") and "no NPC to shoot" not in (e.get("error") or ""):
+                    self.event("guest " + e["ev"], detail=e.get("error") or e.get("reason"))
+                elif e.get("ev") == "shot" and e.get("assist"):
+                    self.guest_shots += 1
+                    self.guest_targets.add(e.get("entity"))
+                    if e.get("entity") not in self.guest_seen:
+                        self.guest_seen.add(e.get("entity"))
+                        self.event("guest fights", entity=e.get("entity"), model=e.get("model"), hp=e.get("npcHealthPct"), dist=round(e.get("dist") or 0, 1))
+                elif e.get("ev") == "killed":
+                    self.guest_kills += 1
+                    self.event("guest's target died", entity=e.get("entity"), model=e.get("model"))
         return st
 
     def _standin(self, pid, why, name=None):
@@ -369,10 +382,11 @@ class Recorder:
 class Guest:
     """One FakePlayer --live guest that follows the player, rejoins when it drops, and keeps what it hears."""
 
-    def __init__(self, log_dir):
+    def __init__(self, log_dir, fight=True):
         from bots_live import Bot
         self._cls = Bot
         self.log_dir = log_dir
+        self.fight = fight
         self.bot = None
         self.seen = 0
         self.start()
@@ -382,6 +396,8 @@ class Guest:
         self.seen = 0
         if self.bot.wait_for("joined", 25):
             self.bot.send({"cmd": "follow", "dist": 4})
+            if self.fight:   # shoots the nearest hostile of the host's world on its own, as a partner would
+                self.bot.send({"cmd": "assist", "on": True})
             return True
         return False
 
@@ -521,7 +537,8 @@ def run_mission(name, a, out, n, key, guest, story_before):
             result["guestHeard"] = guest.notices()
         result.update(cutscenes=rec.cutscenes, dialogues=rec.dialogues, checkpoints=[c for c in rec.checkpoints if c is not None],
                       failScreens=rec.fail_screens, problems=rec.problems, marks=rec.marks, notes=rec.notes,
-                      freezes=sum(1 for e in rec.events if e["ev"] == "freeze"), modLogLines=rec.modlog.lines)
+                      freezes=sum(1 for e in rec.events if e["ev"] == "freeze"), modLogLines=rec.modlog.lines,
+                      guestFight={"shots": rec.guest_shots, "targets": len(rec.guest_targets), "died": rec.guest_kills})
         rec.close()
         write_mission_report(result, rec.events)
     if name != "(free)" and result["result"] == "ended" and story_before is not None:
@@ -539,6 +556,7 @@ def write_mission_report(r, events):
               f"- Dialogue roots: {len(r['dialogues'])}; checkpoints: {len(r['checkpoints'])}; fail screens: {r['failScreens']}",
               f"- Freezes over {HITCH_MS} ms: {r['freezes']}; watchdog alerts: {len(r['watchdog'])}",
               f"- Guest heard: {', '.join(f'{k} {v}' for k, v in sorted((r.get('guestHeard') or {}).items())) or '-'}",
+              f"- Guest fought: {r['guestFight']['shots']} shots at {r['guestFight']['targets']} hostiles, {r['guestFight']['died']} of them died",
               f"- Marks (F8): {len(r['marks'])}; problems found: {len(r['problems'])}", ""]
     if r["problems"]:
         lines += ["## Problems", ""] + [f"- {p['t']} s: **{p['kind']}** {p['detail']}" for p in r["problems"]] + [""]
@@ -560,12 +578,13 @@ def write_session(out, run):
     with open(os.path.join(out, "playtest_report.json"), "w", encoding="utf-8") as f:
         json.dump(run, f, indent=1)
     lines = [f"# Playtest {run['started']} ({run.get('build', '?')})", "",
-             "| Mission | Result | Time | Cutscenes | Problems | Marks | Watchdog | Freezes | Guest heard |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "| Mission | Result | Time | Cutscenes | Problems | Marks | Watchdog | Freezes | Guest fought | Guest heard |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for r in run["missions"]:
         heard = ", ".join(f"{k} {v}" for k, v in sorted((r.get("guestHeard") or {}).items())) or "-"
         lines.append(f"| {r['name']} | {r['result']} | {r.get('secs', 0)} s | {len(r.get('cutscenes', []))} | "
-                     f"{len(r.get('problems', []))} | {len(r.get('marks', []))} | {len(r.get('watchdog', []))} | {r.get('freezes', 0)} | {heard} |")
+                     f"{len(r.get('problems', []))} | {len(r.get('marks', []))} | {len(r.get('watchdog', []))} | {r.get('freezes', 0)} | "
+                     f"{(r.get('guestFight') or {}).get('shots', 0)} shots, {(r.get('guestFight') or {}).get('died', 0)} died | {heard} |")
     for r in run["missions"]:
         for p in r.get("problems", []):
             lines.append(f"- {r['name']} +{p['t']} s: {p['kind']}: {p['detail']}")
@@ -581,6 +600,7 @@ def main():
     ap.add_argument("--free", action="store_true", help="launch nothing: record until F8 is held")
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--no-bot", action="store_true")
+    ap.add_argument("--passive", action="store_true", help="the bot guest only follows (no shooting)")
     ap.add_argument("--no-deploy", action="store_true")
     ap.add_argument("--keep-on", action="store_true", help="leave the dev bridge on afterwards")
     ap.add_argument("--key", default="f8", choices=sorted(VK))
@@ -627,7 +647,7 @@ def main():
     if not a.no_bot:
         import ingame
         ingame.build_bot()
-        guest = Guest(out)
+        guest = Guest(out, fight=not a.passive)
         if not guest.alive():
             print("the guest bot did not start")
             return 1
