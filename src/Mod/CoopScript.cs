@@ -114,6 +114,7 @@ namespace RDR2Coop.Mod
         readonly EnrageLink _enrage = new EnrageLink();   // run from the tick: waiting inside a key handler isn't safe
         readonly EnvSync _env = new EnvSync();
         readonly PartyList _partyList = new PartyList();
+        readonly PosseHud _posseHud = new PosseHud();
         readonly Scoreboard _scoreboard = new Scoreboard();   // the session's kills, downs, revives, winnings, contest wins
         readonly Contests _contests = new Contests();   // races, duels, shooting, hunting: the mod's contests
         readonly Spectator _spectate = new Spectator();   // watching a partner while we're down or dead
@@ -165,6 +166,7 @@ namespace RDR2Coop.Mod
             if (!File.Exists(iniPath)) iniPath = Path.Combine(BaseDirectory, "..", "scripts", "RDR2Coop.ini");   // our .NET 9 loader: the DLL is in RDR2Coop\, the settings stay in scripts\
             if (!File.Exists(iniPath)) Log("settings file not found next to the game or in scripts\\; using defaults");
             var ini = Ini.Load(iniPath);
+            PosseHudSettings.Load(ini);
             _watchdogEnabled = ini.Get("Testing", "Watchdog", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase);
             _testBridge.Configure(ini.Get("Testing", "DevBridge", "No").Equals("Yes", StringComparison.OrdinalIgnoreCase));
             _iniPath = iniPath;
@@ -233,6 +235,8 @@ namespace RDR2Coop.Mod
                                          () => _party.Toggle(_link), _browserKey != Keys.None ? _browserKey : _statusKey,
                                          () => _updater?.MenuLabel, () => { if (_updater?.IsInstalled == true && _browser.IsOpen) _browser.Toggle(); _updater?.Begin(); });
             _spectate.Key = _teleportKey; ServerBrowser.Extras.Add(new MenuExtra(() => _spectate.MenuLabel, () => _spectate.MenuAct(), help: () => "Watch a partner through their camera while you're down or dead."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => "Posse HUD: " + (PosseHudSettings.On ? "On" : "Off"), TogglePosseHud,
+                MenuExtra.More, () => "Show teammate health, distance, companion roles and the shared mission objective."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _emotes.MenuLabel(_link), () => _emotes.Open(), help: () => "Wave, tip your hat, point, clap and more. Your partners see it."));
             // Not while we're in the host's story as a guest: our own story comes back through this version's leave.
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.SwitchLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.Switch(); }, MenuExtra.More, () => _updater?.SwitchHelp));
@@ -412,7 +416,7 @@ namespace RDR2Coop.Mod
 
             _link.Joined += () =>
             {
-                Say($"Co-op: joined {server} as player {_link.MyId}");
+                Note($"Co-op: joined {server} as player {_link.MyId}");
                 Log($"joined {server}:{port} as player {_link.MyId}, host {_link.HostId}");
             };
             _link.RosterChanged += OnRoster;
@@ -463,6 +467,7 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.WorldShare) { _hostWorld.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Objective) { _objectives.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.ObjectiveText) { _objectives.OnTextNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Conversation) { _dialogue.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Ping) { _pings.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Money) { _gifts.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -471,7 +476,7 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.GamePoker) { _gamePoker.OnNotice(from, n.Text, id => _remotes.TryGetValue(id, out var gp) && gp.HasLast ? gp.Last.Position : (Vec3?)null); return; }
                 if (n.Kind == NoticeKind.Table) { _modTables.OnNotice(from, n.Text, _link, id => _remotes.TryGetValue(id, out var tr) && tr.HasLast ? tr.Last.Position : (Vec3?)null, _clock.ElapsedMilliseconds); return; }
                 // The host's game has us playing one of its mission's companions (0.9.0-beta.8.6).
-                if (n.Kind == NoticeKind.Companion) { if (from == _link.HostId) { Say($"Co-op: you're playing {n.Text} in {_link.NameOf(from)}'s mission"); Feed.SetBadge(n.Text); } return; }
+                if (n.Kind == NoticeKind.Companion) { if (from == _link.HostId) { Note($"Co-op: you're playing {n.Text} in {_link.NameOf(from)}'s mission"); Feed.SetBadge(n.Text); } return; }
                 if (n.Kind == NoticeKind.CompanionEnd) { if (from == _link.HostId) Feed.SetBadge(null); return; }   // beta.20: the badge goes with it
                 // One receiver for every activity: the tables seat them, and the line shows once (not at each table game's 5 s repeat).
                 if (n.Kind == NoticeKind.Activity) { if (_tables.OnNotice(from, n.Text, _clock.ElapsedMilliseconds)) Activities.OnNotice(from, _link.NameOf(from), n.Text, _clock.ElapsedMilliseconds); return; }
@@ -719,7 +724,7 @@ namespace RDR2Coop.Mod
             _horseStow.OnRoster(ids);
             _tackle.OnRoster(ids);
             string who = string.Join(", ", _link.Roster.Select(e => e.Name + (e.Role == PlayerRole.Host ? " (host)" : "")));
-            Say("Co-op: " + who);
+            if (!PosseHudSettings.On) Note("Co-op: " + who);
             Log("roster: " + who);
             _party.OnRoster(_link);
             _partyList.Show(_clock.ElapsedMilliseconds);
@@ -734,9 +739,10 @@ namespace RDR2Coop.Mod
             try
             {
                 _logs?.Tick(_clock.ElapsedMilliseconds);
-                Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen);   // the co-op notes box: hidden under the co-op menu
+                PosseHud.BeginFrame();
                 HitMarker.Draw();
-                TickBody();
+                try { TickBody(); }
+                finally { Feed.Tick((_browser != null && _browser.IsOpen) || PickList.IsOpen); }
             }
             // The loader's abort (the mod closing) goes on to the loader, which stops the script: not an error (30 Oct).
             catch (Exception ex) when (ex.GetType().Name != "ScriptAbortedException") { TickFailed(ex); }
@@ -785,6 +791,7 @@ namespace RDR2Coop.Mod
                     DialogueRoot = _dialogue.ActiveRoot,
                     DialogueLine = _dialogue.ActiveLine,
                     Objectives = _objectives.ActiveGoals,
+                    ObjectiveText = _objectives.ActiveText,
                     CutsceneActive = MissionProbe.InMissionScene || Cutscenes.Active,
                     CutsceneName = Cutscenes.ActiveName,
                     PlayerCount = _link != null && _link.State == LinkState.Connected ? _link.Roster.Count : 0,
@@ -910,7 +917,7 @@ namespace RDR2Coop.Mod
             if (owner != _owner)
             {
                 if (!bubble) { if (Cutscenes.Active) _cutscenes.Stop("area owner changed"); _mirror.Clear(); }
-                if (_owner != 0 && !bubble) Say(owner == myId ? "Co-op: your game runs this area" : $"Co-op: sharing {_link.NameOf(owner)}'s world");
+                if (_owner != 0 && !bubble) Note(owner == myId ? "Co-op: your game runs this area" : $"Co-op: sharing {_link.NameOf(owner)}'s world");
                 string why = owner != myId || _link.IAmHost ? ""
                     : Activities.Busy && !Tables.Seated ? " (we're busy with an activity: our game runs it)"
                     : $" ({Authority.WhyOwn(myPos, _link.HostId, others, _owner == 0 ? myId : _owner)})";
@@ -1252,13 +1259,12 @@ namespace RDR2Coop.Mod
             if (_link.IAmHost) _dialogue.HostTick(_link, _missionProbe.Running, _party.IsHosting, now);
             else _dialogue.GuestTick(_party.IsMember && _party.Near, bubble ? BubbleMirror(_link.HostId) : _mirror, id => _remotes.TryGetValue(id, out var dr) && dr.Puppet != null && dr.Puppet.Exists ? dr.Puppet.Handle : 0, _link.HostId, now);
             Trace("tick: mission objectives");
-            if (_link.IAmHost) _objectives.HostTick(_link, _missionProbe.Running ?? MissionDialogue.TestMission, _party.IsHosting, now);
-            else _objectives.GuestTick(_party.IsMember, _link.NameOf(_link.HostId), now);
+            if (_link.IAmHost) _objectives.HostTick(_link, _missionProbe.Running ?? MissionDialogue.TestMission, _party.IsHosting, now, _missionProbe.Running ?? _missionProbe.Intro);
+            else _objectives.GuestTick(_party.IsMember, _link.HostId, _link.NameOf(_link.HostId), now);
             Trace("tick: enRage link");
             _enrage.Tick(_link, _down.IsDown, now);
             if (bubble) { if (_linked.Contains(_link.HostId) && !TableGames.Busy) _enrage.DrawNames(_link.HostId, BubbleMirror(_link.HostId).HandleOf); }
             else if (owner != myId && !TableGames.Busy) _enrage.DrawNames(owner, _mirror.HandleOf);
-            if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked) NameTags.Draw(puppets, _link.NameOf, me.Position);   // off the card game's view, cutscenes and the black waiting screen
             Trace("tick: waypoints");
             _waypoints.Tick(_link, now);
             Trace("tick: mission assist");
@@ -1304,8 +1310,21 @@ namespace RDR2Coop.Mod
                 Say($"Co-op: press {_reviveKey} to revive {_link.NameOf(downed)}");
             }
             Trace("tick: party list");
-            if (!_browser.IsOpen) _partyList.Tick(_link, id =>   // hidden while the co-op menu is open: it sat over the menu's corner
-                 _remotes.TryGetValue(id, out var pl) && pl.HasLast ? pl.Last : (PlayerState?)null, me, _down.IsDown, now);
+            if (!_browser.IsOpen && !PickList.IsOpen && !_party.Blacked)
+            {
+                if (PosseHudSettings.On && !_partyList.ShowingDetails(now))
+                {
+                    if (!Chat.Typing && !Activities.Busy && !TableGames.Busy && !HostWorld.Swapping)
+                        _posseHud.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var pl) && pl.HasLast
+                            && now - pl.HeardMs <= Authority.AwayMs ? pl.Last : (PlayerState?)null,
+                            _companions.RoleOf, _down.IsDown || me.IsDead ? (byte)0 : downed, _reviveKey.ToString(),
+                            Feed.RoleBadge, _objectives.ActiveText, now);
+                }
+                else if (!Cutscenes.Playing)
+                    _partyList.Tick(_link, id => _remotes.TryGetValue(id, out var pl) && pl.HasLast ? pl.Last : (PlayerState?)null, me, _down.IsDown, now);
+            }
+            if (Visuals.Names && !TableGames.Busy && !Cutscenes.Playing && !_party.Blacked)
+                NameTags.Draw(puppets, _link.NameOf, me.Position);
             Kills.Tick(_link, bubble || owner == myId, me.Handle, puppets, now);
             _scoreboard.Tick(_link, now, _contests.Showing);   // the contest panel has the slot while it shows
             _contests.Tick(_link, myPos, now);
@@ -1611,7 +1630,7 @@ namespace RDR2Coop.Mod
                 PLAYER.FORCE_CLEANUP_FOR_ALL_THREADS_WITH_THIS_NAME(running, 2);
                 Log(ended == 0 ? $"own missions: ended our own {running} (the host's story is the one played; our own comes back on leaving)"
                                : $"own missions: {running} started again here: ended again ({ended + 1} of {OwnMissionTries})");
-                if (ended == 0) Feed.Say($"Co-op: your own {running} mission stopped here - you play {_link.NameOf(_link.HostId)}'s story together");
+                if (ended == 0) Note($"Co-op: your own {running} mission stopped here - you play {_link.NameOf(_link.HostId)}'s story together");
                 return;
             }
             if (now - _ownMissionSaid < 30000) return;
@@ -1680,7 +1699,7 @@ namespace RDR2Coop.Mod
                     return;
                 }
                 _lastStatusKey = Environment.TickCount;
-                _partyList.Show(_clock.ElapsedMilliseconds);
+                _partyList.ShowDetails(_clock.ElapsedMilliseconds);
                 string players = string.Join(", ", _link.Roster.Select(p => p.Name + (p.Role == PlayerRole.Host ? " (host)" : "")
                                                                             + _tables.Doing(p.Id, _link.MyId, _clock.ElapsedMilliseconds)));
                 string area = _owner == 0 ? "-" : _owner == _link.MyId ? "your game" : _link.NameOf(_owner) + "'s game";
@@ -1854,6 +1873,17 @@ namespace RDR2Coop.Mod
         internal static Vec3 ToNet(Vector3 v) => new Vec3(v.X, v.Y, v.Z);
         internal static Vector3 ToGame(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
 
+        void TogglePosseHud()
+        {
+            try { PosseHudSettings.Toggle(_iniPath); }
+            catch (Exception e)
+            {
+                Log("couldn't save PosseHud: " + e.Message);
+                Say("Co-op: couldn't save the posse HUD setting");
+            }
+        }
+
+        internal static void Note(string text) { if (!TableGames.Hold(text, routine: true)) Feed.Note(text); }
         internal static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
 
         // [Testing] TraceJoins=Yes: for 20 s after anyone joins or leaves, or a

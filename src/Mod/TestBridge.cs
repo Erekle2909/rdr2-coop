@@ -55,6 +55,7 @@ namespace RDR2Coop.Mod
             public string DialogueRoot;
             public int DialogueLine;
             public IList<Vec3> Objectives;
+            public string ObjectiveText;
             public bool CutsceneActive;
             public string CutsceneName;
             public int PlayerCount;
@@ -66,7 +67,7 @@ namespace RDR2Coop.Mod
         public void Tick(long now, Func<Snapshot> getSnapshot, Action<string> goToMission, Action<Vector3, string> travelTo,
                          Func<DevHttpRequest, DevHttpReply> developerQuery)
         {
-            _http?.Pump(request => request.Path == "/state" ? new DevHttpReply(200, FormatStatus(getSnapshot())) : developerQuery(request));
+            _http?.Pump(request => request.Path == "/state" ? new DevHttpReply(200, FormatStatus(getSnapshot(), true)) : developerQuery(request));
             if (now < _nextPollMs) return;
             _nextPollMs = now + PollEveryMs;
             if (!File.Exists(CmdPath)) return;
@@ -207,7 +208,7 @@ namespace RDR2Coop.Mod
             CoopScript.Log("test bridge: healed player");
         }
 
-        static string FormatStatus(Snapshot s)
+        static string FormatStatus(Snapshot s, bool developer = false)
         {
             var me = Game.Player.Character;
             bool hasMe = me != null && me.Exists();
@@ -233,6 +234,7 @@ namespace RDR2Coop.Mod
                   .Append(goals[i].Z.ToString("0.###", CultureInfo.InvariantCulture)).Append(']');
             }
             sb.Append("] },\n");
+            if (developer) sb.Append("  \"objectiveText\": ").Append(JsonStr(s.ObjectiveText ?? "")).Append(",\n");
             sb.Append("  \"cutscene\": { \"active\": ").Append(s.CutsceneActive ? "true" : "false")
               .Append(", \"name\": ").Append(JsonStr(s.CutsceneName)).Append(" },\n");
             sb.Append("  \"playerCount\": ").Append(s.PlayerCount.ToString(CultureInfo.InvariantCulture)).Append(",\n");

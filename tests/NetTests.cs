@@ -15,6 +15,7 @@ static class NetTests
     {
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("posse HUD: partner health, role, direction and revive state", () => PosseHudTests.Run(Check));
         Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
         Run("watchdog alerts on sustained stalls, drift, growing pools and leaked guards", () => CoopWatchdogTests.Run(Check));
@@ -40,6 +41,7 @@ static class NetTests
         Run("join address: Playit, Tailscale and IP addresses split, room names left alone", JoinAddressTests);
         Run("mission dialogue: notice round trip, table, cast and states", ConversationTests);
         Run("mission objectives: table, picking, notice and GPS route", ObjectiveTests);
+        Run("mission objective text: localized UTF-8, party lifecycle, host migration and stale packets", () => ObjectiveTextTests.Run(Check));
         Run("story tables: all 93 objective missions and 119 conversation missions valid", StoryTablesIntegrity);
         Run("ini reader handles the shipped settings file", IniShippedFile);
         Run("world snapshot round trip, compact encoding precision", WorldRoundTrip);
@@ -123,6 +125,7 @@ static class NetTests
         Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
+        Run("posse HUD: enabled by default and F10 preference survives reload", PosseHudPreference);
         Run("built-in server answers padded browser queries only", BrowserQuery);
         Run("law: crime and lawmen hashes are the game's own names", LawHashes);
         Run("law: who gets charged with what", LawCharges);
@@ -194,6 +197,7 @@ static class NetTests
         Run("hit feedback: a sure kill by the owner's last word, head shots, pending hits, unknown health never", KillGuessRules);
         Run("hit feedback: the marker fades, a kill outlasts a hit, the log line", HitMarkerRules);
         Run("co-op notes: Co-op: and markup out, updates replace, at most four, wait while hidden", FeedRules);
+        Run("co-op feed wraps long notices onto separate rows and reserves space for prompts", FeedRowLayout);
         Run("shared fire: nearer guests take enemies, fair share, hold, downed guests, quarrels stay", AggroSplitRules);
         Run("posse difficulty: damage and accuracy rise per partner, capped at three", PosseScaleRules);
         Run("companion end notice: round trip, an empty text", CompanionEndNotice);
@@ -1971,6 +1975,24 @@ static class NetTests
         Check(!LogShare.Due(30_000, -1, 0) && LogShare.Due(61_000, -1, 0), "first upload a minute after the start");
         Check(!LogShare.Due(500_000, 100_000, 0) && LogShare.Due(100_000 + LogShare.EveryMs + 1, 100_000, 0), "then every 10 minutes");
         Check(!LogShare.Due(100_000 + LogShare.EveryMs + 1, 100_000, 0, LogShare.StableEveryMs) && LogShare.Due(100_000 + LogShare.StableEveryMs + 1, 100_000, 0, LogShare.StableEveryMs), "stable: every 30 minutes");
+    }
+
+    static void PosseHudPreference()
+    {
+        string path = System.IO.Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(path, "[Visuals]\nFeed=No\n; player's comment\n");
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(PosseHudSettings.On, "legacy settings default to visible");
+            PosseHudSettings.Toggle(path);
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(!PosseHudSettings.On && Ini.Load(path).Get("Visuals", "Feed", "") == "No", "off survives while feed setting is retained");
+            PosseHudSettings.Toggle(path);
+            PosseHudSettings.Load(Ini.Load(path));
+            Check(PosseHudSettings.On && System.IO.File.ReadAllText(path).Contains("; player's comment"), "toggle back persists and keeps comments");
+        }
+        finally { System.IO.File.Delete(path); PosseHudSettings.Load(Ini.Parse("")); }
     }
 
     static void IniSet()
@@ -4467,6 +4489,8 @@ static class NetTests
 
         a.SendNotice(Protocol.Broadcast, NoticeKind.Conversation, "talk braithwaites2 BRT2_intro1 0 p ARTHUR");
         a.SendNotice(Protocol.Broadcast, NoticeKind.Objective, "goal 1700.3 -1387.7 43.0");
+        string shortObjective = ObjectiveText.Encode(1, "mudtown3", "跟随达奇 🐎");
+        a.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, shortObjective);
         a.SendNotice(Protocol.Broadcast, NoticeKind.Cutscene, "scene MUD3_MCS2 NormalStart 1.0 0 0 0 0 0 0");
         var big = new System.Collections.Generic.List<EntityState>();
         for (ushort i = 1; i <= 48; i++) big.Add(Ent(i, i));
@@ -4475,13 +4499,14 @@ static class NetTests
         c.SendHit(a.MyId, 12, 30, 0);
         d.SendHit(a.MyId, 13, 35, 0);
 
-        Check(PumpUntil(() => notices.Count >= 9 && worlds.Count >= 3 && hits.Count >= 3, a, b, c, d), "4-player broadcast and hits delivered");
+        Check(PumpUntil(() => notices.Count >= 12 && worlds.Count >= 3 && hits.Count >= 3, a, b, c, d), "4-player broadcast and hits delivered");
         Thread.Sleep(80); foreach (var l in new[] { a, b, c, d }) l.Poll(Clock.ElapsedMilliseconds);
         Check(notices.All(x => x.who != "a" && x.from == a.MyId), "broadcast notices reached guests only, from host");
         foreach (var who in new[] { "b", "c", "d" })
         {
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Conversation && x.text.Contains("BRT2_intro1")), who + " got dialogue");
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Objective && x.text.Contains("1700.3")), who + " got objective");
+            Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.ObjectiveText && x.text == shortObjective), who + " got UTF-8 objective text");
             Check(notices.Exists(x => x.who == who && x.kind == NoticeKind.Cutscene && x.text.Contains("MUD3_MCS2")), who + " got cutscene");
             Check(worlds.Exists(x => x.who == who && x.from == a.MyId && x.count == 48), who + " got full 48-entity world");
         }
@@ -4868,6 +4893,25 @@ static class NetTests
         Check(st.Any && line.Contains("12 hits") && line.Contains("3 shown at once (1 got up again)") && line.Contains("200 ms (max 300)"), "log line: " + line);
         st.Reset();
         Check(!st.Any && st.Line().Contains("came - after"), "reset");
+    }
+
+    static void FeedRowLayout()
+    {
+        const int width = 480;
+        var notes = new FeedLines();
+        string party = "Mission party on - everyone follows you into missions (switch it off from the co-op menu)";
+        string version = "River runs an older Co-op than your 0.9.0-beta.21: cutscenes and missions can go black.";
+        notes.Post(party, 0);
+        notes.Post(version, 10, true);
+        var rows = notes.VisibleRows(width, 6);
+        Check(rows.Count >= 4 && rows.All(s => FeedLines.Width(s) <= width), "actual capture's two long notices have a row for every wrapped line");
+        Check(string.Join(" ", rows) == FeedLines.Clean(party) + " " + FeedLines.Clean(version), "neither notice overlaps or loses words");
+        string wide = new string('W', 75);
+        var wordRows = FeedLines.Wrap(wide, width);
+        Check(string.Concat(wordRows) == wide && wordRows.All(s => FeedLines.Width(s) <= width), "long unbroken wide name fits each row");
+        for (int i = 0; i < 6; i++) notes.Post(((char)('A' + i)) + " party update " + wide, 20 + i);
+        rows = notes.VisibleRows(width, 4);
+        Check(rows.Count <= 4 && string.Join(" ", rows).Contains(FeedLines.Clean(version)), "busy feed preserves complete prompt in bounded area");
     }
 
     static void FeedRules()

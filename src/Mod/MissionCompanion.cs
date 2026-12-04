@@ -90,6 +90,7 @@ namespace RDR2Coop.Mod
         }
 
         int CurrentPed(byte guest) => _taken.TryGetValue(guest, out var taken) ? taken.Ped : 0;
+        public string RoleOf(byte guest) => _taken.TryGetValue(guest, out var taken) ? MissionRoles.NameOf(taken.Ped) : null;
 
         void Take(ServerLink link, byte guest, int ped, Func<byte, Puppet> puppetOf)
         {
@@ -106,7 +107,7 @@ namespace RDR2Coop.Mod
             _roles.Remember(guest, name);
             name = name ?? "a companion";
             link.SendNotice(guest, NoticeKind.Companion, name);
-            Say($"Co-op: {link.NameOf(guest)} plays {name}");
+            CoopScript.Note($"Co-op: {link.NameOf(guest)} plays {name}");
             CoopScript.Log($"companion play: {link.NameOf(guest)} plays {name} ({ped})");
             Hide(t, puppetOf(guest));
         }
@@ -231,6 +232,5 @@ namespace RDR2Coop.Mod
             return false;
         }
 
-        static void Say(string text) { if (!TableGames.Hold(text)) Feed.Say(text); }
     }
 }

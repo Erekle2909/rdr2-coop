@@ -141,7 +141,9 @@ namespace RDR2Coop.Net
         // The host's mission objective markers on guests' maps (src/Net/Objective.cs, src/Mod/MissionObjectives.cs).
         Objective = 30,
         // The host's mission has the guest's companion back (0.9.0-beta.20): the guest's "Playing as" badge goes.
-        CompanionEnd = 31 }
+        CompanionEnd = 31,
+        // Localized short objective text, separate from objective marker coordinates.
+        ObjectiveText = 32 }
 
     public struct NoticeMsg
     {

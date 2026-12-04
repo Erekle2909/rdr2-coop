@@ -76,7 +76,7 @@ namespace RDR2Coop.Mod
             _members.Clear();
             _lastInviteMs = _lastNow;
             link.SendParty(new PartyMsg { Kind = PartyKind.Invite, PartyId = _partyId });
-            Say(auto ? "Co-op: mission party on - everyone follows you into missions (switch it off from the co-op menu, F10 twice)"
+            CoopScript.Note(auto ? "Co-op: mission party on - everyone follows you into missions (switch it off from the co-op menu, F10 twice)"
                      : "Co-op: mission party on - everyone follows you into missions");
             CoopScript.Log($"party {_partyId}: on{(auto ? " (a second player is here)" : "")}");
         }
@@ -85,7 +85,7 @@ namespace RDR2Coop.Mod
         {
             if (_mode == Mode.Hosting) link.SendParty(new PartyMsg { Kind = PartyKind.End, PartyId = _partyId });
             Leave();
-            Say("Co-op: " + why);
+            CoopScript.Note("Co-op: " + why);
         }
 
         // Y/N while "going to the host in N s" is on screen.
@@ -132,15 +132,15 @@ namespace RDR2Coop.Mod
                     _partyId = m.PartyId;
                     _host = from;
                     link.SendParty(new PartyMsg { Kind = PartyKind.Accept, PartyId = _partyId });
-                    Say($"Co-op: you're in {link.NameOf(from)}'s mission party (you're asked before being moved to them from far away)");
+                    CoopScript.Note($"Co-op: you're in {link.NameOf(from)}'s mission party (you're asked before being moved to them from far away)");
                     break;
                 case PartyKind.Accept when _mode == Mode.Hosting && m.PartyId == _partyId:
                     bool added = _members.Add(from);
                     link.SendParty(new PartyMsg { Kind = PartyKind.Members, PartyId = _partyId, Members = new List<byte>(_members) });
-                    if (added) Say($"Co-op: {link.NameOf(from)} joined the mission");
+                    if (added) CoopScript.Note($"Co-op: {link.NameOf(from)} joined the mission");
                     break;
                 case PartyKind.Decline when _mode == Mode.Hosting && m.PartyId == _partyId:
-                    Say($"Co-op: {link.NameOf(from)} stays where they are for now");
+                    CoopScript.Note($"Co-op: {link.NameOf(from)} stays where they are for now");
                     break;
                 case PartyKind.Reward when _mode == Mode.Member && from == _host && m.PartyId == _partyId && m.Amount > 0:
                     if (m.Amount == _lastRewardAmount && _lastNow - _lastRewardMs < RewardDedupMs) break;   // duplicate UDP resend
@@ -149,12 +149,12 @@ namespace RDR2Coop.Mod
                     int amount = Math.Min(m.Amount, MaxRewardCents);
                     if ((long)MONEY._MONEY_GET_CASH_BALANCE() + amount > int.MaxValue / 2) break;   // never near an overflow
                     MONEY._MONEY_INCREMENT_CASH_BALANCE(amount, MISC.GET_HASH_KEY("ADD_REASON_DEFAULT"));
-                    Say($"Co-op: mission money shared: +${amount / 100.0:0.00}");
+                    CoopScript.Note($"Co-op: mission money shared: +${amount / 100.0:0.00}");
                     CoopScript.Log($"party {_partyId}: received ${amount / 100.0:0.00}");
                     break;
                 case PartyKind.End when from == _host && m.PartyId == _partyId:
                     Leave();
-                    Say($"Co-op: {link.NameOf(from)} ended the mission party");
+                    CoopScript.Note($"Co-op: {link.NameOf(from)} ended the mission party");
                     break;
             }
         }
@@ -224,7 +224,7 @@ namespace RDR2Coop.Mod
                 }
                 _settlingMover = 0;
                 CAM.DO_SCREEN_FADE_IN(800);
-                Say($"Co-op: brought you back to {link.NameOf(_host)}");
+                CoopScript.Note($"Co-op: brought you back to {link.NameOf(_host)}");
                 return;
             }
             if (_pendingMove)
@@ -261,7 +261,6 @@ namespace RDR2Coop.Mod
                 Hide();
                 if (Cutscenes.Playing) return;   // the host's cutscene plays here too (Cutscenes.cs): no black screen
                 DrawWaiting(link.NameOf(_host), (host.Flags & StateFlags.InCutscene) != 0);
-                if (now - _lastSay > 4000) { _lastSay = now; Say($"Co-op: {link.NameOf(_host)} is in a cutscene"); }
                 return;
             }
             if (_hidden)

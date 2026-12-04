@@ -87,10 +87,11 @@
 //   <first line> (default 0; more: you come in late), a line every 2 s and paused 6-9 s in: sends the Conversation
 //   notice twice a second with itself as ARTHUR, "end" after. Its own model (your stand-in) is Charles Smith. Your game should
 //   play it with its stand-in and the NPC copies as speakers (scripts\RDR2Coop.log: "dialogue: ...").
-//   mono build/FakePlayer.exe <server> <port> <password> owner objective
+//   mono build/FakePlayer.exe <server> <port> <password> owner objective [--objective-text]
 // objective (owner): invites you to a mission party, then repeats 40 s: from 10 s one mission objective 300 m north
 //   of where it first saw you, from 25 s two (400 m east and 250 m south), from 35 s none (Objective notices once a
 //   second). Your map should show "FakeOwner's objective" markers and a GPS route to the nearest ("objectives: ...").
+//   --objective-text adds a noncombat HUD fixture: meet Uncle, reach the wagon, search the marked places, clear.
 //   mono build/FakePlayer.exe <server> <port> <password> owner table
 // table (partner): stands 2 m from you and plays poker, blackjack, dominoes and five finger fillet in
 //   turn, 20 s at a table and 10 s up: its stand-in sits down for each (on nothing, unless you stand
@@ -192,7 +193,7 @@ static class FakePlayer
     static int Run(string[] rawArgs, BotInput input, Stopwatch lifetime)
     {
         string customName = null;
-        bool jsonSummary = false;
+        bool jsonSummary = false, objectiveTextRequested = false;
         int maxSeconds = 0;
         var posArgs = new List<string>();
         for (int i = 0; i < rawArgs.Length; i++)
@@ -207,6 +208,7 @@ static class FakePlayer
                 i += 4; continue;
             }
             if (rawArgs[i] == "--json") { jsonSummary = true; continue; }
+            if (rawArgs[i] == "--objective-text") { objectiveTextRequested = true; continue; }
             if (rawArgs[i] == "--seconds" && i + 1 < rawArgs.Length && int.TryParse(rawArgs[i + 1], out int sec)) { maxSeconds = sec; i++; continue; }
             posArgs.Add(rawArgs[i]);
         }
@@ -257,6 +259,7 @@ static class FakePlayer
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
         bool objective = owner && mode == "objective";
+        var shortObjectives = objective && objectiveTextRequested ? new HostObjectiveText() : null;
         bool gauntlet = owner && mode == "gauntlet";
         bool crowd = owner && mode == "crowd";   // owner crowd: 13 people walk round you and a coach, nobody hostile (spawn pacing)
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
@@ -727,6 +730,7 @@ static class FakePlayer
                         if (objAt == null && otherState != null) objAt = otherState.Value.Position;
                         var o = objAt ?? a;
                         long t = (now - partyStart) % 40000;
+                        if (shortObjectives != null && t < 35000) s.Flags |= StateFlags.InMission;
                         var goals = new List<Vec3>();
                         if (t >= 10000 && t < 25000) goals.Add(new Vec3(o.X, o.Y + 300, o.Z));
                         else if (t >= 25000 && t < 35000) { goals.Add(new Vec3(o.X + 400, o.Y, o.Z)); goals.Add(new Vec3(o.X, o.Y - 250, o.Z)); }
@@ -734,6 +738,12 @@ static class FakePlayer
                         if (now - lastObj >= Objectives.SendEveryMs)
                         {
                             lastObj = now;
+                            if (shortObjectives != null)
+                            {
+                                string prompt = t < 10000 ? "Meet Uncle at camp" : t < 25000 ? "Reach the wagon" : t < 35000 ? "Search the marked locations" : "";
+                                string notice = shortObjectives.Update(t < 35000 ? "mudtown3" : null, prompt, false, now);
+                                if (notice != null) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, notice);
+                            }
                             link.SendNotice(Protocol.Broadcast, NoticeKind.Objective, text);
                             if (text != objSent) Console.WriteLine($"{DateTime.Now:HH:mm:ss} objectives: " + (text.Length == 0 ? "none" : text.Replace('\n', ';')));
                             objSent = text;
@@ -1217,7 +1227,7 @@ static class FakePlayer
                         list.Add(Npc(i, brawl ? ToolUtil.Joaat("a_m_m_valtownfolk_01") : otherState.Value.PedModel, new Vec3(a.X + 10f * (float)Math.Cos(t), a.Y + 10f * (float)Math.Sin(t), a.Z),
                             (float)((Math.Atan2(vel.Y, vel.X) * 180 / Math.PI - 90 + 360) % 360), vel, damage, EntityFlags.None, 0, 0, 0));
                     }
-                    bool hostileAlive = !gauntlet && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
+                    bool hostileAlive = !gauntlet && shortObjectives == null && (damage.TryGetValue(brawl ? brawlId : (ushort)5, out int hd) ? hd : 0) < 100;
                     if (brawl)
                     {
                         bool gun = now % 90000 >= 60000;
@@ -1233,7 +1243,7 @@ static class FakePlayer
                         if (!b.Dead) b.Action = EntityAction.Fighting;
                         list.Add(b);
                     }
-                    else if (!gauntlet && !crowd)
+                    else if (!gauntlet && !crowd && shortObjectives == null)
                     {
                         bool calm = down && otherDownSince >= 0 && now - otherDownSince > 12000;
                         if (hostileAlive && now - lastNpcShot > 1500) { lastNpcShot = now; npcShots++; }
