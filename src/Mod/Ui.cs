@@ -10,6 +10,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using RDR2.Native;
+using RDR2Coop.Net;
 
 namespace RDR2Coop.Mod
 {
@@ -45,20 +46,23 @@ namespace RDR2Coop.Mod
         public const string TitleFont = "$title", BodyFont = "$body";
 
         // x, y: 0-1 screen fractions (top left of the text). font: one of the game's fonts, or null for the default.
-        public static void Text(string text, float x, float y, float scale, Color c, string font = null)
+        // side: where x sits in the line (its left edge, its centre, or its right edge). The game lines the text up.
+        public static void Text(string text, float x, float y, float scale, Color c, string font = null, TextSide side = TextSide.Left)
         {
             if (string.IsNullOrEmpty(text)) return;
             if (!Visuals.GameFont) font = null;   // a translation mod replacing the game's fonts left every menu text blank (30 Oct)
             // ~ < > are the game's text markup: room and player names come from strangers.
             text = new string(text.Where(ch => ch != '~' && ch != '<' && ch != '>').ToArray());
-            if (font != null) text = "<FONT FACE='" + font + "'>" + text + "</FONT>";   // markup we add after the strip
+            var (start, margin) = MenuLayout.Anchor(x, side);
+            string shown = MenuLayout.Markup(text, font, side, margin);
+            bool markup = shown != text;   // markup we add after the strip
             UIDEBUG._BG_SET_TEXT_SCALE(scale, scale);
             UIDEBUG._BG_SET_TEXT_COLOR(c.R, c.G, c.B, c.A);
             ulong s = Function.Call<ulong>(VarString, 10, new InputArgument((ulong)Pin("LITERAL_STRING").ToInt64()),
-                                           new InputArgument((ulong)Pin(text).ToInt64()));
-            // A literal string is drawn as it is; the game reads markup (<FONT>) only in a colour string made from it.
-            if (font != null) s = Function.Call<ulong>(VarString, 42, new InputArgument((ulong)Pin("COLOR_STRING").ToInt64()), 0, new InputArgument(s));
-            Function.Call(BgDisplayText, new InputArgument(s), x, y);
+                                           new InputArgument((ulong)Pin(shown).ToInt64()));
+            // A literal string is drawn as it is; the game reads markup only in a colour string made from it.
+            if (markup) s = Function.Call<ulong>(VarString, 42, new InputArgument((ulong)Pin("COLOR_STRING").ToInt64()), 0, new InputArgument(s));
+            Function.Call(BgDisplayText, new InputArgument(s), start, y);
         }
 
         /// <summary>The game's own string for its UI (a notification, a button prompt): markup stripped, pinned for
@@ -135,8 +139,9 @@ namespace RDR2Coop.Mod
         public static void Box(float x, float y, float w, float h, Color c) =>
             GRAPHICS.DRAW_RECT(X(x + w / 2f), (y + h / 2f) / 720f, Wd(w), h / 720f, c.R, c.G, c.B, c.A, true, false);
 
-        // Text at a pixel position on the same grid.
-        public static void TextAt(string text, float x, float y, float scale, Color c, string font = null) => Text(text, X(x), y / 720f, scale, c, font);
+        // Text at a pixel position on the same grid. side: what x is (the left edge, the centre, or the right edge).
+        public static void TextAt(string text, float x, float y, float scale, Color c, string font = null, TextSide side = TextSide.Left) =>
+            Text(text, X(x), y / 720f, scale, c, font, side);
 
         // One of the game's textures over a box on the grid (false while its dictionary is still loading).
         public static bool Sprite(string dict, string name, float x, float y, float w, float h, Color c)
