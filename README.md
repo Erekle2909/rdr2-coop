@@ -8,8 +8,11 @@ script mods such as enRage.
 [![Latest release](https://img.shields.io/github/v/release/Erekle2909/rdr2-coop?label=download&color=b22222)](https://github.com/Erekle2909/rdr2-coop/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Erekle2909/rdr2-coop/total?color=8b5a2b)](https://github.com/Erekle2909/rdr2-coop/releases)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-555)](LICENSE)
+[![Support on Patreon](https://img.shields.io/badge/support-Patreon-f96854)](https://patreon.com/ErekleTheThird)
 
 > **Not familiar with GitHub?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** instead (direct Windows download + Host/Friend & Playit/Tailscale tabs).
+
+> **Enjoying the mod?** It is and will stay free. If you would like to say thanks, you can [support it on Patreon](https://patreon.com/ErekleTheThird). It keeps me working on it and helps fund an online relay later, so nobody needs extra tools to play together.
 
 ![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
 
