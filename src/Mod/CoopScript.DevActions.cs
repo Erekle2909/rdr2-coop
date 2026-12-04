@@ -105,9 +105,18 @@ namespace RDR2Coop.Mod
         {
             bool action = q.Path.StartsWith("/act/") || q.Path.StartsWith("/world/") || q.Path.StartsWith("/mission/");
             if (!action) return null;
+            if (q.Path == "/mission/mud3-handoff") return q.Method == "GET" ? Mud3Handoff() : Bad("use GET");
             if (q.Method != "POST" && q.Path != "/mission/list" && q.Path != "/mission/story") return Bad("actions are POST");
             var me = Game.Player.Character;
             if (me == null || !me.Exists()) return new DevBridge.Answer(503, DevHttp.Error("no player (loading screen?)"));
+            // The marker test can wait minutes for the main thread. Recheck its target on the action's game tick.
+            if ((q.Path == "/mission/fail" || q.Path == "/mission/cancel") && q.Q("expectedMission", "") != "")
+            {
+                if (q.Q("expectedMission", "") != "mudtown3" || _missionProbe.Running != "mudtown3"
+                    || !MissionProbe.TryMud3Record(out _, out int target) || MissionProbe.GInt(1572864 + 8) != target
+                    || SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("mudtown3")) <= 0)
+                    return new DevBridge.Answer(409, DevHttp.Error("MUD3 is no longer the active native mission"));
+            }
             switch (q.Path)
             {
                 case "/act/move": return ActMove(q, me);
@@ -511,6 +520,54 @@ namespace RDR2Coop.Mod
                     .Key("model").Num(model).Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(ped)).End();
             }
             j.End().End();
+        }
+
+        // mudtown3_intro.func_37 requests the main mission. short_update.func_20 and func_646
+        // select the active candidate and func_647 starts the script. Observe without changing any gate.
+        DevBridge.Answer Mud3Handoff()
+        {
+            if (!MissionProbe.TryMud3Record(out int row, out int record))
+                return new DevBridge.Answer(503, DevHttp.Error("MUD3 story record unavailable"));
+            uint intro = MISC.GET_HASH_KEY("mudtown3_intro");
+            bool introRunning = SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(intro) > 0;
+            int count = MissionProbe.GInt(1898329), slot = -1;
+            if (count >= 0 && count <= 15)
+                for (int i = 0; i < count; i++)
+                    if (MissionProbe.GInt(1898330 + 1 + i) == record) { slot = i; break; }
+            var j = new Json().Obj().Key("ok").Bool(true).Key("record").Num(record)
+                .Key("stageRecord").Num(MissionProbe.GInt(1572864 + 8))
+                .Key("flowState").Num(MissionProbe.GInt(12106 + 1 + 7 * record + 1))
+                .Key("introThread").Num(MissionProbe.GInt(row + 16)).Key("introRunning").Bool(introRunning)
+                .Key("mainThread").Num(MissionProbe.GInt(row + 7))
+                .Key("mainRunning").Bool(SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("mudtown3")) > 0)
+                .Key("mainLoaded").Bool(SCRIPTS.HAS_SCRIPT_LOADED("mudtown3")).Key("launchHeld").Bool(MissionProbe.GInt(row + 71) != 0)
+                .Key("gameMode").Num(MissionProbe.GInt(1572887 + 12)).Key("worldFlags").Num(MissionProbe.GInt(22))
+                .Key("stageFlags").Num(MissionProbe.GInt(1572864 + 3)).Key("flowFlags").Num(MissionProbe.GInt(1935630))
+                .Key("respawnRunning").Bool(SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("RESPAWN_DUMP_BODY")) > 0)
+                .Key("candidateCount").Num(count).Key("candidateSlot").Num(slot);
+            if (slot >= 0)
+            {
+                int candidate = 1898346 + 1 + 6 * slot;
+                j.Key("candidateFlags").Num(MissionProbe.GInt(candidate + 1))
+                    .Key("candidateKind").Num(MissionProbe.GInt(candidate + 3)).Key("candidateRow").Num(MissionProbe.GInt(candidate + 4));
+            }
+            if (introRunning && ScriptMemory.Check(ScriptMemory.GameDir()))
+            {
+                var value = new ulong[1];
+                if (ScriptMemory.Read(intro, 119, value) > 0) j.Key("introState").Num((int)value[0]);
+                if (ScriptMemory.Read(intro, 24, value) > 0)
+                {
+                    int wagon = (int)value[0];
+                    if (wagon != 0 && ENTITY.DOES_ENTITY_EXIST(wagon) && ENTITY.GET_ENTITY_MODEL(wagon) == MISC.GET_HASH_KEY("WAGON03X"))
+                    {
+                        int itemset = MissionProbe.GInt(43616);
+                        j.Key("wagon").Obj().Key("handle").Num(wagon).Key("pos").Vec(ToNet(Peds.Position(wagon)))
+                            .Key("roll").Num(ENTITY.GET_ENTITY_ROLL(wagon))
+                            .Key("inHandoffItemset").Bool(ITEMSET.IS_ITEMSET_VALID(itemset) && ITEMSET.IS_IN_ITEMSET(wagon, itemset)).End();
+                    }
+                }
+            }
+            return Ok(j.End());
         }
 
         DevBridge.Answer MissionStory()

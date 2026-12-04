@@ -179,14 +179,21 @@ namespace RDR2Coop.Mod
             return list;
         }
 
-        internal static bool UncleOffersMission(Net.Vec3 marker)
+        internal static bool TryMud3Record(out int row, out int record)
         {
             const int mudtown3 = 6;
-            int row = StoryMissionTable + 1 + StoryMissionSize * mudtown3;
-            if (!GlobalsOk || GInt(StoryMissionTable) <= mudtown3 || !string.Equals(GlobalText(row + 3, 32), "mudtown3", StringComparison.OrdinalIgnoreCase)
-                || GInt(row + Net.MissionMarkers.MarkerField) == 0) return false;
-            int record = GInt(row + 1);
-            return record > 0 && record < 771 && GInt(MissionRecords + 1 + 7 * record + 1) != 5
+            row = StoryMissionTable + 1 + StoryMissionSize * mudtown3;
+            record = 0;
+            if (!GlobalsOk || GInt(StoryMissionTable) <= mudtown3 ||
+                !string.Equals(GlobalText(row + 3, 32), "mudtown3", StringComparison.OrdinalIgnoreCase)) return false;
+            record = GInt(row + 1);
+            return record > 0 && record < 771;
+        }
+
+        internal static bool UncleOffersMission(Net.Vec3 marker)
+        {
+            return TryMud3Record(out int row, out int record) && GInt(row + Net.MissionMarkers.MarkerField) != 0
+                && GInt(MissionRecords + 1 + 7 * record + 1) != 5
                 && Net.Vec3.Distance(marker, CoopScript.ToNet(GVec(row + Net.MissionMarkers.StartField))) < 0.1f;
         }
 

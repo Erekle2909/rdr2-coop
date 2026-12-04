@@ -37,6 +37,41 @@ def wait(check, seconds, detail):
     raise RuntimeError(detail)
 
 
+def handoff_status(sample):
+    """Describe the observed Story launch conditions in short_update, functions 20, 135 and 646."""
+    if sample["mainRunning"]:
+        return "main thread running"
+    if sample.get("gameMode", -1) != -1:
+        return "native game mode is outside the Story launch path"
+    if (sample.get("worldFlags", 0) & 1 or sample.get("stageFlags", 0) & (128 | 4096)
+            or sample.get("flowFlags", 0) & (2048 | 4096) or sample.get("respawnRunning")):
+        return "native short_update gate is active"
+    if not 0 <= sample["candidateCount"] <= 15:
+        return "native launch candidate count is invalid"
+    if sample["candidateSlot"] < 0:
+        return "MUD3 launch candidate is absent"
+    if sample["flowState"] not in (1, 2):
+        return f"flow state {sample['flowState']} is outside the launch states"
+    if sample["candidateKind"] != 1 or sample["candidateRow"] != 6:
+        return "native candidate has not resolved to the MUD3 Story row"
+    if sample["flowState"] == 1:
+        if sample["launchHeld"]:
+            return "MUD3 story row holds launch"
+        if not sample["candidateFlags"] & 1:
+            return "native launch candidate is inactive"
+        if not sample["candidateFlags"] & 2048:
+            return "intro launch request bit is clear"
+    return "sampled launch conditions passed, main thread pending"
+
+
+def opening_deadline(elapsed, ready):
+    if ready and elapsed <= 200:
+        return "passed"
+    if elapsed >= 200:
+        return "missed"
+    return None
+
+
 def stop_replay(finished, mission="mudtown3"):
     def exit_if_needed():
         story = call("GET", "/mission/story")
@@ -54,6 +89,62 @@ def stop_replay(finished, mission="mudtown3"):
         return False
 
     wait(exit_if_needed, 180, "Original free roam and finished mission count did not return")
+
+
+def marker_idle(sample):
+    # mudtown3_intro waits for Wake in state 3; states 4–10 can still request or finish a handoff.
+    return (sample["gameMode"] == -1 and not sample["mainRunning"] and sample["flowState"] in (0, 1)
+            and 0 <= sample["candidateCount"] <= 15
+            and (not sample["introRunning"] or sample.get("introState") in (0, 1, 2, 3))
+            and not (sample.get("candidateFlags", 0) & 2048))
+
+
+def stop_marker(finished, baseline, record):
+    cancelled = failed = False
+    idle_since = None
+    last = {}
+    limit = time.monotonic() + 180
+    while time.monotonic() < limit:
+        story = call("GET", "/mission/story")
+        running = story["running"]
+        if running not in (None, "mudtown3"):
+            raise RuntimeError(f"marker cleanup unverified: unrelated mission {running} is now running")
+        if story["finished"] != finished:
+            raise RuntimeError("marker cleanup unverified: finished mission count changed")
+        handoff = call("GET", "/mission/mud3-handoff")
+        state = call("GET", "/state")
+        screen, me = state["screen"], state["player"]
+        solo = state["session"]["role"] == "host" and state["session"]["players"] == 1
+        owns_stage = running == "mudtown3" and handoff["mainRunning"] and handoff["stageRecord"] == baseline["record"]
+        args = {"expectedMission": "mudtown3"}
+        if solo and owns_stage and story["failScreen"] and not cancelled:
+            call("POST", "/mission/cancel", args)
+            cancelled = True
+        elif (solo and owns_stage and not failed and not cancelled and not story["failScreen"]
+              and not (screen["cutscene"] or screen["fadedOut"] or screen["loading"] or me["down"] or me["dead"])):
+            call("POST", "/mission/fail", args)
+            failed = True
+        same_flow = (all(handoff.get(k) == baseline.get(k) for k in
+                         ("record", "flowState", "stageRecord", "launchHeld", "candidateKind", "candidateRow", "candidateFlags",
+                          "introRunning", "introState"))
+                     and (handoff["candidateSlot"] >= 0) == (baseline["candidateSlot"] >= 0))
+        settled = (solo and running is None and not story["failScreen"] and marker_idle(handoff)
+                   and (same_flow or cancelled) and not (screen["cutscene"] or screen["loading"] or screen["fadedOut"]
+                                                         or me["down"] or me["dead"]) and me["control"] and me["visible"])
+        last = dict(running=running, failScreen=story["failScreen"], solo=solo, handoff=handoff,
+                    sameFlow=same_flow, cancelAcknowledged=cancelled, hostControl=me["control"])
+        now = time.monotonic()
+        if settled:
+            if idle_since is None:
+                idle_since = now
+            if now - idle_since >= 3:
+                record(markerCleanup="native cancellation settled" if cancelled else "pre-consent flow restored", **last)
+                return
+        else:
+            idle_since = None
+        time.sleep(1)
+    record(markerCleanup="unverified", **last)
+    raise RuntimeError(f"marker cleanup unverified after 180 seconds: {json.dumps(last)}")
 
 
 def trial(seats, trace, entry):
@@ -89,6 +180,9 @@ def trial(seats, trace, entry):
                 guest = Bot(stack, str(port), secret, "partner", name, seconds=600)
                 guests.append(guest)
                 guest.until("mission", {"partyConfirmed": True})
+                if entry == "marker":
+                    wait(lambda: any(math.dist(point, site) < 2 for point in guest.ask("mission").get("missionMarkers", [])),
+                         8, "Guest never received Uncle's offered marker")
                 guest.ask("move", owner=session["hostId"], x=site[0]+index, y=site[1], z=site[2])
 
             def roster():
@@ -107,9 +201,27 @@ def trial(seats, trace, entry):
             if not arrival["ok"]:
                 raise RuntimeError("Guest failed to submit the rendezvous")
             record(seats=seats, firstGuest=guests[0].id, hostDistance=distance, entry=entry)
+            last_handoff = {}
+            next_handoff = 0
+            request_seen = main_seen = False
+
+            def sample_handoff():
+                nonlocal last_handoff, next_handoff, request_seen, main_seen
+                if entry != "marker" or time.monotonic() < next_handoff:
+                    return
+                last_handoff = call("GET", "/mission/mud3-handoff")
+                next_handoff = time.monotonic() + 1
+                request_seen |= bool(last_handoff.get("candidateFlags", 0) & 2048)
+                main_seen |= last_handoff["mainRunning"]
+                record(handoff=last_handoff, handoffStatus=handoff_status(last_handoff))
+
             if entry == "marker":
                 if not any(math.dist(mark, site) < 2 for mark in arrival.get("missionMarkers", [])):
                     raise RuntimeError("Guest did not receive Uncle's actual start marker")
+                sample_handoff()
+                baseline = last_handoff
+                if not marker_idle(baseline):
+                    raise RuntimeError(f"Cannot verify Uncle's idle pre-consent state: {json.dumps(baseline)}")
                 def accept():
                     result = bridge.call("POST", "/mission/marker", {"choice": "accept"})
                     if result.get("ok"):
@@ -123,11 +235,15 @@ def trial(seats, trace, entry):
             queued = True
             seen = False
             consent_time = time.monotonic()
+            last_opening = {}
+            deadline_result = None
 
             def opening():
-                nonlocal seen
+                nonlocal seen, main_seen, last_opening, deadline_result
                 state = call("GET", "/state")
                 screen, current = state["screen"], state["mission"]
+                sample_handoff()
+                main_seen |= current["running"] == "mudtown3"
                 peers = [g.ask("mission") for g in guests]
                 first_frame = not seen and screen["cutscene"] and screen["cutsceneName"] == "MUD3_INT"
                 if first_frame:
@@ -136,15 +252,35 @@ def trial(seats, trace, entry):
                         raise RuntimeError("Host did not join the guests within 15 metres of Uncle")
                 if entry == "marker" and not seen and time.monotonic() - consent_time > 10:
                     raise RuntimeError("Confirmed marker did not start MUD3_INT within ten seconds")
-                record(scene=screen["cutsceneName"], checkpoint=current["checkpoint"], objectives=current["objectives"],
-                       visibility=[p.get("puppetVisible") for p in roster()],
-                       peers=[{k:p.get(k) for k in ("scene","run","sequence","sceneStarts","sceneEnds","sceneEnded")} for p in peers])
-                return (seen and current["running"] == "mudtown3" and current["checkpoint"] == 0
-                        and not screen["cutscene"] and not screen["fadedOut"] and opening_wagon_goal(current)
-                        and all(p.get("scene") == "MUD3_INT" and p.get("sceneStarts") == 1
-                                and p.get("sceneEnds") == 1 and p.get("sceneEnded") for p in peers) and state)
+                last_opening = dict(scene=screen["cutsceneName"], checkpoint=current["checkpoint"], objectives=current["objectives"],
+                                    running=current["running"], hostControl=state["player"]["control"], fadedOut=screen["fadedOut"],
+                                    visibility=[p.get("puppetVisible") for p in roster()],
+                                    peers=[{k:p.get(k) for k in ("scene","run","sequence","sceneStarts","sceneEnds","sceneEnded")} for p in peers])
+                record(**last_opening)
+                ready = (seen and current["running"] == "mudtown3" and current["checkpoint"] == 0
+                         and not screen["cutscene"] and not screen["fadedOut"] and opening_wagon_goal(current)
+                         and all(p.get("scene") == "MUD3_INT" and p.get("sceneStarts") == 1
+                                 and p.get("sceneEnds") == 1 and p.get("sceneEnded") for p in peers))
+                elapsed = time.monotonic() - consent_time
+                if deadline_result is None:
+                    deadline_result = opening_deadline(elapsed, ready)
+                    if deadline_result:
+                        record(opening200Seconds=deadline_result, elapsed=round(elapsed, 2), mainSeen=main_seen,
+                               sceneSeen=seen, hostControl=last_opening["hostControl"], objectives=current["objectives"])
+                if ready:
+                    record(openingCompleteSeconds=round(elapsed, 2), opening200Seconds=deadline_result)
+                    return state
 
-            after = wait(opening, 200, "Native MUD3_INT, peer start/end, or wagon objective was missing")
+            try:
+                # The prior natural run first reported a main thread 275 seconds after Wake, after the guest left.
+                after = wait(opening, 300 if entry == "marker" else 200, "Opening checks did not all pass with the party connected")
+            except RuntimeError as exc:
+                detail = dict(sceneSeen=seen, mainSeen=main_seen, lastOpening=last_opening,
+                              opening200Seconds=deadline_result or opening_deadline(time.monotonic() - consent_time, False) or "interrupted")
+                if last_handoff:
+                    detail.update(launchRequestSeen=request_seen, handoffStatus=handoff_status(last_handoff), handoff=last_handoff)
+                record(openingFailure=str(exc), **detail)
+                raise RuntimeError(f"{exc}. Last observations: {json.dumps(detail)}") from exc
             wagon_goals = after["mission"]["objectives"]
             x,y,z = after["player"]["pos"]
             for index,g in enumerate(guests):
@@ -187,9 +323,14 @@ def trial(seats, trace, entry):
                 return True
 
             wait(resumed, 100, "Wagon checkpoint, host control, peer objectives or native retry serial did not return")
+            if deadline_result == "missed":
+                raise RuntimeError("Opening exceeded the 200-second limit. The extended observation verified the late wagon objective and checkpoint retry.")
     finally:
         if queued:
-            stop_replay(story["finished"])
+            if entry == "marker":
+                stop_marker(story["finished"], baseline, record)
+            else:
+                stop_replay(story["finished"])
 
 
 if __name__ == "__main__":
