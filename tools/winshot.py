@@ -71,6 +71,8 @@ def _dxgi_grab(hwnd, rect, *, exact_output=False):
     try:
         import dxcam
     except ImportError:
+        if exact_output:
+            raise RuntimeError("dxcam could not be imported")
         return None
     try:
         mon = user32.MonitorFromWindow(hwnd, 2)   # MONITOR_DEFAULTTONEAREST
@@ -78,13 +80,13 @@ def _dxgi_grab(hwnd, rect, *, exact_output=False):
         idx = next((i for i, o in enumerate(outputs) if mon and int(o.hmonitor or 0) == int(mon)), None)
         if idx is None:
             if exact_output:
-                return None
+                raise RuntimeError("dxcam could not identify the game monitor")
             idx = 0
         cam = _cams.get(idx)
         if cam is None:
             cam = _cams[idx] = dxcam.create(output_idx=idx, output_color="RGB")
         if exact_output and cam.is_capturing:
-            return None  # a streaming camera could supply a buffered frame
+            raise RuntimeError("dxcam is already streaming buffered frames")
         desk = outputs[idx].desc.DesktopCoordinates
         w, h = cam.width, cam.height
         left = min(max(0, rect.left - desk.left), w - 1)
@@ -98,7 +100,9 @@ def _dxgi_grab(hwnd, rect, *, exact_output=False):
                 break
             time.sleep(0.03)
         return Image.fromarray(frame) if frame is not None else None
-    except Exception:  # noqa: BLE001 (odd setups: fall back to GDI)
+    except Exception as exc:  # ordinary screenshots can still fall back to GDI
+        if exact_output:
+            raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
         return None
 
 

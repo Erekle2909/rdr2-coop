@@ -9,6 +9,7 @@ import subprocess
 import time
 
 from PIL import Image
+from checkpoint_focus import capture_while_composed
 import rdr2_mcp as bridge
 
 
@@ -135,31 +136,70 @@ def client_bounds(u, hwnd):
     return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
 
 
-def checkpoint_frame(winshot, hwnd, bounds, deadline):
+def window_png(command, deadline, guard=None):
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if guard is None:
+        data = subprocess.check_output(command, stderr=subprocess.PIPE, creationflags=flags, timeout=remaining(deadline, 4))
+    else:
+        end = time.monotonic() + remaining(deadline, 3)
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags) as child:
+            try:
+                while True:
+                    guard()
+                    try:
+                        data, error = child.communicate(timeout=remaining(end, .05))
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                guard()
+                if child.returncode:
+                    raise subprocess.CalledProcessError(child.returncode, command, stderr=error)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate()
+    with Image.open(BytesIO(data), formats=["PNG"]) as frame:
+        return frame.convert("RGB")
+
+
+def checkpoint_frame(winshot, hwnd, bounds, deadline, compose=None):
     # Windows Graphics Capture targets the HWND directly. Other windows and the taskbar never
     # take focus for the grab. Older FFmpeg builds can still use a fresh foreground DXGI frame.
     ffmpeg = shutil.which("ffmpeg")
+    wgc_error = "FFmpeg was not found on PATH"
+    timed_out = False
     if ffmpeg:
         source = f"gfxcapture=hwnd={int(hwnd)}:capture_border=0:capture_cursor=0:display_border=0,hwdownload,format=bgra"
+        command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_complex", source,
+                   "-frames:v", "1", "-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]
         try:
-            data = subprocess.check_output([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                                            "-filter_complex", source, "-frames:v", "1", "-threads", "1",
-                                            "-c:v", "png", "-f", "image2pipe", "pipe:1"], stderr=subprocess.PIPE,
-                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=remaining(deadline, 4))
-            with Image.open(BytesIO(data), formats=["PNG"]) as frame:
-                return frame.convert("RGB")
-        except (OSError, subprocess.SubprocessError):
-            pass
+            return window_png(command, deadline)
+        except subprocess.TimeoutExpired as exc:
+            wgc_error = f"gfxcapture timed out after {exc.timeout:.1f}s"
+            timed_out = True
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or b"").decode(errors="replace").strip().splitlines()
+            wgc_error = f"gfxcapture exited {exc.returncode}: " + (" | ".join(detail[:3])[:400] if detail else "no diagnostic")
+        except OSError as exc:
+            wgc_error = f"gfxcapture image unavailable: {exc}"
     remaining(deadline, 1)
-    image = winshot.foreground_dxgi(hwnd, bounds)
+    try:
+        image = winshot.foreground_dxgi(hwnd, bounds)
+        dxgi_error = "window lost foreground" if winshot.user32.GetForegroundWindow() != hwnd else "no new monitor frame"
+    except RuntimeError as exc:
+        image, dxgi_error = None, str(exc)
     if image is None:
-        raise RuntimeError("Cannot capture a fresh checkpoint frame from the focused game window "
-                           "(FFmpeg gfxcapture or foreground DXGI required)")
+        if timed_out and compose is not None:
+            try:
+                return compose(lambda guard: window_png(command, deadline, guard))
+            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                raise RuntimeError(f"{wgc_error}; DXGI: {dxgi_error}; composed checkpoint capture: {exc}") from exc
+        raise RuntimeError(f"Cannot capture a fresh checkpoint frame from HWND {hwnd}: {wgc_error}; DXGI: {dxgi_error}")
     return image
 
 
-def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline, bounds, focused):
-    image = checkpoint_frame(winshot, hwnd, bounds, deadline)
+def read_button(winshot, hwnd, action, out, checkpoint, attempt, deadline, bounds, focused, compose):
+    image = checkpoint_frame(winshot, hwnd, bounds, deadline, compose)
     focused()
     if client_bounds(winshot.user32, hwnd) != bounds or image.size != (bounds[2] - bounds[0], bounds[3] - bounds[1]):
         raise RuntimeError("Game viewport changed during checkpoint capture")
@@ -235,7 +275,12 @@ def press_button(action, out, checkpoint, verify_offer, deadline, *, verify_cove
                 focused()
                 remaining(read_deadline, 1)
             bounds = client_bounds(u, hwnd)
-            image, path, words = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline, bounds, focused)
+
+            def compose(capture):
+                return capture_while_composed(u, hwnd, bounds, read_deadline, lambda: window_pid() == original_pid,
+                                              verify_offer, capture)
+
+            image, path, words = read_button(winshot, hwnd, action, out, checkpoint, attempt, read_deadline, bounds, focused, compose)
             focused()
             if client_bounds(u, hwnd) != bounds:
                 raise RuntimeError("Game viewport changed after reading the checkpoint keycap")

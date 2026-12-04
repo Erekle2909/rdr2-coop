@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
+import checkpoint_focus
 import replay_checkpoint as fixture
 import hunting_replay as hunt
 
@@ -274,6 +275,82 @@ class CheckpointKeyTest(unittest.TestCase):
         window.foreground_dxgi.assert_called_once_with(81, (-10, 10, 230, 110))
         window.capture.assert_not_called()
         window.raise_window.assert_not_called()
+
+    def test_native_capture_errors_identify_both_backends_without_focus_changes(self):
+        window = Mock()
+        window.foreground_dxgi.side_effect = RuntimeError("dxcam could not identify the game monitor")
+        error = fixture.subprocess.CalledProcessError(2, ["ffmpeg"], stderr=b"graphics device unavailable")
+        with patch.object(fixture.shutil, "which", return_value="ffmpeg"), \
+                patch.object(fixture.subprocess, "check_output", side_effect=error), \
+                self.assertRaisesRegex(RuntimeError, "gfxcapture exited 2: graphics device unavailable.*game monitor"):
+            fixture.checkpoint_frame(window, 81, (0, 0, 240, 100), None)
+        window.raise_window.assert_not_called()
+
+    def test_only_foreground_timeout_can_hand_off_for_an_exact_window_frame(self):
+        window, frame = Mock(), Image.new("RGB", (240, 100))
+        window.user32.GetForegroundWindow.return_value = 81
+        window.foreground_dxgi.return_value = None
+        probe = Mock()
+        compose = Mock(side_effect=lambda capture: capture(probe))
+        timeout = fixture.subprocess.TimeoutExpired(["ffmpeg"], 4)
+        with patch.object(fixture.shutil, "which", return_value="ffmpeg"), \
+                patch.object(fixture, "window_png", side_effect=[timeout, frame]) as read:
+            self.assertIs(fixture.checkpoint_frame(window, 81, (0, 0, 240, 100), None, compose), frame)
+        self.assertEqual(read.call_args_list[0].args, read.call_args_list[1].args[:2])
+        self.assertIn("gfxcapture=hwnd=81:", " ".join(read.call_args.args[0]))
+        self.assertIs(read.call_args.args[-1], probe)
+        compose.assert_called_once()
+        compose.reset_mock()
+        with patch.object(fixture.shutil, "which", return_value=None), self.assertRaisesRegex(RuntimeError, "not found"):
+            fixture.checkpoint_frame(window, 81, (0, 0, 240, 100), None, compose)
+        compose.assert_not_called()
+
+    def test_owned_handoff_aborts_on_foreign_focus_input_replacement_or_offer_change(self):
+        for case in ("success", "foreign", "input", "replaced", "denied", "offer changed", "capture error"):
+            with self.subTest(case=case):
+                game, owned, other = 81, 102, 92
+                foreground = [game]
+                pid_ok, input_ok = [True], [True]
+                u, helper = Mock(), Mock(hwnd=owned)
+                helper.unchanged.side_effect = lambda: input_ok[0]
+                u.GetForegroundWindow.side_effect = lambda: foreground[0]
+                def activate(window):
+                    if case == "denied":
+                        return False
+                    foreground[0] = window
+                    return True
+                u.SetForegroundWindow.side_effect = activate
+                def capture(guard):
+                    self.assertEqual(foreground[0], owned)
+                    guard()
+                    if case == "foreign":
+                        foreground[0] = other
+                    if case == "input":
+                        input_ok[0] = False
+                    if case == "replaced":
+                        pid_ok[0] = False
+                    if case == "capture error":
+                        raise RuntimeError("capture error")
+                    guard()
+                    return "original HWND frame"
+                verify = Mock(side_effect=[None, RuntimeError("offer changed")] if case == "offer changed" else None)
+                def run():
+                    return checkpoint_focus.capture_while_composed(u, game, (0, 0, 240, 100), float("inf"),
+                                                                 lambda: pid_ok[0], verify, capture)
+                with patch.object(checkpoint_focus, "ToolWindow", return_value=helper):
+                    if case == "success":
+                        self.assertEqual(run(), "original HWND frame")
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            run()
+                helper.close.assert_called_once()
+                self.assertEqual(verify.call_count, 2 if case in ("success", "offer changed") else 1)
+                expected = [owned, game] if case in ("success", "capture error", "offer changed") else [owned]
+                self.assertEqual([c.args[0] for c in u.SetForegroundWindow.call_args_list], expected)
+                if case == "foreign":
+                    self.assertEqual(foreground[0], other)
+                u.keybd_event.assert_not_called()
+                u.mouse_event.assert_not_called()
 
     def test_only_the_clipped_label_beside_the_other_native_fail_options_qualifies(self):
         words = [dict(text=t, x=x, width=w, y=y, height=h) for t, x, w, y, h in (
