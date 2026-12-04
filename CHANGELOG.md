@@ -3,6 +3,14 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.25 (beta, 4 Dec 2026) - protocol 14
+
+- Mission scene changes: shared pause and shared slow motion stay out of story cutscenes, screen fades and loading
+  screens, and a game standing still in a load no longer tells partners it paused. A host's game had hung and
+  closed on the fade after a hunting mission's last cutscene while both were active.
+- A partner who went out of sight after a cutscene comes back by themselves: a hidden stand-in is shown again
+  within a second, and rebuilt if something keeps hiding it. Before, only a restart of their game helped.
+
 ## 0.9.0-beta.24 (beta, 4 Dec 2026) - protocol 14
 
 - Invite card: while you host, your join address shows in big letters at the top of the screen when hosting

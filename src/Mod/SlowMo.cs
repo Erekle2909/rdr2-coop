@@ -43,7 +43,7 @@ namespace RDR2Coop.Mod
             }
             if (!_said) { _said = true; CoopScript.Log("slow motion: shared: Dead Eye, the weapon wheel and the like slow every player's game ([Gameplay] SharedSlowMotion=No turns it off)"); }
             if (PauseAll.Paused) { _applied = 1f; _from = 0; _detect.Reset(); return; }   // the pause holds the time scale; it sets 1 when it lets go
-            bool quiet = Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE();
+            bool quiet = Cutscenes.Playing || MissionProbe.InMissionScene || HUD.IS_PAUSE_MENU_ACTIVE() || DLC.GET_IS_LOADING_SCREEN_ACTIVE() || SceneQuiet.Now;
 
             // Ours: measured only while we don't run at a partner's pace.
             float mine = 1f;
