@@ -57,6 +57,14 @@ namespace RDR2Coop.Net
             return new Vec3(at.X + fx * o.ahead + rx * o.right, at.Y + fy * o.ahead + ry * o.right, at.Z);
         }
 
+        public static IEnumerable<Vec3> Candidates(Vec3 host, float heading, byte slot, bool wide, Vec3? preferred)
+        {
+            if (preferred.HasValue && Vec3.Distance(host, preferred.Value) <= 11.5f)
+                yield return preferred.Value;
+            foreach (var offset in Offsets(slot, wide))
+                yield return At(host, heading, offset);
+        }
+
         /// <summary>Whether a floor found at `floor` (the first thing hit going down from ProbeTop) is somewhere to
         /// stand for a host whose floor is `hostFloor`.</summary>
         public static bool Standable(float hostFloor, float? floor) =>

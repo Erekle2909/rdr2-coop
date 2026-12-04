@@ -44,7 +44,7 @@ namespace RDR2Coop.Mod
             return MISC.GET_GROUND_Z_FOR_3D_COORD(ankle.X, ankle.Y, ankle.Z + .5f, &ground, false) ? ankle.Z - ground : (float?)null;
         }
 
-        public void Hold(int ped, int host, int scene, byte seat, long now, List<Vector3> spots, Mud3WagonClearance rig)
+        public void Hold(int ped, int host, int scene, byte seat, int guests, long now, List<Vector3> spots, Mud3WagonClearance rig)
         {
             if (_scene != scene || _actor != ped)
             {
@@ -79,7 +79,8 @@ namespace RDR2Coop.Mod
             {
                 _nextTry = now + 750;
                 var spot = LandingSpot.Near(Peds.Position(host), ENTITY.GET_ENTITY_HEADING(host), seat, ped,
-                    point => AtEdge(point) && rig.Clear(point) && !spots.Exists(other => other.DistanceTo(point) < 1.2f), true);
+                    point => AtEdge(point) && rig.Clear(point) && !spots.Exists(other => other.DistanceTo(point) < 1.2f),
+                    wide: true, preferred: CutsceneEdge.Mud3Mark(guests));
                 if (spot.HasValue && (_froze || !ENTITY._IS_ENTITY_FROZEN(ped)))
                 {
                     TASK.CLEAR_PED_TASKS_IMMEDIATELY(ped, false, true);

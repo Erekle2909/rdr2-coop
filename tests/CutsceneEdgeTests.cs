@@ -1,4 +1,5 @@
 using RDR2Coop.Net;
+using System.Linq;
 
 static partial class NetTests
 {
@@ -9,6 +10,36 @@ static partial class NetTests
         Check(!CutsceneEdge.InFrame(false, .9f, .6f) && !CutsceneEdge.InFrame(true, -.01f, .5f), "off-camera or behind-camera anchor");
         Check(CutsceneEdge.Grounded(.10f) && !CutsceneEdge.Grounded(.8f) && !CutsceneEdge.Grounded(-.2f), "ankle next to terrain can be shown");
         Check(!CutsceneEdge.Grounded(float.NaN) && !CutsceneEdge.InFrame(true, float.NaN, .6f), "unknown telemetry cannot expose the actor");
+        // Both guests were frozen and clear on these same host frames. Group the
+        // 458 post-settle samples by where their torsos projected in the quad run.
+        var secondShot = new Vec3(-104.303f, -18.767f, 95.857f);
+        var host = new Vec3(-105.6f, -24.4f, 95.9f);
+        var ordinary = Landing.Offsets(2, true).Select(o => Landing.At(host, 0f, o)).ToArray();
+        var duo = Landing.Candidates(host, 0f, 2, true, CutsceneEdge.Mud3Mark(1)).ToArray();
+        Check(duo[0].Equals(secondShot) && duo.Skip(1).SequenceEqual(ordinary),
+              "try the observed two-shot mark first; unsafe marks fall through to the original candidates");
+        foreach (int guests in new[] { 0, 2, 3 })
+            Check(Landing.Candidates(host, 0f, 2, true, CutsceneEdge.Mud3Mark(guests)).SequenceEqual(ordinary),
+                  "only the single guest in a duo gets the preferred mark");
+        var far = new Vec3(host.X, host.Y + 40, host.Z);
+        Check(Landing.Candidates(far, 0f, 2, true, CutsceneEdge.Mud3Mark(1)).First().Equals(Landing.At(far, 0f, (2f, -2.5f))),
+              "a distant scene origin cannot send a guest to the recorded camp location");
+        int originalShown = 0, duoShown = 0, shared = 0;
+        foreach (var shot in new (int count, float oldX, float oldY, float newX, float newY)[] {
+            (20, .085f, .387f, .909f, .320f),                        // opening
+            (24, -1f, -1f, .166f, .401f),                            // 28.203s, reverse angle
+            (100, -1f, -1f, .236f, .374f),                           // B in the cast's central frame
+            (314, -1f, -1f, -1f, -1f)                               // neither torso projects
+        })
+        {
+            bool a = CutsceneEdge.InFrame(shot.oldX >= 0, shot.oldX, shot.oldY);
+            bool b = CutsceneEdge.InFrame(shot.newX >= 0, shot.newX, shot.newY);
+            if (a) originalShown += shot.count;
+            if (b) duoShown += shot.count;
+            if (a && b) shared += shot.count;
+        }
+        Check(originalShown == 20 && duoShown == 44 && shared == 20,
+              "the fixed mark covers every opening sample plus 24 at the opposite edge after the cut");
         // Natural trio run: River's frozen root stayed at 95.894, but the left ankle rose during the first half second.
         var footing = new SceneFooting();
         footing.Reset(3750);

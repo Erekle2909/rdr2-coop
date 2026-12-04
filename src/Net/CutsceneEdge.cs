@@ -43,6 +43,10 @@ namespace RDR2Coop.Net
 
     public static class CutsceneEdge
     {
+        // A fixed Horseshoe Overlook mark seen at the edges of two MUD3_INT shots.
+        // Its height identifies the camp level; the game must probe today's floor.
+        public static Vec3? Mud3Mark(int guests) => guests == 1 ? new Vec3(-104.303f, -18.767f, 95.857f) : (Vec3?)null;
+
         // Normalized screen coordinates of the upper body. Leave the central frame to the authored cast.
         public static bool InFrame(bool projected, float x, float y) => projected && y >= .08f && y <= .92f
             && ((x >= .04f && x <= .23f) || (x >= .77f && x <= .96f));

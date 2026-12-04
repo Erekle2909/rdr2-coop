@@ -17,13 +17,12 @@ namespace RDR2Coop.Mod
         /// <summary>The first clear spot round the host (feet height), or null when none (collision not loaded yet,
         /// or a cramped place: the caller falls back).</summary>
         public static Vector3? Near(Vector3 host, float heading, byte slot, int ignore, System.Func<Vector3, bool> accept = null,
-            bool wide = false, bool requireClearPath = true)
+            bool wide = false, bool requireClearPath = true, Vec3? preferred = null)
         {
             float hostFloor = Down(host.X, host.Y, host.Z + 0.5f, host.Z - 3f, 1, ignore) ?? host.Z - 1f;
             var anchor = new Vec3(host.X, host.Y, host.Z);
-            foreach (var o in Landing.Offsets(slot, wide))
+            foreach (var p in Landing.Candidates(anchor, heading, slot, wide, preferred))
             {
-                var p = Landing.At(anchor, heading, o);
                 if (accept != null && !accept(new Vector3(p.X, p.Y, hostFloor))) continue;
                 float top = hostFloor + Landing.ProbeTop, bottom = hostFloor - Landing.MaxDrop - 0.5f;
                 float? floor = Down(p.X, p.Y, top, bottom, Solid, ignore);

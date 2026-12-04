@@ -1245,7 +1245,7 @@ namespace RDR2Coop.Mod
                 }
                 if (stagePartner)
                 {
-                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, now, stageSpots, _mud3Rig);
+                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, _party.Members.Count, now, stageSpots, _mud3Rig);
                     continue;
                 }
                 // Their clothes, once we have them (only for the same model).
