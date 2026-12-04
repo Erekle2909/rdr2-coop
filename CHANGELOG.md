@@ -3,7 +3,7 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Next (not released yet)
+## 0.9.0-beta.25 (beta, 4 Dec 2026) - protocol 14
 
 - Mission scene changes: shared pause and shared slow motion stay out of story cutscenes, screen fades and loading
   screens, and a game standing still in a load no longer tells partners it paused. A host's game had hung and
