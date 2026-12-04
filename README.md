@@ -62,8 +62,6 @@ Full list: [CHANGELOG.md](CHANGELOG.md). How this fork differs from upstream and
 Something wrong? [Open an issue](https://github.com/enzoCayetano/rdr2-coop/issues) with
 `scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
 
-**Community Discord:** setup help and finding a posse: https://discord.gg/tYCKrxd7au
-
 ## Credits
 Maintained by [enzoCayetano](https://github.com/enzoCayetano). Based on
 [Erekle's fork](https://github.com/Erekle2909/rdr2-coop) at 0.9.0-beta.21, which is based on
@@ -168,8 +166,6 @@ Solo test: start the game as host, then
 `tools/FakePlayer.cs`). Insert reloads scripts in-game.
 
 ## Help, ideas, bugs
-[Community Discord](https://discord.gg/tYCKrxd7au) for setup help, finding players and ideas.
-
 [Issues](https://github.com/enzoCayetano/rdr2-coop/issues), with `scripts/RDR2Coop.log` from your game folder (and `RDR2Coop.Host.log` + `RDR2Coop.Core.log` if the mod didn't start).
 
 ## Licence
