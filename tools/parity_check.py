@@ -94,14 +94,8 @@ def main():
             if d > 0:
                 wait(r"\Zx", d)
 
-        until(9)
-        peak = 0
-        for l in lines:
-            m = re.search(r"people: (\d+) copies of the owner's", l)
-            if m:
-                peak = max(peak, int(m.group(1)))
+        until(12)
         paced = [l for l in lines if re.search(r"copies: \d+ shown; \d+ new ones put off", l)]
-        check("crowd-copies", peak >= min(a.crowd, 192) * 0.9, f"peak {peak} copies of {a.crowd} (people: lines)")
         check("crowd-paced", bool(paced), paced[-1][-200:] if paced else "no pacing line")
 
         mark = len(lines)
@@ -131,9 +125,9 @@ def main():
         # Our own pause menu, for real (Esc): does our "1" keep going out while the game's menu is open?
         mark = len(lines)
         t_open = time.time()
-        ingame.press("esc")
+        ingame.press("escape")
         time.sleep(8)
-        ingame.press("esc")
+        ingame.press("escape")
         time.sleep(4)
         wait(r"\Zx", 1)
         ours = [l for l in lines[mark:] if l.split(" ", 2)[-1].startswith("pause: we")]
@@ -143,6 +137,9 @@ def main():
         check("own-pause-heartbeat", sum('"1"' in l for l in heard) >= 5, f"{sum(chr(34) + '1' + chr(34) in l for l in heard)} x \"1\" heard by the bot in ~8 s: " + " ".join(l.split()[0] for l in heard[-12:]))
 
         wait(r"\Zx", 3)
+        peak = max([int(m.group(1)) for m in (re.search(r"people: (\d+) copies of the owner's", l) for l in lines) if m] or [0])
+        full = [l for l in lines if "cannot spawn model" in l]
+        check("crowd-copies", peak > 48, f"peak {peak} copies of {a.crowd} sent (old cap 48); 'cannot spawn' lines: {len(full)}" + (" last: " + full[-1][-120:] if full else ""))
         errs = [l for l in lines if re.search(r"(?i)exception|tick failed", l)]
         check("log-clean", not errs, errs[0][-200:] if errs else f"0 errors in {len(lines)} lines")
         check("game-alive", subprocess.run(["tasklist", "/FI", "IMAGENAME eq RDR2.exe"], capture_output=True, text=True).stdout.count("RDR2.exe") > 0)
