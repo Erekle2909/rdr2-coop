@@ -18,6 +18,8 @@ The baseline is fork main `294c1a9` (beta.26). PR #25 at `f9218f6` supplies the 
 
 The native MUD3 reports are in the local capture `20261204-211016-mud3`. Run `python tools/mud3_scene_check.py --seats 2 3 4` for the replay or select `--entry marker` on a save offering Uncle's mission. [MUD3 scene and checkpoint test](../tools/mud3_scene_check.py)
 
+On a host, the stand-in observer checks that each guest gets a stable, grounded spot at the edge of the shot and becomes visible and mobile again within two seconds. The two-client observer samples both running games. It distinguishes a rendered guest scene with the host in the cast from the waiting screen and checks the guest's control, the wagon and the retry. An unrendered bot cannot satisfy this test. [Host stand-in observer](../tools/observe_mud3_standins.py) · [Two-client observer](../tools/observe_mud3_guest.py)
+
 Red Dead Online's cutscene script selects a cast for the particular scene. Some scenes have four numbered player roles, while others supply only one. The script also collects skip votes from the participating players. In Story, `MUD3_INT` assigns Arthur an authored role. The retry test checks that a party returns to the wagon checkpoint without reopening that scene. Guest framing needs separate visual evidence. [Online cast selection](https://github.com/JayKoZa/RDR2-Decompiled-Scripts/blob/a111493215b9db0b11c8f477816280f412c8b2de/script_mp_rel/net_cutscene.c#L3228-L3316) · [Online skip votes](https://github.com/JayKoZa/RDR2-Decompiled-Scripts/blob/a111493215b9db0b11c8f477816280f412c8b2de/script_mp_rel/net_cutscene.c#L2562-L2665) · [Story intro](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown3_intro.c#L1150)
 
 Local report IDs for A and B are `20261204-192219-playtest` and `20261204-194424-playtest`, under the playtest output directory. C uses the `203623`, `203726` and `203842` guest-stow result files from the same date. The F rows use the final December 3 reports ending in `175323`, `175759`, `181353` and `182103`. The original captures stay local. Public readers can run the corresponding test tools on their own installation. [Replay report generator](../tools/playtest.py) · [UDP mission test](../tools/test_mission_relay.py)
@@ -34,7 +36,7 @@ The entity and goal columns record the presence of script-specific entries on th
 |---|---|---|---|---|---|---|---|
 | `winter1` | yes | yes | U | U | U | U | Replay stalled before any named scene. 1 black-screen alert. F. |
 | `winter2` | yes | yes | Fail F (drift gate) | Pending | Partial F | U | Catch-up and return marker identified and mapped. Guest progression still needs a live run. Historical replay stalled, with 379 scene notices and 2 stand-in drift alerts (F). |
-| `winter4` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
+| `winter4` | yes | yes | U | Pending | U | U | The two freight-car guards are mapped as mission enemies. The last-guard test requires a guest kill receipt and the host's guards-cleared flag. Live attribution is pending. [Freight-car check](../tools/winter4_freight_check.py) |
 | `mudtown1` | yes | yes | Fail F (drift gate) | U | Partial F | U | Replay reached time limit. 738 scene notices. 1 stand-in drift alert. F. |
 | `mudtown2` | yes | — | U | Partial A | Partial A | U | Duo host replay A. Guest punches at Tommy's two native health thresholds have an offline regression. Live guest hit attribution is pending. [Guest brawl check](../tools/mud2_brawl_check.py) |
 | `mudtown3` | yes | yes | U | Partial G (retry and wagon marker) | Partial D/E/G | Pending D/E | Native host intro and retry at 2, 3 and 4 seats. The one-confirm Wake Uncle start still needs a save offering the mission. |
@@ -49,7 +51,7 @@ The entity and goal columns record the presence of script-specific entries on th
 | `sean1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
 | `bounty1` | yes | yes | U | U | U | U | One test save had no replayable record for this script. |
 | `reverend1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
-| `hunting1` | yes | yes | U | Partial B, pending C | Partial A/B | U | Duo host replay with one bot, captures A/B. Rabbit check C. |
+| `hunting1` | yes | yes | U | Partial B, pending C | Partial A/B | U | A new duo test completed the saddle handoff and sent the guest the Follow Hosea objective. RDR2 then reported FFFFFFFF on the ride to Valentine. Rabbit kill, stow and objective credit remain open. [Guest stow check](../tools/guest_stow_check.py) |
 | `feud1` | yes | yes | U | U | U | U | Scheduled in playtest rounds. |
 | `grays1` | yes | yes | U | U | U | U | — |
 | `grays2` | yes | yes | U | U | U | U | — |
@@ -165,7 +167,7 @@ Each row pairs a concrete test action with a label present in the corresponding 
 |---|---|---|
 | `winter1` | Ride to the hitch point, stop and hitch the horse. | `WNT1_HITCH`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/winter1.c) |
 | `winter2` | Fall behind Javier until the host gets a return marker. Verify the guest gets the same target and it clears on regroup. On the return ride, protect the riders from wolves. | The script stores the active catch-up blip in mission context field 5303 and clears it after release. [Marker handling](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter2.c#L88085-L88192) · [Return condition](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter2.c#L72331-L72345) |
-| `winter4` | Kill the target, then perform the search or loot step. | `WNT4_OBJ_KILL`, `WNT4_OBJ_LOOT`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/winter4.c) |
+| `winter4` | When only one freight-car guard is alive, let the guest kill that guard and verify that the host clears the encounter. Search and loot remain separate steps. | Guard02 and Guard07 occupy slots 19 and 24. When both die, the script sets bit 12 in local 398. [Native completion condition](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter4.c#L38028-L38033) · [Guard setup](https://github.com/Halen84/RDR3-Decompiled-Scripts/blob/f7cb7ef3fbd30b09da85c12bfe74cf6c64de1ca2/1491.50/winter4.c#L60850-L60903) |
 | `odriscolls1` | Hogtie the target, then carry them. | `DST1_HOGTIE`, `DST1_CARRY`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/odriscolls1.c) |
 | `train_robbery1` | Mount and deal with the chase targets. | `TRN1_GET_MOUNT`, `TRN1_KILL_CHASE`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/train_robbery1.c) |
 | `mudtown1` | Pick up Javier with the wagon. | `MUD1_PICKUPJAVIER`. [Script](https://github.com/pyouneetm/RDR2-Decompiled-Scripts/blob/4838d6db59a28afb38c09542d19dae33f86d7a74/script_rel/mudtown1.c) |

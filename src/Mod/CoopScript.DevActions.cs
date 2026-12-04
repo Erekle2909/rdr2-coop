@@ -491,6 +491,28 @@ namespace RDR2Coop.Mod
             j.End().End();
         }
 
+        // winter4.c (1491.50), func_804 sets local 398 bit 12 when freight-car guards 02 and 07 are dead.
+        void AddWinterFreightState(Json j)
+        {
+            const int first = 19, ready = 357, flags = 398;
+            var slots = new ulong[flags - first + 1];
+            uint script = MISC.GET_HASH_KEY("winter4");
+            if (!ScriptMemory.Check(ScriptMemory.GameDir())) return;
+            int thread = ScriptMemory.Read(script, first, slots);
+            if (thread <= 0 || (uint)slots[ready - first] != 1) return;
+            uint model = MISC.GET_HASH_KEY("G_M_M_UNICORNWALLGOONS_01");
+            j.Key("freightGuards").Obj().Key("thread").Num(thread)
+                .Key("cleared").Bool(((uint)slots[flags - first] & (1u << 12)) != 0).Key("guards").Arr();
+            foreach (int slot in new[] { 19, 24 })
+            {
+                int ped = MissionMap.Handle(slots[slot - first]);
+                if (!Peds.Exists(ped) || ENTITY.GET_ENTITY_MODEL(ped) != model) continue;
+                j.Obj().Key("slot").Num(slot).Key("actor").Num(ped).Key("worldId").Num(_owned.IdOf(ped))
+                    .Key("model").Num(model).Key("dead").Bool(ENTITY.IS_ENTITY_DEAD(ped)).End();
+            }
+            j.End().End();
+        }
+
         DevBridge.Answer MissionStory()
         {
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game: no mission list"));
@@ -504,6 +526,7 @@ namespace RDR2Coop.Mod
             j.End();
             var r = _replay ?? _lastReplay;
             if (_missionProbe.Running == "hunting1") AddHuntingRabbitState(j);
+            if (_missionProbe.Running == "winter4") AddWinterFreightState(j);
             if (_missionProbe.Running == "mudtown2") _owned.Brawl.Describe(j, _owned);
             if (r != null)
                 j.Key("replay").Obj().Key("name").Str(r.Name).Key("record").Num(r.Record).Key("state").Str(r.State)

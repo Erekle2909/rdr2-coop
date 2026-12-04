@@ -16,6 +16,7 @@ static partial class NetTests
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
         Run("Tommy's two native street-fight health thresholds", TommyPunches);
+        Run("Host cutscene stand-ins stay at grounded edges across camera cuts", CutsceneEdgeTests);
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
         Run("nearby posse loot, capped grants and duplicate suppression", () => PosseLootTests.Run(Check));
         Run("witnessed crimes and opt-in posse law", () => PosseLawTests.Run(Check));
@@ -4040,6 +4041,14 @@ static partial class NetTests
         Check(m[4].Role == MissionRole.None && m[4].Names[0] == "WAGON03X", "a prop with a cutscene name and no side");
         var mud = MissionMap.Slots("mudtown3");
         Check(mud != null && mud.Exists(s => s.Start == 194 && s.Role == MissionRole.Ally && Array.IndexOf(s.Names, "CS_Uncle") >= 0), "the table: Uncle in slot 194 of mudtown3 (as recorded in the game)");
+        var winter = MissionMap.Slots("winter4");
+        foreach (var guard in new[] { (19, "WNT4_TGuard2"), (24, "WNT4_TGuard5") })
+        {
+            var slot = winter.Find(s => s.Start == guard.Item1 && Array.IndexOf(s.Names, guard.Item2) >= 0);
+            Check(slot != null && MissionMap.Side(slot.Role) == MissionRole.Enemy
+                && !PosseDifficultyRules.ScriptAllowsCombat(true, true, slot.Role, slot.Names.Length > 0)
+                && !PosseDifficultyRules.IsEnemyWave(slot), "winter4 freight-car guard " + guard.Item1 + " keeps authored combat on the host");
+        }
     }
 
     static void MissionTapeRecords()

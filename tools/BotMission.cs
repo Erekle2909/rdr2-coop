@@ -18,6 +18,10 @@ sealed class BotMission
     {
         if (message.Kind == PartyKind.Invite && _party != message.PartyId)
         {
+            _scene.Clear();
+            _text.SelectHost(0);
+            _goals.Clear();
+            _starts = _ends = _objectiveUpdates = 0;
             _party = message.PartyId;
             _confirmed = false;
         }
@@ -66,7 +70,7 @@ sealed class BotMission
     {
         if (command == "arrive")
         {
-            if (link.IAmHost || _party == 0) return "arrival needs a guest in the host's mission party";
+            if (link.IAmHost || !_confirmed || _party == 0) return "arrival needs a guest in the host's mission party";
             link.SendParty(new PartyMsg { Kind = PartyKind.AtObjective, PartyId = _party });
         }
         reply.PartyId = _party;

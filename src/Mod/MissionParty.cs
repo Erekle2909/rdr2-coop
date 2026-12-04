@@ -47,6 +47,7 @@ namespace RDR2Coop.Mod
         public bool IsMember => _mode == Mode.Member;
         public bool Asking => _prompt.Asking;
         public bool Blacked => _hidden;   // our black "in a cutscene" screen is up
+        public long LastCutsceneCoverMs { get; private set; } = -10000;
         public bool Near { get; private set; }   // a member within reach of the host (not asked to come over first)
         public bool CanFollow(byte host) => IsMember && _host == host && !Activities.Busy && !TableGames.Busy && !HostWorld.Swapping;
         public bool FollowsTransition(PlayerState host, Vec3 here, long now) =>
@@ -262,7 +263,9 @@ namespace RDR2Coop.Mod
             {
                 Hide();
                 if (Cutscenes.Playing) return;   // the host's cutscene plays here too (Cutscenes.cs): no black screen
-                DrawWaiting(link.NameOf(_host), (host.Flags & StateFlags.InCutscene) != 0);
+                bool cutsceneCover = (host.Flags & StateFlags.InCutscene) != 0;
+                DrawWaiting(link.NameOf(_host), cutsceneCover);
+                if (cutsceneCover) LastCutsceneCoverMs = now;
                 return;
             }
             if (_hidden)

@@ -95,6 +95,7 @@ def check(seats):
             message = receive(sock, lambda p: p[4] == relay.PARTY and p[7] == 2)
             assert struct.unpack_from("<I", message, 8)[0] == party_id
             accepted.add(message[5])
+        assert not first.ask("arrive")["ok"]
         sock.send(party(4, party_id, ids))
         sock.send(notice(10, "180 190 30"))
         for guest in guests:
@@ -134,7 +135,12 @@ def check(seats):
             guest.until("state", {"checkpointSerial": 1}, player=host_id)
             guest.until("mission", {"run": 2, "sceneStarts": 2, "sceneEnds": 1, "sceneEnded": False,
                                     "objectives": [], "objectiveUpdates": 2, "objectiveText": ""})
-        print(f"PASS {seats} relay seats: guest-first request, addressed and broadcast scene, end, replay, objectives")
+        sock.send(party(1, party_id + 1))
+        for guest in guests:
+            guest.until("mission", {"partyId": party_id + 1, "partyConfirmed": False, "sceneStarts": 0,
+                                    "sceneEnds": 0, "objectives": [], "objectiveUpdates": 0})
+            assert not guest.ask("arrive")["ok"]
+        print(f"PASS {seats} relay seats: guest-first request, addressed and broadcast scene, end, replay, objectives, party reset")
 
 
 if __name__ == "__main__":

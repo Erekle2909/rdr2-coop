@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using RDR2.Math;
+using RDR2.Native;
+using RDR2Coop.Net;
+
+namespace RDR2Coop.Mod
+{
+    sealed class HostSceneStandIn
+    {
+        int _actor, _scene, _foot = -1;
+        bool _anchored, _froze, _collisionOff;
+        long _nextTry;
+        public bool Active => _actor != 0;
+        public bool Hidden { get; private set; }
+        public Vector3? Anchor { get; private set; }
+
+        public static unsafe bool Project(Vector3 p, out float x, out float y)
+        {
+            float sx = 0, sy = 0;
+            bool ok = GRAPHICS.GET_SCREEN_COORD_FROM_WORLD_COORD(p.X, p.Y, p.Z, &sx, &sy);
+            x = sx; y = sy;
+            return ok;
+        }
+
+        static bool Torso(Vector3 feet, out float x, out float y) => Project(new Vector3(feet.X, feet.Y, feet.Z + 1f), out x, out y);
+        static bool AtEdge(Vector3 feet) => CutsceneEdge.InFrame(Torso(feet, out float x, out float y), x, y);
+        public bool ScreenPoint(out float x, out float y)
+        {
+            x = y = 0;
+            return Active && _foot >= 0 && Torso(ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, _foot), out x, out y);
+        }
+
+        public unsafe float? AnkleHeight()
+        {
+            if (!Active || _foot < 0 || !Peds.Exists(_actor)) return null;
+            var ankle = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(_actor, _foot);
+            float ground = 0;
+            return MISC.GET_GROUND_Z_FOR_3D_COORD(ankle.X, ankle.Y, ankle.Z + .5f, &ground, false) ? ankle.Z - ground : (float?)null;
+        }
+
+        public void Hold(int ped, int host, int scene, byte seat, long now, List<Vector3> spots)
+        {
+            if (_scene != scene || _actor != ped)
+            {
+                Release();
+                _actor = ped;
+                _scene = scene;
+                _foot = ENTITY.GET_ENTITY_BONE_INDEX_BY_NAME(ped, "SKEL_L_Foot");
+                Hidden = true;
+                ENTITY.SET_ENTITY_VISIBLE(ped, false);
+            }
+            bool free = !PED.IS_PED_ON_MOUNT(ped) && !PED.IS_PED_IN_ANY_VEHICLE(ped, false) && !ENTITY.IS_ENTITY_ATTACHED(ped)
+                && !ENTITY.IS_ENTITY_DEAD(ped) && !PED.IS_PED_RAGDOLL(ped);
+            if (!_anchored && free && _foot >= 0 && now >= _nextTry)
+            {
+                _nextTry = now + 750;
+                var spot = LandingSpot.Near(Peds.Position(host), ENTITY.GET_ENTITY_HEADING(host), seat, ped,
+                    point => AtEdge(point) && !spots.Exists(other => other.DistanceTo(point) < 1.2f));
+                if (spot.HasValue && (_froze || !ENTITY._IS_ENTITY_FROZEN(ped)))
+                {
+                    TASK.CLEAR_PED_TASKS_IMMEDIATELY(ped, false, true);
+                    TASK.TASK_STAND_STILL(ped, -1);
+                    var origin = Peds.Position(ped);
+                    var ankle = ENTITY.GET_WORLD_POSITION_OF_ENTITY_BONE(ped, _foot);
+                    float lift = origin.Z - ankle.Z + .09f;
+                    if (Math.Abs(lift) < 1.5f)
+                    {
+                        var at = spot.Value;
+                        ENTITY.SET_ENTITY_COORDS_NO_OFFSET(ped, new Vector3(at.X, at.Y, at.Z + lift), false, false, false);
+                        ENTITY.FREEZE_ENTITY_POSITION(ped, true);
+                        _froze = _anchored = true;
+                        Anchor = at;
+                        spots.Add(at);
+                    }
+                }
+            }
+            if (free && !ENTITY._IS_ENTITY_FROZEN(ped))
+            {
+                ENTITY.FREEZE_ENTITY_POSITION(ped, true);
+                _froze = true;
+            }
+            if (_froze && !_collisionOff && !ENTITY.GET_ENTITY_COLLISION_DISABLED(ped))
+            {
+                ENTITY.SET_ENTITY_COLLISION(ped, false, true);
+                _collisionOff = true;
+            }
+            bool show = false;
+            if (_anchored && free && AnkleHeight() is float gap && CutsceneEdge.Grounded(gap))
+            {
+                show = CutsceneEdge.InFrame(ScreenPoint(out float x, out float y), x, y);
+            }
+            Hidden = !show;
+            if (show && ENTITY.GET_ENTITY_ALPHA(ped) != 255) ENTITY.RESET_ENTITY_ALPHA(ped);
+            if (ENTITY.IS_ENTITY_VISIBLE(ped) != show) ENTITY.SET_ENTITY_VISIBLE(ped, show);
+        }
+
+        public void Release(bool inCast = false)
+        {
+            if (Active && Peds.Exists(_actor))
+            {
+                if (_froze) ENTITY.FREEZE_ENTITY_POSITION(_actor, false);
+                if (_collisionOff) ENTITY.SET_ENTITY_COLLISION(_actor, true, true);
+                if (!inCast) ENTITY.RESET_ENTITY_ALPHA(_actor);
+                ENTITY.SET_ENTITY_VISIBLE(_actor, true);
+                if (_anchored && !inCast) TASK.CLEAR_PED_TASKS(_actor, false, false);
+            }
+            _actor = _scene = 0;
+            _anchored = _froze = _collisionOff = Hidden = false;
+            Anchor = null;
+            _nextTry = 0;
+        }
+    }
+}

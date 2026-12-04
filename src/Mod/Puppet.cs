@@ -39,6 +39,15 @@ namespace RDR2Coop.Mod
         public readonly Carrying Carried = new Carrying();   // what they carry (Carrying.cs)
 
         public bool Exists => Peds.Exists(_ped);
+        public readonly HostSceneStandIn SceneStandIn = new HostSceneStandIn();
+
+        public void LeaveHostScene(bool inCast)
+        {
+            if (!SceneStandIn.Active) return;
+            SceneStandIn.Release(inCast);
+            _lastTaskMs = 0;
+            _standing = false;
+        }
         public Vector3 Position => Peds.Position(_ped);
 
         public static Puppet Spawn(uint model, uint fallbackModel, Vector3 at, float heading, string name)
@@ -453,6 +462,7 @@ namespace RDR2Coop.Mod
 
         public void Delete()
         {
+            SceneStandIn.Release();
             EndLasso(_rope.Target);
             Carried.Delete();
             Blips.Remove(ref _threatBlip);

@@ -1140,10 +1140,18 @@ namespace RDR2Coop.Mod
 
             // Puppets for everyone close enough to be in a loaded area.
             var puppets = new Dictionary<byte, Puppet>();
+            bool stageIntro = _link.IAmHost && _party.IsHosting && MissionProbe.InMissionScene
+                && string.Equals(MissionProbe.SceneLabel, "MUD3_INT", StringComparison.OrdinalIgnoreCase);
+            var stageSpots = stageIntro ? _remotes.Values.Select(r => r.Puppet?.SceneStandIn.Anchor)
+                .Where(at => at.HasValue).Select(at => at.Value).ToList() : null;
             foreach (var kv in _remotes)
             {
                 var r = kv.Value;
                 bool scripted = r.Puppet != null && r.Puppet.Exists && Cutscenes.Scripted.Contains(r.Puppet.Handle);
+                bool stagePartner = stageIntro && _party.Members.Contains(kv.Key) && !MissionCompanion.Playing.Contains(kv.Key);
+                if ((stageIntro || r.Puppet?.SceneStandIn.Active == true) && MissionProbe.InMissionScene && r.Puppet != null && r.Puppet.Exists)
+                    scripted |= ANIMSCENE.IS_ENTITY_PLAYING_ANIM_SCENE(r.Puppet.Handle, MissionProbe.Scene);
+                if (!stagePartner || scripted) r.Puppet?.LeaveHostScene(scripted);
                 if (r.Puppet != null && r.Puppet.RopeTarget != 0 && (scripted || Cutscenes.Active || MissionProbe.InMissionScene))
                     r.Puppet.EndLasso(r.Puppet.RopeTarget, false);
                 if (scripted)
@@ -1174,7 +1182,7 @@ namespace RDR2Coop.Mod
                     r.CutsceneHid = false;
                     if (r.Puppet != null && r.Puppet.Exists) SetPuppetHidden(r.Puppet, false);
                 }
-                if (!r.HasLast || Vec3.Distance(r.Last.Position, myPos) > PuppetRange)
+                if (!r.HasLast || (r.Puppet?.SceneStandIn.Active != true && Vec3.Distance(r.Last.Position, myPos) > PuppetRange))
                 {
                     r.Puppet?.Delete();
                     r.Puppet = null;
@@ -1183,7 +1191,7 @@ namespace RDR2Coop.Mod
                 }
                 Blips.Remove(ref r.FarBlip);   // close enough: the puppet carries their marker
                 var st = r.Interp.Sample(now);
-                if (r.Puppet == null || r.Puppet.PedModel != st.PedModel)
+                if (r.Puppet == null || !r.Puppet.Exists || (!r.Puppet.SceneStandIn.Active && r.Puppet.PedModel != st.PedModel))
                 {
                     Trace($"puppet {kv.Key}: spawn");
                     r.Puppet?.Delete();
@@ -1192,6 +1200,11 @@ namespace RDR2Coop.Mod
                     r.AppliedWeapon = 0;
                     r.WeaponTrying = 0;   // a new stand-in gets the fast tries again
                     if (r.Puppet == null) continue;   // model still streaming; try next tick
+                }
+                if (stagePartner)
+                {
+                    r.Puppet.SceneStandIn.Hold(r.Puppet.Handle, me.Handle, MissionProbe.Scene, kv.Key, now, stageSpots);
+                    continue;
                 }
                 // Their clothes, once we have them (only for the same model).
                 if (r.HasLook && r.Look.Model == r.Puppet.PedModel && r.Look.Signature() != r.AppliedLook && now - r.LookAppliedMs > 5000)   // rebuilding the clothes resets the pose: not more than once in 5 s

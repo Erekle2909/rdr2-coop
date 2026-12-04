@@ -50,6 +50,9 @@ namespace RDR2Coop.Mod
         // Guest
         readonly CutsceneInbox _inbox = new CutsceneInbox();
         CutsceneMsg _last => _inbox.Last;
+        internal CutsceneMsg HostNotice => _last;
+        internal long OutgoingRun => _outRun;
+        internal int Mud3Starts { get; private set; }
         byte _authority;
         long _lastAtMs;
         static int _scene;
@@ -305,6 +308,7 @@ namespace RDR2Coop.Mod
             if (m.End && _loadingScene != 0) Stop("the host ended the cutscene during loading");
             if (!m.End && (previous == null || previous.End || previous.Run != m.Run || previous.Label != m.Label))
             {
+                if (string.Equals(m.Label, "MUD3_INT", StringComparison.OrdinalIgnoreCase)) Mud3Starts++;
                 if (_loadingScene != 0 || _scene != 0 || _hidMe) Stop("the host started another cutscene");
                 ResetGuestRun();
             }

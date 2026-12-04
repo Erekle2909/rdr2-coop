@@ -207,7 +207,12 @@ sealed class BotControl
             }
         _worlds[peer] = w.Entities;
     }
-    public void ResetViews() { _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _lastState.Clear(); _loot = null; _support = null; _follow = 0; _travel.Clear(); }
+    public void ResetViews()
+    {
+        _worlds.Clear(); _players.Clear(); _pending.Clear(); _kills.Clear(); _lastState.Clear();
+        _loot = null; _support = null; _follow = 0; _travel.Clear();
+        _missionHost = 0;
+    }
     bool TravelContext(ServerLink link)
     {
         bool busy = _players.TryGetValue(link.MyId, out var self) && !PosseLootRules.Active(self);

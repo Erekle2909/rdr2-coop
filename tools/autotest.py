@@ -247,6 +247,8 @@ def tier_offline():
         ("core-tests", ["dotnet", "run", "--project", "api/CoreTests/CoreTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("net-tests", ["dotnet", "run", "--project", "tests/NetTests.csproj", "-c", "Release", "--no-launch-profile"]),
         ("relay-tests", [sys.executable, "server/test_relay.py"]),
+        ("mudtown-checks", [sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_mud*.py"]),
+        ("freight-check", [sys.executable, "tools/test_winter4_freight_check.py"]),
         ("build-fakeplayer", ["dotnet", "build", "tools/FakePlayer.csproj", "-c", "Release", "-o", "tools/bin/Release", "-nologo", "-v", "q"]),
     ]
     for name, cmd in steps:

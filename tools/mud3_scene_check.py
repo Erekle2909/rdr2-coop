@@ -14,6 +14,7 @@ import time
 
 import rdr2_mcp as bridge
 from bots_live import server_args
+from observe_mud3_guest import opening_wagon_goal, same_goals
 from test_bot_control import Bot
 
 UNCLE = (-99.075, -26.204, 96.044)
@@ -138,8 +139,8 @@ def trial(seats, trace, entry):
                 record(scene=screen["cutsceneName"], checkpoint=current["checkpoint"], objectives=current["objectives"],
                        visibility=[p.get("puppetVisible") for p in roster()],
                        peers=[{k:p.get(k) for k in ("scene","run","sequence","sceneStarts","sceneEnds","sceneEnded")} for p in peers])
-                return (seen and current["running"] == "mudtown3" and current["checkpoint"] >= 0
-                        and not screen["cutscene"] and not screen["fadedOut"] and current["objectives"]
+                return (seen and current["running"] == "mudtown3" and current["checkpoint"] == 0
+                        and not screen["cutscene"] and not screen["fadedOut"] and opening_wagon_goal(current)
                         and all(p.get("scene") == "MUD3_INT" and p.get("sceneStarts") == 1
                                 and p.get("sceneEnds") == 1 and p.get("sceneEnded") for p in peers) and state)
 
@@ -176,14 +177,11 @@ def trial(seats, trace, entry):
                 peers = [g.ask("state", player=session["hostId"]).get("checkpointSerial", 0) for g in guests]
                 if len(set(peers)) != 1 or any(not serial or not before or serial == before for serial, before in zip(peers, old)):
                     return False
-                def same_goals(goals):
-                    return len(goals) == len(wagon_goals) and all(
-                        any(math.dist(expected, received) <= 2 for received in goals) for expected in wagon_goals)
-                if not same_goals(current["objectives"]):
+                if not opening_wagon_goal(current) or not same_goals(wagon_goals, current["objectives"]):
                     return False
                 for g in guests:
                     notice = g.ask("mission")
-                    if notice.get("sceneStarts") != 1 or not same_goals(notice.get("objectives") or []):
+                    if notice.get("sceneStarts") != 1 or not same_goals(wagon_goals, notice.get("objectives") or []):
                         return False
                 record(resumed=current, hostControl=me["control"], hostVisible=me["visible"], peerRetrySerials=peers)
                 return True
