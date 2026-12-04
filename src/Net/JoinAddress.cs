@@ -190,7 +190,7 @@ namespace RDR2Coop.Net
         {
             if (entries == null || entries.Count == 0) return "Invite friends: no internet address yet";
             string a = AddressOf(entries[0]);
-            return a.Length <= 34 ? "Invite friends: " + a : "Invite friends";
+            return a.Length <= 38 ? "Invite friends: " + a : "Invite friends";
         }
 
         /// <summary>What the "Invite friends" row says beside the list: every address, and what a friend does with it.</summary>
