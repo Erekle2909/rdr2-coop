@@ -97,7 +97,8 @@ namespace RDR2Coop.Net
         long _sequence, _lastSent;
         bool _sharing, _emptyBetweenMissions;
 
-        public string Update(string mission, string cachedText, bool rosterChanged, long now, bool sharing = true, string failedMission = null)
+        public string Update(string mission, string cachedText, bool rosterChanged, long now, bool sharing = true,
+            string failedMission = null, string failureText = null)
         {
             bool changedMission = mission != _mission;
             if (changedMission) _blockedText = _lastText;
@@ -119,7 +120,7 @@ namespace RDR2Coop.Net
             if (failedMission != null && (mission == null || mission == failedMission))
             {
                 displayMission = failedMission;
-                text = "Mission failed";
+                text = string.IsNullOrEmpty(failureText) ? "Mission failed" : failureText;
             }
             bool changed = displayMission != _displayMission || text != Active;
             _displayMission = displayMission;

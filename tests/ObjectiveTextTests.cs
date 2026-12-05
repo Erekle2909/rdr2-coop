@@ -95,8 +95,9 @@ static class ObjectiveTextTests
         var brawler = new GuestObjectiveText();
         const string goal = "Help the Gang defeat the Brawlers";
         brawler.Receive(1, 1, brawl.Update("mudtown2", goal, true, 0), 0);
-        string failed = brawl.Update(null, "", false, 1000, failedMission: "mudtown2");
-        check(brawler.Receive(1, 1, failed, 1000) && brawler.Display(true, 1000) == "Mission failed",
+        const string failureReason = "Charles est mort.";
+        string failed = brawl.Update(null, "", false, 1000, failedMission: "mudtown2", failureText: failureReason);
+        check(brawler.Receive(1, 1, failed, 1000) && brawler.Display(true, 1000) == failureReason,
             "the host's native failure menu survives the brawl thread ending");
         long wait = 75000;
         string stillFailed = brawl.Update(null, "", false, wait, failedMission: "mudtown2");

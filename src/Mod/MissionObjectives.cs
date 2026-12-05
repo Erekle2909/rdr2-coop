@@ -83,16 +83,19 @@ namespace RDR2Coop.Mod
                 current = cached;
                 if (mission != null && !string.IsNullOrEmpty(cached))
                 {
-                    current = ObjectiveText.Resolve(cached, key => HUD.DOES_TEXT_LABEL_EXIST(key) ? HUD._GET_LABEL_TEXT_2(key) : null);
+                    current = ObjectiveText.Resolve(cached, Localize);
                     if (current.Length == 0) current = null; // unresolved labels do not establish an empty native cache
                 }
             }
-            string packet = _hostText.Update(mission, current, newRoster, now, sharing, failedMission);
+            string failureText = sharing && failedMission != null ? ObjectiveText.Resolve(MissionProbe.FailureLabel(), Localize) : null;
+            string packet = _hostText.Update(mission, current, newRoster, now, sharing, failedMission, failureText);
             ActiveText = sharing ? _hostText.Active : "";
             if (packet == null) return;
             link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
             if ((mission == null && failedMission == null) || !sharing) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
         }
+
+        static string Localize(string key) => HUD.DOES_TEXT_LABEL_EXIST(key) ? HUD._GET_LABEL_TEXT_2(key) : null;
 
         public void OnTextNotice(byte from, string text, ServerLink link, long now)
         {

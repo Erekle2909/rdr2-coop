@@ -58,6 +58,14 @@ namespace RDR2Coop.Mod
         public string Running { get; private set; }   // null when no story mission runs
         public string FailedMission { get; private set; }
         int _failRecord;
+
+        // short_update uses a separate title for player death and an optional GXT reason for other failures.
+        internal static string FailureLabel()
+        {
+            if (GInt(1347343 + 1) == 2) return "REPLAY_T_DEAD";
+            string reason = GlobalText(1347343 + 3, 64);
+            return !string.IsNullOrEmpty(reason) && HUD.DOES_TEXT_LABEL_EXIST(reason) ? reason : "REPLAY_T";
+        }
         /// <summary>While no mission runs: the mission whose intro script ("mudtown3_intro") runs, which plays the
         /// mission's opening cutscene (MUD3_INT) before the mission script starts; null otherwise.</summary>
         public string Intro { get; private set; }
