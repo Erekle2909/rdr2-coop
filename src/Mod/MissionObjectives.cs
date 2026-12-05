@@ -49,9 +49,9 @@ namespace RDR2Coop.Mod
         long _lastAtMs = -Objectives.StaleMs;
         readonly List<int> _blips = new List<int>();
 
-        public void HostTick(ServerLink link, string mission, bool hosting, long now, string textMission)
+        public void HostTick(ServerLink link, string mission, bool hosting, long now, string textMission, string failedMission)
         {
-            UpdateHostText(link, textMission, On && hosting && link.Roster.Count >= 2, now);
+            UpdateHostText(link, textMission, failedMission, On && hosting && link.Roster.Count >= 2, now);
             if (now - _lastMs < Objectives.SendEveryMs) return;
             _lastMs = now;
             var goals = new List<Vec3>();
@@ -67,7 +67,7 @@ namespace RDR2Coop.Mod
             _sent = text; _sentMs = now;
         }
 
-        void UpdateHostText(ServerLink link, string mission, bool sharing, long now)
+        void UpdateHostText(ServerLink link, string mission, string failedMission, bool sharing, long now)
         {
             _guestText.SelectHost(0);
             if (mission == _textMission && sharing == _sharingText && now - _lastTextCheck < Objectives.SendEveryMs) return;
@@ -87,11 +87,11 @@ namespace RDR2Coop.Mod
                     if (current.Length == 0) current = null; // unresolved labels do not establish an empty native cache
                 }
             }
-            string packet = _hostText.Update(mission, current, newRoster, now, sharing);
+            string packet = _hostText.Update(mission, current, newRoster, now, sharing, failedMission);
             ActiveText = sharing ? _hostText.Active : "";
             if (packet == null) return;
             link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
-            if (mission == null || !sharing) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
+            if ((mission == null && failedMission == null) || !sharing) link.SendNotice(Protocol.Broadcast, NoticeKind.ObjectiveText, packet);
         }
 
         public void OnTextNotice(byte from, string text, ServerLink link, long now)

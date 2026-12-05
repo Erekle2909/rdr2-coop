@@ -83,12 +83,12 @@ namespace RDR2Coop.Net
 
     public sealed class HostObjectiveText
     {
-        string _mission, _lastTextMission, _lastText, _blockedText;
+        string _mission, _displayMission, _lastTextMission, _lastText, _blockedText;
         public string Active { get; private set; } = "";
         long _sequence, _lastSent;
         bool _sharing, _emptyBetweenMissions;
 
-        public string Update(string mission, string cachedText, bool rosterChanged, long now, bool sharing = true)
+        public string Update(string mission, string cachedText, bool rosterChanged, long now, bool sharing = true, string failedMission = null)
         {
             bool changedMission = mission != _mission;
             if (changedMission) _blockedText = _lastText;
@@ -105,17 +105,25 @@ namespace RDR2Coop.Net
             }
             string text = mission == null || cachedText == _blockedText ? "" : cachedText ?? "";
             if (text.Length != 0) { _lastTextMission = mission; _lastText = text; }
-            bool changed = changedMission || text != Active;
+            // Keep reading the real objective cache through a fail menu so retry still rejects stale goals.
+            string displayMission = mission;
+            if (failedMission != null && (mission == null || mission == failedMission))
+            {
+                displayMission = failedMission;
+                text = "Mission failed";
+            }
+            bool changed = displayMission != _displayMission || text != Active;
+            _displayMission = displayMission;
             _mission = mission; Active = text;
             bool wasSharing = _sharing;
             _sharing = sharing;
             if (!sharing) return wasSharing ? ObjectiveText.Encode(++_sequence, null, "") : null;
-            if (!changed && (mission == null || (wasSharing && !rosterChanged && now - _lastSent < Objectives.ResendMs))) return null;
+            if (!changed && (displayMission == null || (wasSharing && !rosterChanged && now - _lastSent < Objectives.ResendMs))) return null;
             _lastSent = now;
-            return ObjectiveText.Encode(++_sequence, mission, text);
+            return ObjectiveText.Encode(++_sequence, displayMission, text);
         }
 
-        public void Clear() { _mission = _lastTextMission = _lastText = _blockedText = null; Active = ""; _lastSent = 0; _sharing = _emptyBetweenMissions = false; }
+        public void Clear() { _mission = _displayMission = _lastTextMission = _lastText = _blockedText = null; Active = ""; _lastSent = 0; _sharing = _emptyBetweenMissions = false; }
     }
 
     public sealed class GuestObjectiveText

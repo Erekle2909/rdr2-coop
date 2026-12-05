@@ -56,6 +56,8 @@ namespace RDR2Coop.Mod
         bool _checkedGlobal;
 
         public string Running { get; private set; }   // null when no story mission runs
+        public string FailedMission { get; private set; }
+        int _failRecord;
         /// <summary>While no mission runs: the mission whose intro script ("mudtown3_intro") runs, which plays the
         /// mission's opening cutscene (MUD3_INT) before the mission script starts; null otherwise.</summary>
         public string Intro { get; private set; }
@@ -122,6 +124,15 @@ namespace RDR2Coop.Mod
             if (GlobalsOk && _storyMission && now - _lastPromptScan > 2000) { _lastPromptScan = now; ReadPrompts(); }
             if (now - _lastCheckMs < 1000) return false;
             _lastCheckMs = now;
+
+            // The mission thread can exit while short_update still owns its retry/cancel menu.
+            int failRecord = GlobalsOk && GInt(1935630 + 3) != 0 && GInt(1347343) == 2 ? GInt(1347343 + 2) : 0;
+            if (failRecord != _failRecord)
+            {
+                _failRecord = failRecord;
+                FailedMission = failRecord > 0 && failRecord < 771
+                    ? Story().Find(m => m.kind == 1 && m.record == failRecord).name : null;
+            }
 
             string running = null;
             foreach (var m in _missions)

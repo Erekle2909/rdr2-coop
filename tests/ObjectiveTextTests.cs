@@ -83,5 +83,26 @@ static class ObjectiveTextTests
         retry.Update(null, french, false, 200);
         retry.Update("winter1", french, false, 300);
         check(retry.Active == "", "an unresolved final sample cannot erase the preceding mission's stale-text guard");
+
+        var brawl = new HostObjectiveText();
+        var brawler = new GuestObjectiveText();
+        const string goal = "Help the Gang defeat the Brawlers";
+        brawler.Receive(1, 1, brawl.Update("mudtown2", goal, true, 0), 0);
+        string failed = brawl.Update(null, "", false, 1000, failedMission: "mudtown2");
+        check(brawler.Receive(1, 1, failed, 1000) && brawler.Display(true, 1000) == "Mission failed",
+            "the host's native failure menu survives the brawl thread ending");
+        long wait = 75000;
+        string stillFailed = brawl.Update(null, "", false, wait, failedMission: "mudtown2");
+        check(brawler.Receive(1, 1, stillFailed, wait) && brawler.Display(true, wait) == "Mission failed",
+            "a guest waiting for the host's retry keeps the failure status");
+        string resumed = brawl.Update("mudtown2", goal, false, wait + 1000);
+        check(brawler.Receive(1, 1, resumed, wait + 1000) && brawler.Display(true, wait + 1000) == goal
+            && !brawler.Receive(1, 1, stillFailed, wait + 1001), "a retry restores the objective and rejects a late failure packet");
+        brawl.Update(null, goal, false, wait + 2000, failedMission: "mudtown2");
+        string canceled = brawl.Update(null, goal, false, wait + 3000);
+        check(brawler.Receive(1, 1, canceled, wait + 3000) && brawler.Display(true, wait + 3000) == "",
+            "cancel clears the failure message even after the mission thread has already exited");
+        brawl.Update("winter2", goal, false, wait + 4000, failedMission: "mudtown2");
+        check(brawl.Active == "", "a previous mission's failure and uncleared objective cannot appear in another mission");
     }
 }
