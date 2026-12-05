@@ -3,6 +3,40 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased - protocol 14
+
+From [enzoCayetano's fork](https://github.com/enzoCayetano/rdr2-coop) (a GPL-3.0 fork of this one), brought back
+here the way that fork took this one's work. Thanks, Enzo. Everyone needs this version for the new notices
+(201-204, chosen so neither fork's numbers collide); older versions ignore them.
+
+- Ready check: when the host comes near one of their mission markers, everyone in the mission party is asked if
+  they're coming (Y: ready, and brought to the host if far; N: sits this mission out, with no leash or prompts
+  for it). The count shows and the host can start any time. "Ask who's ready" in the co-op menu asks any time
+  ([Gameplay] ReadyCheck=No turns the automatic asks off). Never two Y/N questions at once: the rest/travel
+  vote and the party's own prompt wait for it.
+- Mission leash: in the host's story missions, a guest who goes too far is warned from 150 m and can't walk or
+  ride past about 200 m, so nobody drops out of the host's world mid-mission. Only movement away from the host
+  is held; past 300 m the leash lets go to the old "going to the host" prompt. A guest driving a wagon only gets
+  the warning. The host switches it off for everyone (F10 > Settings, [Gameplay] MissionLeash=No).
+- Mission complete card: when the host's main story mission is completed, everyone in the mission party sees
+  one card with the time, the money each guest was paid, the posse's kills and headshots, and whether the
+  host's honor rose or fell. A failed attempt gets none, a retry that wins does, a replay gets none
+  ([Visuals] MissionCard=No hides it).
+- Partner visuals (first built in zzyrrup's fork, rebuilt by Enzo): a partner's reload plays on their stand-in,
+  their drunkenness shows on it, and a partner who was behind still climbs once they catch up. The first two
+  follow [Visuals] Stance.
+- Shared slow motion no longer includes the weapon wheel and satchel: a partner switching weapons never slows
+  your game; Dead Eye is still shared. One normal frame in the middle of slow motion no longer snaps everyone
+  back to full speed.
+- Fixes from BigCheeseThe3st's upstream (0.9.1-beta.4), by way of Enzo's fork: a partner or NPC walking on the
+  spot against something only this game has (a door, a cart) is moved to where it should be after 1.5 s; story
+  saves outside Documents\Rockstar Games (a moved Documents folder, OneDrive) are found, and [Gameplay]
+  SaveFolder= names the folder when they still aren't; a short cutscene script read no longer throws; mudtown3b
+  is never recorded (recording it crashed the game).
+- A reload of the mod during a partner's pause or slow motion leaves the game at normal speed, a session's end
+  forgets who was pausing, and a setting is saved to RDR2Coop.ini through a spare file, so a crash can't leave
+  half a file.
+
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
 - Rejoining a friend no longer stops the mod: a guest who joined again right after a session could have the mod
