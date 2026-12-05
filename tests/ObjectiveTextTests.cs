@@ -13,6 +13,13 @@ static class ObjectiveTextTests
         check(ObjectiveText.Resolve("跟随达奇 🐎", s => null) == "跟随达奇 🐎", "retain localized literal text");
         check(ObjectiveText.Clean("~COLOR_YELLOW~Go~s~\n  to <font>the camp</font>\u202e") == "Go to the camp", "one plain line with no markup");
         check(ObjectiveText.Clean("Hold ~INPUT_AIM~") == "Hold [aim]", "control labels remain readable");
+        const string saddle = "INPUT_SADDLE_TRANSFER|PromptId=SaddleTransferPrompt,Gutter";
+        check(ObjectiveText.Resolve("HUNTING_LABEL", s => "Hold ~" + saddle + "~ to equip the saddle") ==
+            "Hold [saddle transfer] to equip the saddle", "localized saddle prompt hides native control metadata");
+        var oldHostGuest = new GuestObjectiveText();
+        check(oldHostGuest.Receive(1, 1, "18 hunting1\nHold " + saddle + " to remove the saddle", 100) &&
+            oldHostGuest.Display(true, 100) == "Hold [saddle transfer] to remove the saddle",
+            "retained hunting1 notice from an older host renders a readable control");
         check(ObjectiveText.Resolve("Bring ~1~ pelts to ~a~", s => null) == "", "no incomplete formatting template");
         string capped = ObjectiveText.Clean(new string('a', ObjectiveText.MaxBytes - 3) + "🐎b");
         check(Encoding.UTF8.GetByteCount(capped) <= ObjectiveText.MaxBytes && !capped.Any(char.IsSurrogate), "byte limit never splits a surrogate pair");
