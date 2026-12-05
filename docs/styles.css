@@ -659,3 +659,13 @@ details ol {
     width: 100%;
   }
 }
+
+.status-banner {
+  background: #2b1d14;
+  border-bottom: 1px solid #b22222;
+  color: #f3e9dc;
+  padding: 14px 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.status-banner a { color: #f0b37e; text-decoration: underline; }
