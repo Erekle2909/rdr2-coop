@@ -73,8 +73,9 @@ static class DevHttpBridgeTests
             var pending = Send(port, "GET", "/state");
             check(SpinWait.SpinUntil(() => bridge.Queued == 1 || pending.IsCompleted, 4500) && bridge.Queued == 1, "request pending before abort");
             bridge.Dispose();
-            // HttpListener can tear down the socket or send the closed response during abort.
-            try { pending.GetAwaiter().GetResult(); } catch (WebException) { }
+            // HttpListener can tear down the socket or send the closed response during abort (on newer .NET the
+            // torn-down socket surfaces as an IOException, HttpIOException, instead of a WebException).
+            try { pending.GetAwaiter().GetResult(); } catch (Exception e) when (e is WebException || e is IOException) { }
             check(bridge.Pump(r => { throw new Exception("aborted request ran"); }) == 0, "abort drains requests");
         }
         using (var next = DevHttpBridge.Start(port))
