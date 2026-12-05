@@ -95,6 +95,7 @@ namespace RDR2Coop.Mod
         Keys _teleportKey, _statusKey, _spawnWagonKey, _spawnTrainKey, _partyKey, _clockKey, _pokerFoldKey, _pokerDeckKey, _pokerAwayKey;
         int _clockHour = 13;
         readonly MissionParty _party = new MissionParty();
+        readonly MissionCards _cards = new MissionCards();   // the card at the end of a story mission (src/Mod/MissionCards.cs)
         readonly DownState _down = new DownState();
         readonly RideDouble _ride = new RideDouble();   // sitting behind a partner on their horse
         readonly TableGames _tables = new TableGames();   // poker, blackjack...: co-op stands back while we play
@@ -158,6 +159,7 @@ namespace RDR2Coop.Mod
             Tick += OnTick;
             KeyDown += OnKeyDown;
             Aborted += OnAborted;
+            _party.Paid += _cards.Paid;   // a guest's share of the mission money is the card's money, per guest
 
             Log($"RDR2 Co-op (Erekle fork) {BuildInfo.Version} (protocol {Protocol.Version}), ScriptHookRDR2DotNet {typeof(Script).Assembly.GetName().Version}, {Environment.OSVersion}");
             try { Start(); }
@@ -1462,6 +1464,11 @@ namespace RDR2Coop.Mod
             if (Visuals.Stance) Drunk.Tick(_link, me.Handle, puppets, now);   // being drunk: our level out, theirs on their stand-in
             _gamePoker.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var gt) && gt.HasLast ? gt.Last.Position : (Vec3?)null, now);
             _modTables.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var tr) && tr.HasLast ? tr.Last.Position : (Vec3?)null, _down.IsDown, _browser.IsOpen, now);
+            // The mission complete card: on top, and only where nothing covers the screen.
+            bool cardFree = !MissionProbe.InMissionScene && !Cutscenes.Playing && !HUD.IS_PAUSE_MENU_ACTIVE() && !PauseAll.Paused
+                && !CAM.IS_SCREEN_FADED_OUT() && !CAM.IS_SCREEN_FADING_OUT() && !CAM.IS_SCREEN_FADING_IN()
+                && !_party.Blacked && !TableGames.Busy && !_browser.IsOpen && !PickList.IsOpen;
+            _cards.Draw(cardFree, now);
             Trace("tick: end");
         }
 

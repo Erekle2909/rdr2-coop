@@ -45,6 +45,8 @@ namespace RDR2Coop.Mod
         readonly Random _rng = new Random();
 
         public bool IsMember => _mode == Mode.Member;
+        /// <summary>A guest was paid this much for the mission (per guest): the mission card's money.</summary>
+        public event Action<int> Paid;
         public bool Asking => _prompt.Asking;
         public bool Blacked => _hidden;   // our black "in a cutscene" screen is up
         public bool Near { get; private set; }   // a member within reach of the host (not asked to come over first)
@@ -190,6 +192,7 @@ namespace RDR2Coop.Mod
                     link.SendParty(new PartyMsg { Kind = PartyKind.Reward, PartyId = _partyId, Amount = share });
                     _rewardResendAmount = share;
                     _rewardResendAt = now + RewardResendMs;
+                    Paid?.Invoke(share);   // the card's money: what one of them is paid, not the resend
                     CoopScript.Log($"party {_partyId}: shared ${share / 100.0:0.00}");
                 }
                 _lastCash = cash;

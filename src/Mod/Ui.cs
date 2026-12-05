@@ -46,19 +46,22 @@ namespace RDR2Coop.Mod
         public const string TitleFont = "$title", BodyFont = "$body";
 
         // x, y: 0-1 screen fractions (top left of the text). font: one of the game's fonts, or null for the default.
-        public static void Text(string text, float x, float y, float scale, Color c, string font = null)
+        // centre: x is the middle of the line, and the game lines the text up round it (enzoCayetano's mission card).
+        public static void Text(string text, float x, float y, float scale, Color c, string font = null, bool centre = false)
         {
             if (string.IsNullOrEmpty(text)) return;
             if (!Visuals.GameFont) font = null;   // a translation mod replacing the game's fonts left every menu text blank (30 Oct)
             // ~ < > are the game's text markup: room and player names come from strangers.
             text = new string(text.Where(ch => ch != '~' && ch != '<' && ch != '>').ToArray());
             if (font != null) text = "<FONT FACE='" + font + "'>" + text + "</FONT>";   // markup we add after the strip
+            if (centre) { text = "<P ALIGN='Center'>" + text + "</P>"; x = 2f * x - 1f; }   // a paragraph as wide as the screen, centred on x
+            bool markup = font != null || centre;
             UIDEBUG._BG_SET_TEXT_SCALE(scale, scale);
             UIDEBUG._BG_SET_TEXT_COLOR(c.R, c.G, c.B, c.A);
             ulong s = Function.Call<ulong>(VarString, 10, new InputArgument((ulong)Pin("LITERAL_STRING").ToInt64()),
                                            new InputArgument((ulong)Pin(text).ToInt64()));
             // A literal string is drawn as it is; the game reads markup (<FONT>) only in a colour string made from it.
-            if (font != null) s = Function.Call<ulong>(VarString, 42, new InputArgument((ulong)Pin("COLOR_STRING").ToInt64()), 0, new InputArgument(s));
+            if (markup) s = Function.Call<ulong>(VarString, 42, new InputArgument((ulong)Pin("COLOR_STRING").ToInt64()), 0, new InputArgument(s));
             Function.Call(BgDisplayText, new InputArgument(s), x, y);
         }
 
@@ -120,6 +123,7 @@ namespace RDR2Coop.Mod
 
         // Text at a pixel position on the same grid.
         public static void TextAt(string text, float x, float y, float scale, Color c, string font = null) => Text(text, X(x), y / 720f, scale, c, font);
+        public static void TextCentredAt(string text, float x, float y, float scale, Color c, string font = null) => Text(text, X(x), y / 720f, scale, c, font, true);
 
         // One of the game's textures over a box on the grid (false while its dictionary is still loading).
         public static bool Sprite(string dict, string name, float x, float y, float w, float h, Color c)

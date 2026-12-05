@@ -4,6 +4,7 @@
 //   mono build/FakePlayer.exe <server> <port> <password> partner passenger record <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner replay <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner party
+//   mono build/FakePlayer.exe <server> <port> <password> owner card   (a mission complete card every 30 s)
 //   mono build/FakePlayer.exe <server> <port> <password> owner down
 //   mono build/FakePlayer.exe <server> <port> <password> partner downed
 //   mono build/FakePlayer.exe <server> <port> <password> partner activity

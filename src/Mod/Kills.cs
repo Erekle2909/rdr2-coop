@@ -19,7 +19,7 @@ namespace RDR2Coop.Mod
 {
     static class Kills
     {
-        public delegate void KillHandler(byte player, bool human, uint model);
+        public delegate void KillHandler(byte player, bool human, uint model, bool head);
         public static event KillHandler Killed;
 
         const int ScanMs = 500;
@@ -31,7 +31,8 @@ namespace RDR2Coop.Mod
         // Every tick; works every 500 ms while our game runs the area.
         public static void Tick(ServerLink link, bool iOwn, int me, IDictionary<byte, Puppet> puppets, long now)
         {
-            if (!(Extras.Scoreboard || Games.Hunting) || !iOwn || now - _scanMs < ScanMs) return;
+            if (!(Extras.Scoreboard || Games.Hunting || MissionCards.Tracking) || !iOwn || now - _scanMs < ScanMs) return;
+            if (MissionProbe.InMissionScene || Cutscenes.Playing) return;   // a scene tick takes no entity calls
             _scanMs = now;
             var around = EntityScan.Peds(new[] { Peds.Position(me) }, Range);
             Dictionary<byte, List<string>> theirs = null;
@@ -44,6 +45,12 @@ namespace RDR2Coop.Mod
                 if (killer == 0) continue;
                 bool human = PED.IS_PED_HUMAN(ped);
                 uint model = ENTITY.GET_ENTITY_MODEL(ped);
+                bool head = false;
+                unsafe
+                {
+                    int bone = 0;
+                    head = PED.GET_PED_LAST_DAMAGE_BONE(ped, &bone) && bone == Hit.HeadBone;
+                }
                 if (killer == link.MyId) Stats.Add(human ? "kills.human" : "kills.animal");
                 else
                 {
@@ -51,7 +58,7 @@ namespace RDR2Coop.Mod
                     if (!theirs.TryGetValue(killer, out var lines)) theirs[killer] = lines = new List<string>();
                     if (lines.Count < Score.MaxKills) lines.Add(Score.KillLine(human, model));
                 }
-                Killed?.Invoke(killer, human, model);
+                Killed?.Invoke(killer, human, model, head);
             }
             _judged.IntersectWith(around);
             if (theirs != null) foreach (var kv in theirs) link.SendNotice(kv.Key, NoticeKind.Score, string.Join("\n", kv.Value));
@@ -64,7 +71,7 @@ namespace RDR2Coop.Mod
             foreach (var k in Score.ParseKills(text))
             {
                 Stats.Add(k.human ? "kills.human" : "kills.animal");
-                Killed?.Invoke(link.MyId, k.human, k.model);
+                Killed?.Invoke(link.MyId, k.human, k.model, false);   // a credit from the owner's game carries no bone
             }
         }
 

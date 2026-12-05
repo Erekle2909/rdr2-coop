@@ -47,8 +47,10 @@ namespace RDR2Coop.Mod
         /// mission scripts do (DownState must keep a downed player down without fighting it each frame).</summary>
         public static int HandBackUntil;
         /// <summary>fakemission &lt;name|off&gt;: MissionProbe reports this story mission as running (it does not really
-        /// run, so a guest's attempts to end it are seen to fail: the 3-tries cap).</summary>
+        /// run, so a guest's attempts to end it are seen to fail: the 3-tries cap). fakemission done: the script
+        /// stops and the save is taken to have finished it, as a mission complete card needs.</summary>
         public static string FakeMission;
+        public static string FakeDone;
 
         public sealed class Snapshot
         {
@@ -160,9 +162,11 @@ namespace RDR2Coop.Mod
                         CoopScript.Log($"test bridge: handback {secs} s");
                     }
                     break;
-                case "fakemission":   // fakemission <script name|off>: counts as a running story mission here
-                    FakeMission = parts.Length >= 2 && !parts[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? parts[1] : null;
-                    CoopScript.Log($"test bridge: fakemission {FakeMission ?? "off"}");
+                case "fakemission":   // fakemission <script name|done|off>: running here, or finished
+                    if (parts.Length >= 2 && parts[1].Equals("done", StringComparison.OrdinalIgnoreCase)) { FakeDone = FakeMission; FakeMission = null; }
+                    else if (parts.Length >= 2 && !parts[1].Equals("off", StringComparison.OrdinalIgnoreCase)) { FakeMission = parts[1]; FakeDone = null; }
+                    else { FakeMission = null; FakeDone = null; }
+                    CoopScript.Log($"test bridge: fakemission {(FakeMission != null ? FakeMission : FakeDone != null ? "done " + FakeDone : "off")}");
                     break;
                 case "menu":   // menu <label start>: what Enter on that co-op menu row does
                     {
