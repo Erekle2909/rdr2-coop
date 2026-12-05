@@ -3,6 +3,18 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
+
+- Rejoining a friend no longer stops the mod: a guest who joined again right after a session could have the mod
+  stopped by the game while their own story was being put back. Nothing new is made in the world now while the
+  story swaps or a loading screen is up, and for two seconds after. The same holds for hosts on loading screens.
+- docs/COOP-DEFINITION.md: what co-op means for this fork (shoot together, finish missions together, be in
+  cutscenes together, both can start missions), with the tests behind each part.
+- Testing tools: the playtest bot guest can fight beside the player (off for players).
+- Development is paused for now. This release is meant to be a stable place to rest: the mod keeps working,
+  updates stay a player choice (F10 twice > More > Go back restores the previous version), and log sharing still
+  needs your Yes.
+
 ## 0.9.0-beta.26 (beta, 4 Dec 2026) - protocol 14
 
 - Story cutscenes no longer stop the mod: in a busy mission scene (Hosea's hunting mission, the talk before the
