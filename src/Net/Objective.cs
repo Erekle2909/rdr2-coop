@@ -72,6 +72,11 @@ namespace RDR2Coop.Net
         /// Only the lower half counts (MissionMap.Handle): what the mission itself passes to the game.</summary>
         public static bool LooksLikeMarker(long v) => MissionMap.Handle((ulong)v) != 0;
 
+        // These mission targets still guide another rider after Arthur reaches them.
+        public static bool KeepNearHost(string mission, int slot, bool attached) =>
+            (mission == "hunting1" && slot == 197 && !attached) ||
+            (mission == "winter2" && slot == 6294 && attached);
+
         /// <summary>The places to send: not the host's own wagon or horse (near the host), one of each place, at most Max.</summary>
         public static List<Vec3> Pick(IEnumerable<Vec3> markers, Vec3 host) => Pick(markers, host, null);
 

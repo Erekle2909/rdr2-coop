@@ -118,7 +118,7 @@ namespace RDR2Coop.Mod
             for (int at = 0; at < count; at += 16384)
                 if (ScriptMemory.Read(hash, first + at, _buf, at, Math.Min(16384, count - at)) <= 0) { Why(mission, "its statics couldn't be read"); return found; }
             var raw = new List<string>();
-            Vec3? regroupTarget = null;
+            Vec3? partyTarget = null;
             _onSomeone.Clear();
             foreach (var s in slots)
             {
@@ -131,15 +131,14 @@ namespace RDR2Coop.Mod
                 var position = CoopScript.ToNet(MAP.GET_BLIP_COORDS(b));
                 if (attached) _onSomeone.Add(position);
                 if (s.OffEntitiesOnly && attached) continue;   // an enemy's, a friend's or the wagon's marker
-                // Javier or the marked horse can already be beside Arthur while another rider is catching up.
-                if (attached && mission == "winter2" && s.Index == 6294) regroupTarget = position;
+                if (Objectives.KeepNearHost(mission, s.Index, attached)) partyTarget = position;
                 found.Add(position);
             }
             // What the slots hold, when it changes (a few times a mission): shows a slot that holds something the table
             // didn't expect, or a mission that keeps its markers elsewhere.
             string rawText = string.Join(" ", raw.Take(24)) + (raw.Count > 24 ? $" (+{raw.Count - 24})" : "");
             if (rawText != _raw) { _raw = rawText; CoopScript.Log($"objectives: {mission} slots: {(rawText.Length == 0 ? "all empty" : rawText)}, {found.Count} marker(s)"); }
-            return Objectives.Pick(found, CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())), regroupTarget);
+            return Objectives.Pick(found, CoopScript.ToNet(Peds.Position(PLAYER.PLAYER_PED_ID())), partyTarget);
         }
 
         // Testing: the mission's next step. On foot by a marked vehicle: into its driver's seat. Driving with a marked

@@ -3767,6 +3767,18 @@ static partial class NetTests
               && Objectives.Pick(nearCamp, host).Count == 0 && Objectives.Pick(Array.Empty<Vec3>(), host, javier).Count == 0,
               "the active winter2 regroup target stays on a distant guest's map beside Arthur and clears with its native marker");
 
+        var rocks = new Vec3(1517.4f, 1683.8f, 140.8f);
+        var rockMarkers = new[] { rocks };
+        var closeRider = new Vec3(rocks.X + 14f, rocks.Y, rocks.Z);
+        int huntingSlot = Objectives.Slots("hunting1").Single().Index;
+        Vec3? rockTarget = Objectives.KeepNearHost("hunting1", huntingSlot, false) ? rocks : (Vec3?)null;
+        Check(Objectives.Pick(rockMarkers, closeRider, rockTarget).SequenceEqual(rockMarkers)
+              && !Objectives.KeepNearHost("hunting1", huntingSlot, true)
+              && Objectives.Pick(Array.Empty<Vec3>(), closeRider, rockTarget).Count == 0,
+              "hunting1 keeps the active rocks waypoint near Arthur, filters attached markers, and clears a removed blip");
+        Check(Objectives.KeepNearHost("winter2", 6294, true) && !Objectives.KeepNearHost("winter2", 6294, false),
+              "winter2 continues to share only its attached regroup target beside the host");
+
         var goals = new System.Collections.Generic.List<Vec3> { new Vec3(-325.2f, 802f, 118f), new Vec3(10, 20, 30) };
         var back = Objectives.Decode(Objectives.Encode(goals));
         Check(back != null && back.Count == 2 && Math.Abs(back[0].X + 325.2f) < 0.06f && back[1].Z == 30, "notice round trip: " + Objectives.Encode(goals));
