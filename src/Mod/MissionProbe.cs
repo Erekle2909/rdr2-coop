@@ -198,13 +198,15 @@ namespace RDR2Coop.Mod
             return list;
         }
 
-        internal static bool TryMud3Record(out int row, out int record)
+        internal static bool TryMud3Record(out int row, out int record) =>
+            TryMarkerRecord(6, "mudtown3", out row, out record);
+
+        static bool TryMarkerRecord(int index, string name, out int row, out int record)
         {
-            const int mudtown3 = 6;
-            row = StoryMissionTable + 1 + StoryMissionSize * mudtown3;
+            row = StoryMissionTable + 1 + StoryMissionSize * index;
             record = 0;
-            if (!GlobalsOk || GInt(StoryMissionTable) <= mudtown3 ||
-                !string.Equals(GlobalText(row + 3, 32), "mudtown3", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!GlobalsOk || GInt(StoryMissionTable) <= index ||
+                !string.Equals(GlobalText(row + 3, 32), name, StringComparison.OrdinalIgnoreCase)) return false;
             record = GInt(row + 1);
             return record > 0 && record < 771;
         }
@@ -213,9 +215,12 @@ namespace RDR2Coop.Mod
         internal static bool UncleSpawnPending => (GInt(1572864 + 3) & 4096) != 0
             || SCRIPTS.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(MISC.GET_HASH_KEY("RESPAWN_DUMP_BODY")) > 0;
 
-        internal static bool UncleOffersMission(Net.Vec3 marker)
+        internal static bool UncleOffersMission(Net.Vec3 marker) => OffersMission(6, "mudtown3", marker);
+        internal static bool JavierOffersMission(Net.Vec3 marker) => OffersMission(5, "mudtown2", marker);
+
+        static bool OffersMission(int index, string name, Net.Vec3 marker)
         {
-            return TryMud3Record(out int row, out int record) && GInt(row + Net.MissionMarkers.MarkerField) != 0
+            return TryMarkerRecord(index, name, out int row, out int record) && GInt(row + Net.MissionMarkers.MarkerField) != 0
                 && GInt(MissionRecords + 1 + 7 * record + 1) != 5
                 && Net.Vec3.Distance(marker, CoopScript.ToNet(GVec(row + Net.MissionMarkers.StartField))) < 0.1f;
         }

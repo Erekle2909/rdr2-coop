@@ -38,7 +38,7 @@ namespace RDR2Coop.Mod
         public bool Asking => _offer.Guest != 0;
         public bool WaitingForUncleSpawn => Asking && _uncleOffer && MissionProbe.UncleSpawnPending;
         long _lastSay;
-        bool _moving, _uncleOffer;
+        bool _moving, _uncleOffer, _saloonOffer;
         readonly WakeConsent _wake = new WakeConsent();
         readonly ulong[] _introActor = new ulong[1];
         Vec3 _wakeSite;
@@ -96,6 +96,7 @@ namespace RDR2Coop.Mod
                 var marker = _offer.Marker;
                 byte guestId = _offer.Guest;
                 if (_uncleOffer && !MissionProbe.UncleOffersMission(marker)) { _offer.Clear(); return; }
+                if (_saloonOffer && !MissionProbe.JavierOffersMission(marker)) { _offer.Clear(); return; }
                 _offer.Clear();
                 if (_uncleOffer)
                 {
@@ -105,7 +106,7 @@ namespace RDR2Coop.Mod
                     _wakePrompt = _wakeActor = 0;
                     _lastActorCheck = now - 200;
                 }
-                GoTo(CoopScript.ToGame(marker), guest);
+                GoTo(CoopScript.ToGame(marker), guest, _saloonOffer);
                 return;
             }
             if (now - _lastSay > 2500)
@@ -113,6 +114,7 @@ namespace RDR2Coop.Mod
                 _lastSay = now;
                 Say(_uncleOffer
                     ? $"Co-op: {guest} is waiting at Uncle. Y to join them and wake Uncle for Polite Society, N to stay"
+                    : _saloonOffer ? $"Co-op: {guest} is at Javier's saloon. Y to join them at the entrance, N to stay"
                     : $"Co-op: {guest} is at one of your mission markers - Y to join them, N to stay");
             }
         }
@@ -175,6 +177,7 @@ namespace RDR2Coop.Mod
             if (!_offer.Open(from, guestPosition, _sent, CoopScript.ToNet(Game.Player.Character.Position), now)) return;
             _offerParty = partyId;
             _uncleOffer = MissionProbe.UncleOffersMission(_offer.Marker);
+            _saloonOffer = MissionProbe.JavierOffersMission(_offer.Marker);
             _lastSay = now - 2501;
             CoopScript.Log($"{link.NameOf(from)} asked us to the mission marker");
         }
@@ -279,7 +282,7 @@ namespace RDR2Coop.Mod
         }
 
         // Land at the agreed mission marker, horse and all, behind a fade.
-        void GoTo(Vector3 near, string name)
+        void GoTo(Vector3 near, string name, bool saloon)
         {
             var me = Game.Player.Character;
             int mover = RideDouble.Mover(me);
@@ -290,10 +293,19 @@ namespace RDR2Coop.Mod
             STREAMING.REQUEST_COLLISION_AT_COORD(at);
             ENTITY.SET_ENTITY_COORDS(mover, at, false, false, false, false);
             for (int i = 0; i < 60 && !ENTITY.HAS_COLLISION_LOADED_AROUND_ENTITY(mover); i++) Script.Yield();
-            if (LandingSpot.Land(mover, near, 0f, 0, "mission marker")) at = Peds.Position(mover);   // clear floor beside them, not on a wagon or table
+            // Story may have taken control while collision streamed around the marker.
+            bool canLand = !saloon || (CanOffer && !Cutscenes.Active && PLAYER.IS_PLAYER_CONTROL_ON(PLAYER.PLAYER_ID()));
+            bool doorway = saloon && canLand && mover == PLAYER.PLAYER_PED_ID()
+                && PED.IS_PED_ON_FOOT(mover) && MissionProbe.JavierOffersMission(CoopScript.ToNet(near))
+                && LandingSpot.Land(mover, CoopScript.ToGame(MarkerOffer.SaloonDoor), 0f, 0, "Javier's saloon entrance",
+                    preferred: MarkerOffer.SaloonDoor, accept: p => MarkerOffer.InSaloonDoor(CoopScript.ToNet(p)))
+                && MarkerOffer.InSaloonDoor(CoopScript.ToNet(Peds.Position(mover)));
+            if (canLand && !doorway) LandingSpot.Land(mover, near, 0f, 0, "mission marker");
+            at = Peds.Position(mover);
             CAM.DO_SCREEN_FADE_IN(600);
             _moving = false;
-            Say($"Co-op: joined {name} at the mission marker");
+            Say(saloon && canLand && !doorway ? $"Co-op: joined {name} at the marker. Enter Javier's saloon on foot."
+                : $"Co-op: joined {name} at the mission marker");
             CoopScript.Log($"moved to {name} at the mission marker {at}");
         }
 

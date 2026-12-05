@@ -41,9 +41,10 @@ namespace RDR2Coop.Mod
         }
 
         /// <summary>Moves `mover` to a clear spot round the host: true if one was found (else the mover stays put).</summary>
-        public static bool Land(int mover, Vector3 host, float heading, byte slot, string why, bool wide = false)
+        public static bool Land(int mover, Vector3 host, float heading, byte slot, string why, bool wide = false,
+            Vec3? preferred = null, System.Func<Vector3, bool> accept = null)
         {
-            var at = Near(host, heading, slot, mover, wide: wide);
+            var at = Near(host, heading, slot, mover, accept: accept, wide: wide, preferred: preferred);
             if (!at.HasValue) return false;
             ENTITY.SET_ENTITY_COORDS(mover, at.Value + new Vector3(0f, 0f, 0.5f), false, false, false, false);
             CoopScript.Log($"{why}: landed at {at.Value} ({at.Value.DistanceTo(host):0.0} m from the host)");

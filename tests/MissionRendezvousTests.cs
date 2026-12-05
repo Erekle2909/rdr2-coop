@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using RDR2Coop.Net;
 
 static class MissionRendezvousTests
@@ -61,6 +62,17 @@ static class MissionRendezvousTests
                 check(offer.Open(3, second, markers, away, 13220), "a guest can still invite the host to a different marker");
             }
         }
+
+        // The recorded rendezvous stopped outside Javier's on-foot trigger for 163 seconds.
+        var saloonLanding = new Vec3(-312.77097f, 800.84894f, 119.480576f);
+        var door = MarkerOffer.SaloonDoor;
+        var candidates = Landing.Candidates(door, 0, 0, false, door).Where(MarkerOffer.InSaloonDoor);
+        check(!MarkerOffer.InSaloonDoor(saloonLanding) && candidates.First().Equals(door),
+            "Javier's preferred landing is inside the doorway that the recorded marker landing missed");
+        check(MarkerOffer.InSaloonDoor(new Vec3(-307.3f, 798.5f, 118.8f))
+            && !MarkerOffer.InSaloonDoor(door + new Vec3(1.5f, 0, 0))
+            && !MarkerOffer.InSaloonDoor(door + new Vec3(0, 0, 2)),
+            "the on-foot entrance includes the recorded approach and excludes walls and the floor above");
 
         var wake = new WakeConsent();
         check(!wake.Press(true), "no Wake input before the host consents");

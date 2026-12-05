@@ -63,6 +63,18 @@ namespace RDR2Coop.Net
     public sealed class MarkerOffer
     {
         const int OfferMs = 12000;
+
+        // mudtown2_intro's on-foot start volume (f_422): center, yaw, and full box dimensions.
+        internal static readonly Vec3 SaloonDoor = new Vec3(-307.2292f, 796.5427f, 118.7948f);
+        internal static bool InSaloonDoor(Vec3 point)
+        {
+            const double yaw = 10.04827 * Math.PI / 180;
+            float dx = point.X - SaloonDoor.X, dy = point.Y - SaloonDoor.Y;
+            return Math.Abs(dx * Math.Cos(yaw) + dy * Math.Sin(yaw)) <= 2.225486 / 2
+                && Math.Abs(-dx * Math.Sin(yaw) + dy * Math.Cos(yaw)) <= 4.122518 / 2
+                && Math.Abs(point.Z - SaloonDoor.Z) <= 3.912962 / 2;
+        }
+
         public byte Guest { get; private set; }
         public Vec3 Marker { get; private set; }
         public bool Accepted { get; private set; }
