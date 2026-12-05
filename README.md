@@ -1,8 +1,10 @@
 # RDR2 Co-op (Erekle fork)
 
-> **Project status: paused indefinitely.** v0.9.0-beta.27 is the final planned release. The mod stays
-> available and keeps working as it does today. Why, and the technical barriers for anyone who wants to
-> continue: [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md). Forks and issues are welcome (GPL-3.0).
+> **Project status: limited development, indefinitely.** Development continues at my own pace, with no
+> promised dates. I do not answer players directly: share your logs when the mod asks, and report problems as
+> [GitHub issues](https://github.com/Erekle2909/rdr2-coop/issues). New versions appear on
+> [GitHub Releases](https://github.com/Erekle2909/rdr2-coop/releases); if the mod is installed, update from the
+> in-game menu (F10). Details and the technical barriers: [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md).
 
 **Play Red Dead Redemption 2's story mode with up to 3 friends.** Join the host's world and
 story missions: ride together, fight side by side, join mission parties and revive each other.
