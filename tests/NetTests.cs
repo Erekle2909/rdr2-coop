@@ -144,6 +144,10 @@ static partial class NetTests
         Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
+        Run("leash: armed only near the host, warns, slows, stops, lets go past 300 m", LeashZones);
+        Run("leash: the host's on/off setting lapses when the host goes quiet", LeashFromHost);
+        Run("ready: asked once per visit, counts answers, closes at 30 s, left and back asks again", ReadyHostRules);
+        Run("ready: a guest answers, resends until it arrives, keeps it for the mission", ReadyGuestRules);
         Run("ini: saved through a spare file, and still saved while another program reads it", IniSetFile);
         Run("script text: read to its slots, a short read stops at the end, outside is empty", ScriptTextBounds);
         Run("script recording: mudtown3b is never recorded (it crashed the game)", RecorderSkips);
@@ -5435,5 +5439,91 @@ static partial class NetTests
                   "and the log says why: " + log);
         }
         finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void LeashZones()
+    {
+        var l = new Leash();
+        Check(l.Tick(true, 250) == LeashZone.Free && !l.Armed, "never been close: free");
+        Check(l.Tick(true, 149) == LeashZone.Free && l.Armed, "close: armed");
+        Check(l.Tick(true, 150) == LeashZone.Warn, "warned at 150 m");
+        Check(l.Tick(true, 199) == LeashZone.Warn, "still only a warning at 199 m");
+        Check(l.Tick(true, 200) == LeashZone.Stop, "stopped at 200 m");
+        Check(l.Tick(true, 299) == LeashZone.Stop, "the host rode off: still held");
+        Check(l.Tick(true, 301) == LeashZone.Free && !l.Armed, "past 300 m: let go");
+        Check(l.Tick(true, 250) == LeashZone.Free, "not held again until back within 200 m");
+        l.Tick(true, 100);
+        Check(l.Tick(false, 190) == LeashZone.Free && !l.Armed, "off: let go");
+    }
+
+    static void LeashFromHost()
+    {
+        var s = new LeashSetting();
+        Check(!s.On(0), "nothing heard (an older host): off");
+        s.OnNotice(LeashSetting.Write(true), 1000);
+        Check(s.On(1000 + LeashSetting.StaleMs) && !s.On(1001 + LeashSetting.StaleMs), "lapses when the host goes quiet");
+        s.OnNotice("on later-field", 20000);
+        Check(s.On(20000), "fields a newer version adds are skipped");
+        s.OnNotice("rubbish", 20001);
+        Check(s.On(20001), "junk changes nothing");
+        s.OnNotice(LeashSetting.Write(false), 20002);
+        Check(!s.On(20002), "the host switched it off");
+        s.OnNotice(LeashSetting.Write(true), 30000);
+        s.Reset();
+        Check(!s.On(30000), "a new session hears nothing until the host says");
+    }
+
+    static void ReadyHostRules()
+    {
+        var two = new System.Collections.Generic.List<byte> { 2, 3 };
+        var h = new ReadyHost(10);
+        Check(h.Tick(61, true, false, two, 0) == null && !h.Open, "61 m off: not asked");
+        Check(h.Tick(60, true, false, two, 1000) == "ask 10 30 3 - -" && h.Open, "60 m: asked, 3 players");
+        Check(h.Tick(60, true, false, two, 1500) == null, "once a second");
+        h.OnAnswer(2, "yes 10", two);
+        h.OnAnswer(3, "yes 9", two);
+        h.OnAnswer(7, "yes 10", two);
+        Check(h.ReadyCount == 2, "old rounds and strangers don't count; the host does");
+        Check(h.Tick(60, true, false, two, 2000) == "ask 10 29 3 2 -", "who answered goes out");
+        h.OnAnswer(3, "no 10", two);
+        Check(h.Tick(60, true, false, two, 3000) == "end 10" && !h.Open, "everyone answered: over");
+        Check(h.Tick(60, true, false, two, 4000) == "end 10", "said twice");
+        Check(h.Tick(60, true, false, two, 60000) == null && !h.Open, "still in camp: not asked again");
+        h.Tick(101, true, false, two, 61000);
+        Check(h.Tick(50, true, false, two, 62000) == "ask 11 30 3 - -", "left and came back: asked again");
+        Check(h.Tick(101, true, false, two, 63000) == "cancel 11", "walked off: called off");
+
+        var t = new ReadyHost(1);
+        t.Tick(10, true, false, two, 0);
+        Check(t.Tick(10, true, false, two, ReadyHost.AskMs) == "end 1", "30 s: over");
+        var m = new ReadyHost(1);
+        m.Ask(0);
+        Check(m.Tick(float.MaxValue, true, false, two, 0) == "ask 1 30 3 - -", "from the menu, with no marker near");
+        Check(m.Tick(float.MaxValue, true, true, two, 1000) == "end 1", "the mission started: over");
+        Check(new ReadyHost(1).Tick(10, true, false, new System.Collections.Generic.List<byte>(), 0) == null, "nobody to ask");
+        Check(new ReadyHost(1).Tick(10, false, false, two, 0) == null, "the host is busy");
+    }
+
+    static void ReadyGuestRules()
+    {
+        var g = new ReadyGuest();
+        Check(!g.Reply(ReadyAnswer.Ready, 0), "nothing asked");
+        g.OnNotice("ask 5 30 3 - -", 1000);
+        Check(g.Asking(1000) && g.SecondsLeft(1000) == 30 && g.ReadyCount == 1 && g.Total == 3, "asked, the host counts");
+        Check(!g.Asking(1001 + ReadyGuest.StaleMs), "the host went quiet: the question goes");
+        g.OnNotice("ask 5 24 3 - -", 7000);
+        Check(g.Reply(ReadyAnswer.Out, 7000) && !g.Asking(7000), "answered");
+        Check(g.Tick(2, 7000) == "no 5" && g.Tick(2, 7500) == null && g.Tick(2, 8000) == "no 5", "resent each second");
+        g.OnNotice("ask 5 22 3 - 2", 8500);
+        Check(g.Tick(2, 9000) == null, "it arrived: no more");
+        g.OnNotice("end 5", 10000);
+        Check(g.Answer == ReadyAnswer.Out, "kept for the mission");
+        g.OnNotice("ask 6 30 3 - -", 20000);
+        Check(g.Answer == ReadyAnswer.None && g.Asking(20000), "a new round asks afresh");
+        g.Reply(ReadyAnswer.Ready, 20000);
+        g.OnNotice("cancel 6", 21000);
+        Check(g.Answer == ReadyAnswer.None, "called off: forgotten");
+        foreach (var junk in new[] { null, "", "ask", "ask x 30 3 - -", "end", "what 6" }) g.OnNotice(junk, 22000);
+        Check(!g.Asking(22000), "junk is ignored");
     }
 }

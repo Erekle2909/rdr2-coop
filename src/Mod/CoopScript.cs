@@ -113,6 +113,8 @@ namespace RDR2Coop.Mod
         MissionRecorder _missionRec;   // beta logs on: the memory of game scripts that start while we play, for mapping them (Net/MissionTape.cs)
         readonly MissionBlock _missionBlock = new MissionBlock();
         readonly MissionAssist _assist = new MissionAssist();
+        readonly MissionLeash _leash = new MissionLeash();   // in a story mission, movement away from the host is cut
+        readonly ReadyUp _ready = new ReadyUp();   // "are you coming?" before the host's mission
         readonly MissionCompanion _companions = new MissionCompanion();   // guests play the mission's companions on the host's screen
         readonly PosseCombat _posse = new PosseCombat();   // enemies share their fire between the players; posse difficulty (beta.20)
         readonly Chat _chat = new Chat();
@@ -272,6 +274,9 @@ namespace RDR2Coop.Mod
             ServerBrowser.Extras.Add(new MenuExtra(() => JobsAvailable ? "Posse bounty hunt" : null,
                 () => StartPosseJob(PosseJobKind.Bounty), help: () => "Bring in a wanted outlaw with your partners. A live bounty pays more."));
             ServerBrowser.Extras.Add(new MenuExtra(() => _emotes.MenuLabel(_link), () => _emotes.Open(), help: () => "Wave, tip your hat, point, clap and more. Your partners see it."));
+            ServerBrowser.Extras.Add(new MenuExtra(() => _link == null || !_link.IAmHost || !_party.IsHosting || MissionProbe.StoryMission || _posseTravel.Voting ? null : "Ask who's ready",
+                () => { _ready.Ask(_clock.ElapsedMilliseconds); Say("Co-op: asking who's ready"); },
+                help: () => "Asks everyone in the mission party if they're coming to your next mission (Y ready, N sit it out). It also asks by itself when you come near one of your mission markers; you can start any time."));
             // Not while we're in the host's story as a guest: our own story comes back through this version's leave.
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.SwitchLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.Switch(); }, MenuExtra.More, () => _updater?.SwitchHelp));
             ServerBrowser.Extras.Add(new MenuExtra(() => _hostWorld?.InHostStory == true ? null : _updater?.RcLabel, () => { if (_hostWorld?.InHostStory != true) _updater?.SwitchRc(); }, MenuExtra.More, () => _updater?.RcHelp));
@@ -552,6 +557,10 @@ namespace RDR2Coop.Mod
                 if (n.Kind == NoticeKind.Cutscene) { _cutscenes.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Pause) { PauseAll.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.SlowMo) { SlowMo.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Leash) { _leash.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Ready) { _ready.OnNotice(from, n.Text, _link, _party, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.Drunk) { if (Visuals.Stance) Drunk.OnNotice(from, n.Text, _clock.ElapsedMilliseconds); return; }
+                if (n.Kind == NoticeKind.MissionCard) { _cards.OnNotice(from, n.Text, _link, _party.IsMember, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Objective) { _objectives.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.ObjectiveText) { _objectives.OnTextNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
                 if (n.Kind == NoticeKind.Conversation) { _dialogue.OnNotice(from, n.Text, _link, _clock.ElapsedMilliseconds); return; }
@@ -695,6 +704,11 @@ namespace RDR2Coop.Mod
             _sharedPuppets = new int[0]; _sharedCopies = new int[0]; _sharedNames = new string[0];
             _cutscenes.Stop("session ended");
             _dialogue.Stop("session ended");
+            _leash.Clear();
+            _ready.Clear();
+            Drunk.Clear();
+            _cards.Clear();
+            PauseAll.Clear();   // a partner's pause must not outlive the session
             _mirror.Clear();
             ClearBubbleMirrors();
             _owned.Clear();   // migration loans: the mirrors' Clear already handed the peds back
@@ -1000,7 +1014,8 @@ namespace RDR2Coop.Mod
                                                                                 && !((kv.Value.Last.Flags & (StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0 && now - kv.Value.HeardMs < Authority.CutsceneAwayMs) };
             PlayerState? hostState = _remotes.TryGetValue(_link.HostId, out var hr) && hr.HasLast ? hr.Last : (PlayerState?)null;
             bool hostAvailable = hostState.HasValue && others.TryGetValue(_link.HostId, out var hostArea) && !hostArea.Away;
-            bool canFollow = hostAvailable && _party.CanFollow(_link.HostId);
+            bool sitOut = _ready.SitOut(hostState);   // said N to this mission: no scene following either
+            bool canFollow = hostAvailable && !sitOut && _party.CanFollow(_link.HostId);
             // A guest already following the scene keeps its cast when the mission moves the host.
             bool followTransition = canFollow && _party.FollowsTransition(hostState.Value, myPos, now);
             byte owner = followTransition ? _link.HostId : Authority.Pick(myId, myPos, _link.HostId, others, _owner == 0 ? myId : _owner);
@@ -1371,7 +1386,26 @@ namespace RDR2Coop.Mod
             _tackle.Tick(_link, me.Handle, puppets, now);
 
             Trace("tick: party");
-            _party.Tick(_link, TableGames.Busy || !hostAvailable ? null : hostState, now, followTransition);   // at a table: no fading or fetching us
+            // The ready check first: its Y/N answers and its "brought to the host" come before the party's own prompt.
+            bool readyFree = !MissionProbe.StoryMission && !MissionProbe.InMissionScene && !_down.IsDown && !Activities.Busy && !_posseTravel.Voting;
+            if (_link.IAmHost) _ready.HostTick(_link, _party, _assist.HostMarkers, readyFree, now);
+            else _ready.GuestTick(_link, _party, !_down.IsDown && !Activities.Busy && !TableGames.Busy, now);
+            _party.Tick(_link, TableGames.Busy || !hostAvailable ? null : hostState, now, sitOut, _ready.Asking(now) || _posseTravel.Voting, followTransition);   // at a table: no fading or fetching us; one Y/N question at a time
+            _cards.HostTick(_link, _party, _missionProbe.Running, now);   // after the party's tick: the last payment is counted
+            // The mission leash: the host's setting to the party, and our own stop round them in their mission.
+            bool hostUnavailable = hostState.HasValue && (hostState.Value.Flags & (StateFlags.Dead | StateFlags.InCutscene | StateFlags.ScreenFaded)) != 0;
+            bool vehiclePassenger = false;
+            if (PED.IS_PED_IN_ANY_VEHICLE(me.Handle, false))
+            {
+                int veh = PED.GET_VEHICLE_PED_IS_IN(me.Handle, false);
+                vehiclePassenger = VEHICLE.GET_PED_IN_VEHICLE_SEAT(veh, -1) != me.Handle;
+            }
+            bool leashSuspended = _down.IsDown || me.IsDead || hostUnavailable
+                || PED.IS_PED_FALLING(me.Handle) || PED.IS_PED_RAGDOLL(me.Handle) || PED.IS_PED_CLIMBING(me.Handle) || PED.IS_PED_SWIMMING(me.Handle)
+                || PED.IS_PED_IN_ANY_TRAIN(me.Handle) || vehiclePassenger || RideDouble.With != 0
+                || Activities.Busy || TableGames.Busy || HostWorld.Swapping || MissionProbe.InMissionScene || Cutscenes.Playing || _party.Blacked;
+            if (_link.IAmHost) _leash.HostTick(_link, _party.IsHosting, now);
+            else _leash.GuestTick(_link, hostState, _party.IsMember, sitOut, leashSuspended, now);
             Trace("tick: cutscenes");
             if (_link.IAmHost) _cutscenes.HostTick(_link, _owned, _missionProbe.Running ?? _missionProbe.Intro ?? MissionProbe.TestMission, _party.IsHosting, now);
             else
@@ -1816,7 +1850,9 @@ namespace RDR2Coop.Mod
             if (_emotes.OnKey(e.KeyCode)) return;
             if (e.KeyCode == _travelKey) { _travelPending = true; return; }
             if (_followWaypointKey != Keys.None && e.KeyCode == _followWaypointKey) { _waypoints.ToggleFollow(_link); return; }
-            if (_posseTravel.OnKey(e.KeyCode, _link, TravelBlocked, _clock.ElapsedMilliseconds)) return;
+            if (!Activities.Busy && _ready.OnKey(e.KeyCode, _party, _clock.ElapsedMilliseconds)) return;   // the mission ready question's Y/N goes first
+            if (_posseTravel.OnKey(e.KeyCode, _link, TravelBlocked, _clock.ElapsedMilliseconds)) return;   // then the posse rest/travel vote's
+            if (_posseTravel.Voting && (e.KeyCode == Keys.Y || e.KeyCode == Keys.N)) return;   // the vote owns Y/N even when it won't take this answer
             if (e.KeyCode == _nemesisKey && _enrage.RequestList(_link)) { Say($"Co-op: asking {_link.NameOf(_link.HostId)}'s enRage about your nemeses"); return; }
             if (e.KeyCode == _reviveKey) { HandleSupportInteraction(); return; }
             if (_ride.OnKey(e.KeyCode)) return;
@@ -2084,7 +2120,8 @@ namespace RDR2Coop.Mod
 
         bool TravelBlocked => _jobs.Book.Active || _down.IsDown || HostWorld.Swapping || Cutscenes.Active || MissionProbe.StoryMission
             || MissionProbe.InMissionScene || Activities.Busy || TableGames.Busy || Chat.Typing || PickList.IsOpen
-            || _party.Asking || _assist.Asking || (_logs?.Asking ?? false);
+            || _party.Asking || _assist.Asking || (_logs?.Asking ?? false)
+            || _ready.Asking(_clock.ElapsedMilliseconds) || _ready.HostAsking;   // never two Y/N questions at once
 
         void ToggleSharedLaw()
         {

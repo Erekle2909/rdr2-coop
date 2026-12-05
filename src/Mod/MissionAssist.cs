@@ -114,6 +114,8 @@ namespace RDR2Coop.Mod
             Say($"Co-op: you're at {link.NameOf(link.HostId)}'s mission marker - {link.NameOf(link.HostId)} can press Y to join you");
         }
 
+        public IList<Objective> HostMarkers => _sent;
+
         public void OnObjectives(byte from, List<Objective> list, ServerLink link)
         {
             if (from != link.HostId || link.IAmHost || !Sync.Markers) return;

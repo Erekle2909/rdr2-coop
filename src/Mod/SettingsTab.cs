@@ -33,6 +33,8 @@ namespace RDR2Coop.Mod
             T("Gameplay", "FriendlyFire", "Friendly fire", "Partners can shoot and hurt each other (both players need it on).", false, null),
             T("Gameplay", "Markers", "Host's mission markers on my map", "Where the host's story missions start.", true, null),
             T("Gameplay", "MissionSteps", "Call the host to a mission marker", "In a mission party, a guest at a marker can call the host over.", true, null),
+            T("Gameplay", "MissionLeash", "Keep guests near in missions", "In the host's story missions, guests can't go more than about 200 m from the host. Set it on the host.", true, null),
+            T("Gameplay", "ReadyCheck", "Ready check before missions", "When you host and get near one of your mission markers, guests are asked if they're coming. You can start anyway.", true, null),
             T("Gameplay", "Cutscenes", "See the host's cutscenes", "In a mission party, guests see the host's story cutscenes (Off: a black screen while the host watches).", true, null),
             T("Gameplay", "MissionDialogue", "Hear the host's mission dialogue", "In a mission party, guests hear the talk on the way and during the mission.", true, null),
             T("Gameplay", "Explosions", "Shared explosions and fire", "Dynamite and fire reach everyone's game.", true, null),
