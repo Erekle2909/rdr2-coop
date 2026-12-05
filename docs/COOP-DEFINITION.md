@@ -178,7 +178,7 @@ Everything else is automated (bots, dev bridge, log scans). The owner is called 
 1. **In-game sessions of about 30 minutes**: play one or two missions as host with the bot guest beside you
    (`tools/playtest.py`); tap F8 when something looks wrong. One session per pillar milestone.
 2. **Release approvals**: every release is published only after the owner's explicit OK.
-3. **Real second-player tests**: about once a week, one session with a real partner from Discord, because a bot
+3. **Real second-player tests**: about once a week, one session with a real second player, because a bot
    can't see the guest's screen (cutscenes, NPCs seen by the guest, objective text). Both logs upload on their own.
 
 ## How a pillar moves forward

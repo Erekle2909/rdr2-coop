@@ -1,5 +1,9 @@
 # RDR2 Co-op (Erekle fork)
 
+> **Project status: paused indefinitely.** v0.9.0-beta.27 is the final planned release. The mod stays
+> available and keeps working as it does today. Why, and the technical barriers for anyone who wants to
+> continue: [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md). Forks and issues are welcome (GPL-3.0).
+
 **Play Red Dead Redemption 2's story mode with up to 3 friends.** Join the host's world and
 story missions: ride together, fight side by side, join mission parties and revive each other.
 Unofficial mod, early beta. Built on ScriptHookRDR2DotNet V2, so it runs alongside other
@@ -12,7 +16,7 @@ script mods such as enRage.
 
 > **Not familiar with GitHub?** Use the **[One-Click Download & Visual Setup Page](https://erekle2909.github.io/rdr2-coop/)** instead (direct Windows download + Host/Friend & Playit/Tailscale tabs).
 
-> **Enjoying the mod?** It is and will stay free. If you would like to say thanks, you can [support it on Patreon](https://patreon.com/ErekleTheThird). It keeps me working on it and helps fund an online relay later, so nobody needs extra tools to play together.
+> **Enjoying the mod?** It is and will stay free. If you would like to say thanks, you can [support it on Patreon](https://patreon.com/ErekleTheThird).
 
 ![Two players at a camp: the host and a second player, with their name over them](art/screenshots/coop-partner.jpg)
 
@@ -42,8 +46,6 @@ Full list: [CHANGELOG.md](CHANGELOG.md). How the fork differs from upstream and 
 
 Something wrong? [Open an issue](https://github.com/Erekle2909/rdr2-coop/issues) with
 `scripts/RDR2Coop.log` from your game folder (F10 > More > "Save logs to the Desktop" zips it for you).
-
-**Community Discord:** setup help and finding a posse: https://discord.gg/tYCKrxd7au
 
 ## Credits
 Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coop)
@@ -157,8 +159,6 @@ Solo test: start the game as host, then
 `tools/FakePlayer.cs`). Insert reloads scripts in-game.
 
 ## Help, ideas, bugs
-[Community Discord](https://discord.gg/tYCKrxd7au) for setup help, finding players and ideas.
-
 [Issues](https://github.com/Erekle2909/rdr2-coop/issues), with `scripts/RDR2Coop.log` from your game folder (and `RDR2Coop.Host.log` + `RDR2Coop.Core.log` if the mod didn't start).
 
 ## Licence
