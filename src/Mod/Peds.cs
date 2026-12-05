@@ -46,13 +46,17 @@ namespace RDR2Coop.Mod
         // entities like the game's own script peds, so MirrorWorld's hiding of a guest's own script people must skip them.
         public static readonly HashSet<int> Ours = new HashSet<int>();
 
+        // Closed while the guest's story swaps or a loading screen is up (src/Net/WorldGate.cs): CREATE_PED threw then and
+        // aborted the script. CoopScript feeds it once a tick; every ped, vehicle and train the mod makes asks it first.
+        public static readonly WorldGate Gate = new WorldGate();
+
         public static int Spawn(uint model, Vector3 at, float heading) => SpawnInternal(model, at, heading, true);
 
         public static int TrySpawn(uint model, Vector3 at, float heading) => SpawnInternal(model, at, heading, false);
 
         static int SpawnInternal(uint model, Vector3 at, float heading, bool blocking)
         {
-            if (!STREAMING.IS_MODEL_A_PED(model)) return 0;
+            if (!Gate.Open || !STREAMING.IS_MODEL_A_PED(model)) return 0;
             if (!(blocking ? Load(model) : TryLoad(model))) return 0;
             int ped = PED.CREATE_PED(model, at, heading, false, false, false, false);
             STREAMING.SET_MODEL_AS_NO_LONGER_NEEDED(model);
