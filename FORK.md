@@ -37,6 +37,9 @@ the only places the fork goes its own way.
 - `NoticeKind.Pause = 32` and `NoticeKind.SlowMo = 33` (a pause pauses everyone, shared slow motion, ported
   from upstream 0.9.1-beta.1). Upstream sends them as 28 and 27, which are HorseStow and Campfire here, so an
   upstream player's pause or slow motion doesn't reach this fork's players and the other way round.
+- `NoticeKind.Leash = 201`, `Ready = 202`, `MissionCard = 203`, `Drunk = 204` and `PoseFlags.Reloading = 32768`
+  come from enzoCayetano's fork, which numbers its own notices from 200 up (200 was its old slow motion and is
+  never reused) and its pose flags from the top bit down, so neither fork collides with the other or upstream.
 - `PoseFlags.FriendlyFire = 512` advertises the setting. Friendly fire applies only when both
   players have it on.
 - The protocol is still 14. Upstream 0.9.0-beta.8.7 players can join, and the newer features

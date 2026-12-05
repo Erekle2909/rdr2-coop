@@ -1,9 +1,10 @@
 // A stand-in second player for solo tests through the relay server.
-//   mono build/FakePlayer.exe <server> <port> <password> partner [walk|run|ride|park|park-stay|shoot|shoot-people|passenger|stance|aim|train|double|carry] [model]
+//   mono build/FakePlayer.exe <server> <port> <password> partner [walk|run|ride|park|park-stay|shoot|shoot-people|passenger|stance|reload|drunk|aim|train|double|carry] [model]
 //   mono build/FakePlayer.exe <server> <port> <password> owner
 //   mono build/FakePlayer.exe <server> <port> <password> partner passenger record <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner replay <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner party
+//   mono build/FakePlayer.exe <server> <port> <password> owner card   (a mission complete card every 30 s)
 //   mono build/FakePlayer.exe <server> <port> <password> owner down
 //   mono build/FakePlayer.exe <server> <port> <password> partner downed
 //   mono build/FakePlayer.exe <server> <port> <password> partner activity
@@ -27,6 +28,9 @@
 //   mono build/FakePlayer.exe <server> <port> <password> partner emotes
 // emotes: an emote from the mod's emote menu every 6 s, in turn (tools/EmoteMode.cs): one round standing
 //   3 m from you, the next walking round you. It prints each, and the emotes your game sends.
+// slowmo: a 20 s cycle of shared slow motion, x0.35 from 5 s to 9 s (tools/SlowMoMode.cs): even cycles
+//   send the end, odd ones go silent like a game that crashed while slow. Prints on, off or gone silent.
+//   mono build/FakePlayer.exe <server> <port> <password> partner slowmo
 //   mono build/FakePlayer.exe <server> <port> <password> partner|owner blast
 // blast: every 5 s sets off dynamite (every third a fire bottle) at one spot, 15 m east
 //   of where you stand when the first goes off. As partner (it walks round you; your
@@ -144,6 +148,10 @@
 //   "aim" holds a revolver and repeats 16 s: 6 s standing still aiming at you, 6 s walking the
 //   circle aiming at a point 30 m north of you, a shot every 1.5 s through both
 //   (flash and bang only: no bullets), then 4 s with the gun down.
+//   "reload" holds a revolver and repeats 12 s: fires three shots at a point north, then reloads (its
+//   stand-in should stop and play the reload once), then walks, then stands aiming north and reloads.
+//   "drunk" sends its drunkenness as a notice: sober 10 s, 127 for 15 s, 255 for 15 s, then 20 s
+//   silent (its stand-in should sway, and be sober 15 s into the silence).
 //   "weapons" walks the circle holding a dozen weapons in turn, 12 s each, aiming north for the last 5 s of each gun
 //   (WeaponsMode below): its stand-in's hand should change once per weapon, never cycle.
 // park: tests their horse waiting where they leave it (ParkTest below); park-stay
@@ -280,13 +288,24 @@ static class FakePlayer
         int dlgS = dialogue && args.Length > 7 ? int.Parse(args[7]) : 16, dlgFirst = dialogue && args.Length > 8 ? int.Parse(args[8]) : 0;
         bool dlgSent = false; long lastDlg = 0;
         bool objective = owner && mode == "objective";
+        bool leash = owner && mode == "leash";
+        bool cardMode = owner && mode == "card";   // sends a mission complete card to the party every 30 s, three times each
+        long lastCard = -30000, nextCardAt = 0;
+        int cardLeft = 0;
+        string cardText = null;
+        uint cardId = 0;
+        bool ready = owner && mode == "ready";
+        bool readyGuest = !owner && mode == "ready";
+        string readyAnswer = !owner && mode == "ready" && args.Length > 5 ? args[5] : "yes";
+        long lastLeash = 0, lastReadyAsk = 0;
+        bool readyMission = false;
         var shortObjectives = objective && objectiveTextRequested ? new HostObjectiveText() : null;
         bool gauntlet = owner && mode == "gauntlet";
         bool crowd = owner && mode == "crowd";   // owner crowd: 13 people walk round you and a coach, nobody hostile (spawn pacing)
         long lastObj = 0; string objSent = null; Vec3? objAt = null;
         bool appearance = owner && mode == "appearance";
         long lastAppearance = -2000;
-        bool party = owner && args.Length > 4 && (args[4] == "party" || markers || quiet || cutscene || dialogue || objective || appearance);
+        bool party = owner && args.Length > 4 && (args[4] == "party" || args[4] == "card" || markers || quiet || cutscene || dialogue || objective || leash || ready || appearance);   // markers: the party without the cycle
         byte gauntletGuest = 0; Vec3? gauntletGuestPos = null; long gauntletStart = -1;
         int gauntletStageDone = 0; bool gauntletDlgSent = false, gauntletCutSent = false, gauntletObjCleared = false, gauntletRewardSent = false;
         var gauntletMembers = new List<byte>();
@@ -409,6 +428,18 @@ static class FakePlayer
                 return;
             }
             if (n.Kind == NoticeKind.Emote) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} player {from} emotes: {EmoteList.NameOf(n.Text)}"); return; }
+            if (readyGuest && n.Kind == NoticeKind.Ready)
+            {
+                var f = n.Text.Split(' ');
+                if (f[0] == "ask" && f.Length > 1)
+                {
+                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} ready check from player {from}: {n.Text}");
+                    if (readyAnswer != "silent") link.SendNotice(from, NoticeKind.Ready, (readyAnswer == "no" ? "no " : "yes ") + f[1]);
+                }
+                return;
+            }
+            if (ready && n.Kind == NoticeKind.Ready) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} answer from player {from}: {n.Text}"); return; }
+            if (n.Kind == NoticeKind.Leash) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} leash from player {from}: {n.Text}"); return; }
             if (n.Kind == NoticeKind.Contest && mode == "contest") { ContestMode.Heard(link, from, n.Text, clock.ElapsedMilliseconds); return; }
             if (n.Kind == NoticeKind.Table && mode == "tables") { TableMode.Heard(link, from, n.Text, clock.ElapsedMilliseconds); return; }
             if (n.Kind == NoticeKind.Door && mode != "doors") return;   // the area owner's door list comes every 3 s, near a door or not
@@ -562,6 +593,8 @@ static class FakePlayer
         Vec3? anchor = null, waypointBase = null;
         var park = mode.StartsWith("park") ? new ParkTest(mode == "park-stay") : null;
         string stancePhase = "", waypoint = null;
+        string drunkSent = ""; long drunkSentMs = 0;
+        long reloadShotAt = 0; byte reloadShots = 0;
         long lastWaypointSent = 0;
         long lastBlast = 0; int blasts = 0; Vec3? blastAt = null;
         long lastScore = 0; int scoreRounds = 0;
@@ -618,6 +651,39 @@ static class FakePlayer
                 if (other != 0 && now - hwLastSums > WorldShare.SumsEveryMs) { hwLastSums = now; foreach (var l in WorldShare.Sums(1, hwWorld)) link.SendNotice(other, NoticeKind.WorldShare, l); }
                 if (now > hwEnd) { Console.WriteLine($"{DateTime.Now:HH:mm:ss} host world: time's up, leaving"); return 0; }
             }
+            if (cardMode && link.IAmHost && link.State == LinkState.Connected)
+            {
+                if (cardLeft > 0 && now >= nextCardAt)
+                {
+                    link.SendNotice(Protocol.Broadcast, NoticeKind.MissionCard, cardText);
+                    cardLeft--;
+                    nextCardAt = now + 800;
+                }
+                else if (cardLeft == 0 && now - lastCard >= 30000)
+                {
+                    lastCard = now;
+                    cardId++;
+                    cardText = new MissionCard { Id = cardId, Seconds = 754, Cents = 7500, Kills = 8, Heads = 3, Honor = 1 }.Write();
+                    cardLeft = 3;
+                    nextCardAt = 0;
+                    Console.WriteLine($"{DateTime.Now:HH:mm:ss} card: {cardText} (three times)");
+                }
+            }
+            if (leash && link.IAmHost && link.State == LinkState.Connected && now - lastLeash > 3000)
+            {
+                lastLeash = now;
+                link.SendNotice(Protocol.Broadcast, NoticeKind.Leash, "on");
+            }
+            if (ready && link.IAmHost && link.State == LinkState.Connected && partyStart >= 0)
+            {
+                long t = (now - partyStart) % 60000;
+                readyMission = t >= 30000;
+                if (!readyMission && now - lastReadyAsk > 1000)
+                {
+                    lastReadyAsk = now;
+                    link.SendNotice(Protocol.Broadcast, NoticeKind.Ready, $"ask 7 {(int)((30000 - t) / 1000)} 3 - -");
+                }
+            }
             if (justResumed)   // after that Poll: a drop or a host change only shows once the backlog is read
             {
                 justResumed = false;
@@ -636,6 +702,7 @@ static class FakePlayer
                     var a = anchor ?? centre;
                     s.Position = new Vec3(a.X + 8, a.Y, a.Z);
                     s.Heading = 270;
+                    if ((leash || readyMission) && link.IAmHost) s.Flags |= StateFlags.InMission;
                     if (wagonRide && wagonAt.HasValue) { s.Position = wagonAt.Value; s.VehicleId = 100; s.VehicleOwner = link.MyId; s.Seat = -1; }
                     if (gauntlet && gauntletGuest != 0 && gauntletGuestPos.HasValue && link.IAmHost)
                     {
@@ -875,6 +942,7 @@ static class FakePlayer
                         }
                     }
                     if (mode == "emotes" && otherState != null) EmoteMode.Tick(link, ref s, centre, now);
+                    if (mode == "slowmo") SlowMoMode.Tick(link, now);
                     if (mode == "downed")
                     {
                         if (downAt == null && otherState != null) downAt = new Vec3(centre.X + 3, centre.Y, centre.Z);
@@ -904,6 +972,45 @@ static class FakePlayer
                         s.Pose = pose;
                         s.Position = s.Position + new Vec3(0, 0, up);
                         if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} stance: {phase}"); }
+                    }
+                    if (mode == "reload")
+                    {
+                        long t = now % 12000;
+                        s.Weapon = ToolUtil.Joaat("weapon_revolver_cattleman");
+                        bool aim = t >= 7000;   // aiming for 2 s, then a reload with the gun already up
+                        bool shoot = t >= 1000 && t < 2800;   // three shots first, then the reload: how a revolver is emptied
+                        s.Pose = (t >= 3000 && t < 5500) || t >= 9000 ? PoseFlags.Reloading : PoseFlags.None;
+                        if (aim || shoot)
+                        {
+                            s.Pose |= PoseFlags.Aiming;
+                            s.AimAt = new Vec3(centre.X, centre.Y + 30, centre.Z + 1);
+                            speed = 0f;
+                        }
+                        if (shoot && now - reloadShotAt >= 600)
+                        {
+                            reloadShotAt = now;
+                            s.Shots = ++reloadShots;
+                        }
+                        string phase = t >= 9000 ? "standing, aiming north, reloading"
+                                     : aim ? "standing, aiming north"
+                                     : shoot ? "firing at a point north (" + reloadShots % 256 + " shots sent)"
+                                     : t < 3000 ? "walking"
+                                     : t < 5500 ? "reloading after the shots: it should stop and play the reload"
+                                     : "walking again";
+                        if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} reload: {phase} (weapon {s.Weapon:X8}, pose {s.Pose})"); }
+                    }
+                    if (mode == "drunk")
+                    {
+                        long t = now % 60000;
+                        string want = t < 10000 ? "0" : t < 25000 ? "127" : t < 40000 ? "255" : null;   // null: the silent 20 s
+                        string phase = want == null ? "silent (it should be sober 15 s in)" : want == "0" ? "sober" : "drunk " + want;
+                        if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} drunk: {phase}"); }
+                        if (want != null && (want != drunkSent || now - drunkSentMs > 5000))
+                        {
+                            drunkSent = want;
+                            drunkSentMs = now;
+                            link.SendNotice(Protocol.Broadcast, NoticeKind.Drunk, want);
+                        }
                     }
                     if (mode == "weapons")
                     {
@@ -1031,7 +1138,7 @@ static class FakePlayer
                         s.Seat = 0;
                         s.Position = centre;
                     }
-                    else if (mode == "ride")
+                    else if (mode == "ride" || (mode == "reload" && args.Contains("mounted")))   // "reload mounted": the same round in the saddle
                     {
                         s.Flags = StateFlags.Mounted;
                         s.MountModel = horseModel;

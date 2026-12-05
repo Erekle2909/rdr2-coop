@@ -53,6 +53,7 @@ Based on [BigCheeseThe3st/rdr2-coop](https://github.com/BigCheeseThe3st/rdr2-coo
 original mod to its author; this fork isn't made or supported by them, so please
 report its problems here, not upstream.
 
+- **Thanks to [enzoCayetano](https://github.com/enzoCayetano/rdr2-coop)**, whose fork of this one gave back the mission ready check, the mission leash, the mission complete card, partners' reloads and drunkenness, and the weapon wheel staying out of shared slow motion (see CHANGELOG.md).
 - **Huge shout-out to [@RAZORRZR0](https://github.com/RAZORRZR0)** ([PR #4](https://github.com/Erekle2909/rdr2-coop/pull/4)) for designing and building direct CGNAT UDP hole punching (`src/Net/Punch.cs`), `:`-free address entry for in-game keyboards, password-box address guards, and the 20-second no-answer check — letting most CGNAT and double-NAT groups connect directly with zero extra software.
 
 ## Download

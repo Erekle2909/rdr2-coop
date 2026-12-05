@@ -41,6 +41,10 @@ namespace RDR2Coop.Mod
             if (!Visuals.Aiming) return;
             s.Shots = _shots;
             if (s.Weapon == 0) return;   // aiming empty-handed only picks someone to talk to
+            // The gun is being reloaded: their stand-in plays the reload (Puppet.ShowReload). Sent while
+            // not aiming too, since a reload usually happens with the gun down.
+            int ped = PLAYER.PLAYER_PED_ID();
+            if (ped != 0 && WEAPON.IS_WEAPON_A_GUN(s.Weapon) && PED.IS_PED_RELOADING(ped)) s.Pose |= PoseFlags.Reloading;
             int player = Game.Player.Handle;
             bool locked = PLAYER.IS_PLAYER_TARGETTING_ANYTHING(player);
             if (!locked && !PLAYER.IS_PLAYER_FREE_AIMING(player)) return;
@@ -180,6 +184,23 @@ namespace RDR2Coop.Mod
             if (!_mountAiming) return;
             _mountAiming = false;
             if (Peds.Exists(ped)) TASK.CLEAR_PED_SECONDARY_TASK(ped);
+        }
+
+        // For their reload (Puppet.ShowReload): the gun is raised by one order that then stays, since a new order
+        // cuts the reload short. Taken over by OnFoot, Steer or Mounted once the reload is done.
+        public void RaiseForReload(int ped, PlayerState s, bool mounted)
+        {
+            bool up = !mounted && _aiming && _still;   // it stands aiming already
+            PED.SET_PED_CONFIG_FLAG(ped, 13, false);   // PCF_ForcedAim would keep the arm out
+            PED.SET_PED_USING_ACTION_MODE(ped, false, -1, "DEFAULT_ACTION");
+            _aiming = _still = false;
+            _aimedEntity = 0;
+            _mountAiming = mounted;   // Mounted then ends this order, or renews it
+            _mountRenewMs = 0;
+            if (up) return;
+            var at = (s.Pose & PoseFlags.Aiming) != 0 && Vec3.Distance(CoopScript.ToNet(Peds.Position(ped)), s.AimAt) >= 1f
+                ? CoopScript.ToGame(s.AimAt) : Gunfire.HipFireTarget(s.Position, s.Heading);
+            TASK.TASK_AIM_GUN_AT_COORD(ped, at, mounted ? ReloadCue.PlayMs : -1, !mounted, false);
         }
 
         bool Stop(int ped, ref long lastTaskMs)

@@ -27,7 +27,7 @@ namespace RDR2Coop.Mod
         }
 
         // Kills raises this for every kill our game credits; ours are the ones with our id.
-        static void OnKill(byte player, bool human, uint model)
+        static void OnKill(byte player, bool human, uint model, bool head)
         {
             try
             {

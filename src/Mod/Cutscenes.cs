@@ -256,17 +256,7 @@ namespace RDR2Coop.Mod
             return true;
         }
 
-        static string Text(ulong[] mem, int at, int slots)
-        {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < slots * 8; i++)
-            {
-                byte b = (byte)(mem[at + i / 8] >> (8 * (i % 8)));
-                if (b == 0) break;
-                sb.Append((char)b);
-            }
-            return sb.ToString();
-        }
+        static string Text(ulong[] mem, int at, int slots) => ScriptText.Read(mem, at, slots);
 
         void ResetGuestRun()
         {

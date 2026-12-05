@@ -43,6 +43,7 @@ namespace RDR2Coop.Mod
         readonly Dictionary<uint, string> _names = new Dictionary<uint, string>();
         HashSet<uint> _baseline;
         readonly uint[] _ids = new uint[1024], _hashes = new uint[1024];
+        readonly HashSet<uint> _skipSaid = new HashSet<uint>();
         long _bytes, _lastScanMs, _lastPosMs;
         bool _saidOff, _full;
 
@@ -157,6 +158,11 @@ namespace RDR2Coop.Mod
 
         void Begin(long now, uint hash)
         {
+            if (_names.TryGetValue(hash, out var skip) && !MissionTape.Recordable(skip))
+            {
+                if (_skipSaid.Add(hash)) CoopScript.Log($"script recording: {skip} is never recorded (recording it crashed the game, #99)");
+                return;
+            }
             int count = Count(hash, out int size, out int sp);
             if (count <= 0 || !ReadAll(hash, count)) return;   // gone already, or a loader older than 0.9.0-beta.8.4
             string name = _names.TryGetValue(hash, out var known) ? known : "?";

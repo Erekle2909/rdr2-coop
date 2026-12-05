@@ -25,7 +25,7 @@ namespace RDR2Coop.Net
             {
                 case NoSaves: return "Co-op: no saved game found yet, so the host's story stays off to keep your progress safe. Save once, then restart the game.";
                 case ManyProfiles: return "Co-op: more than one save profile is in use, so the host's story stays off to keep your saves safe. You still play together.";
-                default: return "Co-op: your copy keeps its saves outside Documents\\Rockstar Games, so the host's story stays off to keep them safe. You still play together.";
+                default: return "Co-op: your saves weren't found, so the host's story stays off to keep them safe. Set SaveFolder in RDR2Coop.ini. You still play together.";
             }
         }
         /// <summary>The profile the running game writes to, in Documents\Rockstar Games\Red Dead Redemption 2\Profiles:
@@ -50,6 +50,29 @@ namespace RDR2Coop.Net
             var since = dirs.Where(x => x.t >= startedUtc).ToList();
             if (since.Count > 1) { missing = ManyProfiles; log = "more than one profile written since the game started: not sure which is yours"; return null; }
             return (since.Count == 1 ? since[0] : dirs[0]).d;
+        }
+
+        /// <summary>The folder holding the guest's saves when they aren't in Documents (a moved Documents folder, OneDrive,
+        /// a save folder set elsewhere): the one written since the game started, else the only one. Several candidates
+        /// with no clear winner is no answer: guarding the wrong folder would let the host's world write over the real
+        /// saves. null and why (missing, log) otherwise. Pure file work, tested on temporary folders.</summary>
+        public static string PickElsewhere(IList<string> folders, DateTime startedUtc, out string missing, out string log)
+        {
+            missing = NoFolder; log = null;
+            if (folders == null || folders.Count == 0) return null;
+            var dirs = folders
+                       .GroupBy(d => Path.GetFullPath(d).TrimEnd('\\', '/'), StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+                       .Where(Directory.Exists)
+                       .Select(d => (d, saves: Saves(d).ToList())).Where(x => x.saves.Count > 0)
+                       .Select(x => (x.d, t: x.saves.Max(f => File.GetLastWriteTimeUtc(f)))).OrderByDescending(x => x.t).ToList();
+            if (dirs.Count == 0) { missing = NoSaves; log = "no folder with a save (SRDR3...) found"; return null; }
+            if (dirs.Count == 1) return dirs[0].d;
+            var since = dirs.Where(x => x.t >= startedUtc).ToList();
+            if (since.Count == 1) return since[0].d;
+            missing = ManyProfiles;
+            log = since.Count > 1 ? "more than one save folder written since the game started: not sure which is yours"
+                                  : $"{dirs.Count} save folders and none written since the game started: not sure which is yours";
+            return null;
         }
 
         public readonly string Profile, Backup;   // the game's profile folder; this join's backup folder

@@ -637,19 +637,50 @@ namespace RDR2Coop.Mod
         }
 
         // The profile the running game writes to: newest save written since the game started, else the newest at all.
+        // [Gameplay] SaveFolder: the folder given, when the saves aren't in Documents; else the usual places are searched
+        // once a session (a moved Documents folder, OneDrive, another save location: BigCheese 0.9.1-beta.4).
+        public static string SaveFolderSetting = "";
+        static List<string> _searched;
+
         static string ProfileFolder(out string missing)
         {
             missing = SaveGuard.NoFolder;
             try
             {
-                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                // Why not, in the log (a tester's game found none, 30 Oct, and said nothing more).
-                if (string.IsNullOrEmpty(docs)) { CoopScript.Log("host world: Windows gave no Documents folder"); return null; }
-                string profiles = Path.Combine(docs, "Rockstar Games", "Red Dead Redemption 2", "Profiles");
                 DateTime started = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
-                string found = SaveGuard.FindProfile(profiles, started, out missing, out string log);
-                if (log != null) CoopScript.Log("host world: " + log);
-                return found;
+                if (SaveFolderSetting.Length > 0)
+                {
+                    var given = SaveSearch.Find(new[] { SaveFolderSetting }, 3);
+                    string set = SaveGuard.PickElsewhere(given, started, out missing, out string why);
+                    CoopScript.Log($"host world: [Gameplay] SaveFolder {SaveFolderSetting}: {set ?? "none sure"} ({given.Count} folder(s) with saves)");
+                    if (set == null) CoopScript.Log("host world: " + why);
+                    return set;
+                }
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                if (!string.IsNullOrEmpty(docs))
+                {
+                    string profiles = Path.Combine(docs, "Rockstar Games", "Red Dead Redemption 2", "Profiles");
+                    string found = SaveGuard.FindProfile(profiles, started, out missing, out string log);
+                    if (log != null) CoopScript.Log("host world: " + log);
+                    if (found != null || missing != SaveGuard.NoFolder) return found;   // not sure which in Documents: the search can't tell better
+                }
+                else CoopScript.Log("host world: Windows gave no Documents folder");
+                if (_searched == null)
+                {
+                    string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), od = Environment.GetEnvironmentVariable("OneDrive") ?? "";
+                    var roots = new[] { docs, od.Length > 0 ? Path.Combine(od, "Documents") : "", od, Path.Combine(home, "Documents"),
+                        Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), Path.Combine(home, "Saved Games"),
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        AppDomain.CurrentDomain.BaseDirectory, Directory.GetCurrentDirectory() };
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    string ours = Path.GetFullPath(Root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;   // our own backups of the saves: never the game's folder
+                    _searched = SaveSearch.Find(roots).Where(d => !(Path.GetFullPath(d).TrimEnd('\\', '/') + Path.DirectorySeparatorChar).StartsWith(ours, StringComparison.OrdinalIgnoreCase)).ToList();
+                    CoopScript.Log($"host world: no saves in Documents\\Rockstar Games\\Red Dead Redemption 2\\Profiles; searched the usual places in {sw.ElapsedMilliseconds} ms: " +
+                                   (_searched.Count == 0 ? "none found (set [Gameplay] SaveFolder= in RDR2Coop.ini to the folder with your saves)" : string.Join(" | ", _searched)));
+                }
+                string elsewhere = SaveGuard.PickElsewhere(_searched, started, out missing, out string why2);
+                if (elsewhere == null) CoopScript.Log("host world: " + why2);
+                return elsewhere;
             }
             catch (Exception e) { CoopScript.Log("host world: looking for the save folder failed: " + e.GetType().Name + ": " + e.Message); return null; }
         }

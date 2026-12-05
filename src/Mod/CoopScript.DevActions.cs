@@ -448,11 +448,11 @@ namespace RDR2Coop.Mod
             if (!MissionProbe.GlobalsOk) return new DevBridge.Answer(503, DevHttp.Error("the script globals don't match this game: no mission list"));
             var story = MissionProbe.Story();
             var j = new Json().Obj().Key("ok").Bool(true).Key("running").Str(_missionProbe.Running)
-                .Key("finished").Num(story.Count(m => m.state == 5)).Key("of").Num(story.Count)
+                .Key("finished").Num(story.Count(m => MissionProbe.Finished(m.state))).Key("of").Num(story.Count)
                 .Key("failScreen").Bool(MissionProbe.GInt(FailScreen) != 0).Key("missions").Arr();
             foreach (var m in story)
-                j.Obj().Key("name").Str(m.name).Key("record").Num(m.record).Key("state").Num(m.state).Key("done").Bool(m.state == 5)
-                 .Key("replayable").Bool(m.kind == 1 && m.state == 5).Key("offered").Bool(m.offered).End();
+                j.Obj().Key("name").Str(m.name).Key("record").Num(m.record).Key("state").Num(m.state).Key("done").Bool(MissionProbe.Finished(m.state))
+                 .Key("replayable").Bool(m.kind == 1 && MissionProbe.Finished(m.state)).Key("offered").Bool(m.offered).End();
             j.End();
             var r = _replay ?? _lastReplay;
             if (r != null)
@@ -474,7 +474,7 @@ namespace RDR2Coop.Mod
                                                            || x.record.ToString(CultureInfo.InvariantCulture) == q.Q("record", "-"));
             if (m.name == null) return new DevBridge.Answer(404, DevHttp.Error("no such story mission (see /mission/story): " + name));
             if (m.kind != 1) return new DevBridge.Answer(409, DevHttp.Error(m.name + " is not a mission the replay launcher takes"));
-            if (m.state != 5) return new DevBridge.Answer(409, DevHttp.Error(m.name + " isn't finished in this save: only finished missions can be replayed"));
+            if (!MissionProbe.Finished(m.state)) return new DevBridge.Answer(409, DevHttp.Error(m.name + " isn't finished in this save: only finished missions can be replayed"));
             SetGlobal(ReplayRequest, m.record);
             _replay = new Replay { Name = m.name, Record = m.record, Since = Environment.TickCount };
             Log($"dev bridge: replay of {m.name} asked for (flow record {m.record}, as the pause menu does)");

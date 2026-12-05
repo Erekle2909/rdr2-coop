@@ -13,6 +13,9 @@ namespace RDR2Coop.Mod
         ulong _lastId;
         long _nextQuestion;
 
+        /// <summary>A rest/travel vote is running (any seat): the mission ready check waits.</summary>
+        public bool Voting => _vote.Voting;
+
         public void Clear() { _vote.Clear(); _nextQuestion = 0; }
 
         static bool Unavailable(bool blocked)

@@ -17,12 +17,14 @@ namespace RDR2Coop.Mod
         public static bool GameFont = true;   // the co-op menu in the game's own fonts (No: the plain font; a translation mod can blank them)
         public static bool HitFeedback = true; // local impact marker and stagger; a red kill cue follows confirmation from the NPC owner
         public static bool FeedBox = true;     // co-op notes in a small box on the right instead of the game's subtitle line (beta.20)
+        public static bool MissionCard = true; // the card at the end of the host's story mission (src/Mod/MissionCards.cs, enzoCayetano)
 
         public static void Load(Ini ini)
         {
             Aiming = On(ini, "Aiming"); Horses = On(ini, "Horses"); Stance = On(ini, "Stance");
             Carrying = On(ini, "Carrying"); Names = On(ini, "Names"); Wear = On(ini, "Wear"); Emotes = On(ini, "Emotes");
             HitFeedback = On(ini, "HitFeedback"); FeedBox = On(ini, "Feed");
+            MissionCard = On(ini, "MissionCard");
             MirrorWorld.HitFeedback = HitMarker.On = HitFeedback;
             Mod.Feed.On = FeedBox;
             // True/False like enRage's own GameFont (players copy that line); No and 0 count as False too.
@@ -50,6 +52,8 @@ namespace RDR2Coop.Mod
         public static bool MiniGames = true;    // co-op stands back while you play poker, blackjack, dominoes...
         public static bool Bubbles = false;     // every game runs its own world; nearby players' worlds show alongside (src/Net/Bubbles.cs)
         public static bool CompanionPlay = true;   // in the host's story missions each guest plays a companion (Dutch, Bill...) on the host's screen
+        public static bool MissionLeash = true;   // the host keeps guests within range in their story missions (src/Mod/MissionLeash.cs, enzoCayetano)
+        public static bool ReadyCheck = true;     // the host asks guests "are you coming?" when near a mission marker (src/Mod/ReadyUp.cs, enzoCayetano)
         public static bool EntityMigration = false;   // bubbles: a guest a brawl is with simulates that NPC (Mod/MirrorWorld.cs, Mod/OwnedWorld.cs)
         public static bool Brawling = true;      // an NPC brawling with a player brawls with them in every game (0.9.0-beta.8.7)
         public static bool Lasso = true;         // lassoed NPCs show on the rope, and a guest's lasso catches the real NPC (0.9.0-beta.8.7)
@@ -72,11 +76,14 @@ namespace RDR2Coop.Mod
             MissionDialogue.On = On(ini, "MissionDialogue");
             MissionDialogue.TestMission = ini.Get("Testing", "DialogueAsMission", "").Trim() is string dm && dm.Length > 0 ? dm : null;   // testing: the host looks for this mission's conversations
             HostWorld.On = On(ini, "HostWorld");
+            HostWorld.SaveFolderSetting = ini.Get("Gameplay", "SaveFolder", "").Trim().Trim('"');
             SlowMo.On = On(ini, "SharedSlowMotion");
             NoSlowMo.On = On(ini, "NoSlowMotion") && !SlowMo.On;   // shared slow motion replaces it; NoSlowMotion only counts with SharedSlowMotion=No
             PauseAll.On = On(ini, "HostPauseForAll");
             Bubbles = ini.Get("Gameplay", "Bubbles", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for
             CompanionPlay = On(ini, "CompanionPlay");
+            MissionLeash = On(ini, "MissionLeash");
+            ReadyCheck = On(ini, "ReadyCheck");
             EntityMigration = ini.Get("Gameplay", "EntityMigration", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);   // beta: off unless asked for
             Brawling = On(ini, "Brawling"); Lasso = On(ini, "Lasso"); Talk = On(ini, "Talk"); Campfires = On(ini, "Campfires");
             FriendlyFire = ini.Get("Gameplay", "FriendlyFire", "No").Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase);

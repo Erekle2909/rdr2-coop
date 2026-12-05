@@ -25,6 +25,8 @@ static partial class NetTests
         Run("posse job stages, scoped payouts and seat changes", () => PosseJobTests.Run(Check));
         Run("posse job routes and bounty custody messages", () => BountyCarryTests.Run(Check));
         Run("posse HUD: partner health, role, direction and revive state", () => PosseHudTests.Run(Check));
+        Run("partner visuals: reloads play once, drunkenness is sent and lapses", () => PartnerVisualTests.Run(Check));
+        Run("mission card: won, failed, retried, replayed, message and timing", () => MissionCardTests.Run(Check));
         Run("dev bridge: game actions accept named commands and bounded arguments", () => DevActionTests.Run(Check));
         Run("new NPC copies: a few a frame, a few models loading", SpawnBudgetRules);
         Run("watchdog alerts on sustained stalls, drift, growing pools and leaked guards", () => CoopWatchdogTests.Run(Check));
@@ -142,6 +144,16 @@ static partial class NetTests
         Run("update check: auto-reload path, session safety guards, and reload notice markers", UpdateAutoReloadRules);
         Run("beta logs: consent parsed, addresses and folders scrubbed, tail cut, uploads timed", BetaLogs);
         Run("ini: keys written into any section", IniSet);
+        Run("leash: armed only near the host, warns, slows, stops, lets go past 300 m", LeashZones);
+        Run("leash: the host's on/off setting lapses when the host goes quiet", LeashFromHost);
+        Run("ready: asked once per visit, counts answers, closes at 30 s, left and back asks again", ReadyHostRules);
+        Run("ready: a guest answers, resends until it arrives, keeps it for the mission", ReadyGuestRules);
+        Run("ini: saved through a spare file, and still saved while another program reads it", IniSetFile);
+        Run("script text: read to its slots, a short read stops at the end, outside is empty", ScriptTextBounds);
+        Run("script recording: mudtown3b is never recorded (it crashed the game)", RecorderSkips);
+        Run("stuck watch: 1.5 s without progress is stuck, walking or close enough isn't, a gap starts over", StuckWatchRules);
+        Run("save search: finds save folders under the roots, keeps to its depth", SaveSearchFinds);
+        Run("save guard: saves outside Documents: the one in use, or none when unsure", SaveGuardElsewhere);
         Run("posse HUD: enabled by default and F10 preference survives reload", PosseHudPreference);
         Run("built-in server answers padded browser queries only", BrowserQuery);
         Run("law: crime and lawmen hashes are the game's own names", LawHashes);
@@ -3489,7 +3501,30 @@ static partial class NetTests
         Check(t.Update(PoseFlags.Climbing, true, 8100) == StanceStep.None, "but not past 8 s (a stuck flag can't freeze it)");
         for (long ms = 8200; ms < 9200; ms += 100) step = t.Update(PoseFlags.None, true, ms);
         Check(step == StanceStep.None && t.Update(PoseFlags.None, true, 9200) == StanceStep.CheckLevel, "level check a second after the climb");
-        Check(t.Update(PoseFlags.Climbing, false, 9300) == StanceStep.Hold, "out of reach: no climb, but it still waits");
+        Check(t.Update(PoseFlags.Climbing, false, 9300) == StanceStep.None, "out of reach: no climb yet, and it keeps walking");
+
+        var come = new StanceTracker();
+        come.Update(PoseFlags.None, true, 0);
+        come.Update(PoseFlags.Climbing, false, 100);
+        Check(come.Update(PoseFlags.Climbing, true, 2000) == (StanceStep.Climb | StanceStep.Hold), "close enough during the same climb: climbs");
+        Check(come.Update(PoseFlags.Climbing, true, 2500) == StanceStep.Hold, "once per climb");
+        Check(come.Update(PoseFlags.Climbing, true, 3700) == StanceStep.Hold, "steering waits while it climbs");
+
+        var late = new StanceTracker();
+        late.Update(PoseFlags.None, true, 0);
+        late.Update(PoseFlags.Climbing, false, 100);
+        Check(late.Update(PoseFlags.None, true, 300) == StanceStep.None, "their climb is over before it got there: no climb");
+
+        var stuck = new StanceTracker();
+        stuck.Update(PoseFlags.None, true, 0);
+        for (long ms = 100; ms <= 8100; ms += 100) stuck.Update(PoseFlags.Climbing, false, ms);
+        Check(stuck.Update(PoseFlags.None, true, 8200) == StanceStep.None, "a flag stuck for 8 s starts nothing");
+
+        var vault = new StanceTracker();
+        vault.Update(PoseFlags.None, true, 0);
+        vault.Update(PoseFlags.Jumping, true, 100);
+        Check(vault.Update(PoseFlags.Climbing, true, 300) == StanceStep.Hold, "a jump still plays");
+        Check(vault.Update(PoseFlags.Climbing, true, 900) == (StanceStep.Climb | StanceStep.Hold), "then the climb it led into");
 
         var f = new StanceTracker();
         f.Update(PoseFlags.None, true, 0);
@@ -5254,6 +5289,9 @@ static partial class NetTests
         var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
         Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
         Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
+        Check((int)PoseFlags.Reloading == 32768, "reloading flag 32768 (enzoCayetano's fork: upstream's next is 1024)");
+        Check((byte)NoticeKind.Leash == 201 && (byte)NoticeKind.Ready == 202 && (byte)NoticeKind.MissionCard == 203 && (byte)NoticeKind.Drunk == 204,
+              "leash 201, ready 202, mission card 203, drunk 204, as in enzoCayetano's fork");
         Check(Protocol.Version == 14, "protocol stays 14");
     }
 
@@ -5274,7 +5312,20 @@ static partial class NetTests
         var d = new SlowDetector();
         for (int i = 0; i < SlowDetector.Frames - 1; i++) Check(d.Frame(0.016f, 0.005f) == 1f, "not yet: " + i);
         Check(d.Frame(0.016f, 0.005f) < 0.5f, "several slow frames in a row: slow");
-        Check(d.Frame(0.016f, 0.016f) == 1f, "a normal frame ends it");
+        for (int i = 0; i < SlowDetector.EndFrames - 1; i++) Check(d.Frame(0.016f, 0.016f) < 0.5f, "a jitter doesn't end it: " + i);
+        Check(d.Frame(0.016f, 0.005f) < 0.5f, "slow again: the end starts over");
+        for (int i = 0; i < SlowDetector.EndFrames - 1; i++) d.Frame(0.016f, 0.016f);
+        Check(d.Frame(0.016f, 0.016f) == 1f, "several normal frames in a row end it");
+        d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames; i++) d.Frame(0.016f, 0.005f);
+        Check(d.Frame(0.016f, 0.016f) < 0.5f, "the end starts");
+        Check(d.Frame(0.016f, 0f) < 0.5f, "a frozen frame in the end says nothing");
+        Check(d.Frame(0.016f, 0.016f) < 0.5f, "still ending");
+        Check(d.Frame(0.016f, 0.016f) == 1f, "the normal frames either side of it count");
+        d = new SlowDetector();
+        for (int i = 0; i < SlowDetector.Frames - 1; i++) d.Frame(0.016f, 0.005f);
+        d.Frame(0.016f, 0.016f);
+        Check(d.Frame(0.016f, 0.005f) == 1f, "a normal frame before it counts starts the run over");
         d = new SlowDetector();
         for (int i = 0; i < 10; i++) Check(d.Frame(0.2f, 0.033f) == 1f, "hitches are not slow motion");
         for (int i = 0; i < 10; i++) Check(d.Frame(0.016f, 0f) == 1f, "a frozen game (map, pause) is not slow motion");
@@ -5286,5 +5337,193 @@ static partial class NetTests
         for (int i = 0; i < SlowDetector.Frames; i++) last = d.Frame(0.016f, 0.016f * 0.6f);
         Check(last < 0.7f, "x0.6 is slow motion: " + last);
         Check(SlowDetector.InGrace(0) && SlowDetector.InGrace(SlowDetector.StartGraceMs - 1) && !SlowDetector.InGrace(SlowDetector.StartGraceMs), "the first 15 s after start say nothing");
+    }
+
+    static void IniSetFile()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-ini-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string path = System.IO.Path.Combine(dir, "RDR2Coop.ini");
+            var name = new System.Collections.Generic.Dictionary<string, string> { { "Name", "Arthur" } };
+            Ini.Set(path, "Coop", name);
+            Check(Ini.Load(path).Get("Coop", "Name", "") == "Arthur", "a missing file is made");
+            System.IO.File.WriteAllText(path, "; mine\r\n[Coop]\r\nName=Bob\r\n");
+            System.IO.File.WriteAllText(path + ".tmp", "left by a crash");
+            Ini.Set(path, "Coop", name);
+            Check(System.IO.File.ReadAllText(path) == "; mine\r\n[Coop]\r\nName=Arthur\r\n", "replaced, comments kept");
+            Check(!System.IO.File.Exists(path + ".tmp"), "no spare file left");
+            name["Name"] = "John";
+            using (new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite))
+                Ini.Set(path, "Coop", name);
+            Check(Ini.Load(path).Get("Coop", "Name", "") == "John" && !System.IO.File.Exists(path + ".tmp"), "saved while open elsewhere");
+        }
+        finally { System.IO.Directory.Delete(dir, true); }
+    }
+
+    static void ScriptTextBounds()
+    {
+        var mem = new ulong[] { 0x4847464544434241UL, 0x4A49UL };   // "ABCDEFGH", "IJ"
+        Check(ScriptText.Read(mem, 0, 2) == "ABCDEFGHIJ", "whole text");
+        Check(ScriptText.Read(mem, 0, 1) == "ABCDEFGH", "stops at its slots");
+        Check(ScriptText.Read(new[] { mem[0] }, 0, 4) == "ABCDEFGH", "a short read gives what is there");
+        Check(ScriptText.Read(mem, 2, 4) == "" && ScriptText.Read(mem, -1, 4) == "", "outside: empty");
+    }
+
+    static void RecorderSkips()
+    {
+        Check(!MissionTape.Recordable("mudtown3b") && !MissionTape.Recordable("MUDTOWN3B"), "crashes the game: never");
+        Check(MissionTape.Recordable("mudtown1") && MissionTape.Recordable("?"), "others are");
+    }
+
+    static void StuckWatchRules()
+    {
+        var at = new Vec3(0, 0, 0);
+        var w = new StuckWatch();
+        for (long t = 0; t < 1500; t += 150) Check(!w.Check(1, at, 2f, t), "not yet: " + t);
+        Check(w.Check(1, at, 2f, 1500), "stuck for 1.5 s");
+        Check(!w.Check(1, at, 2f, 1650), "starts over once moved");
+
+        w = new StuckWatch();
+        for (long t = 0; t <= 3000; t += 150) Check(!w.Check(1, at, 1.4f, t), "close enough is not stuck");
+
+        w = new StuckWatch();
+        for (long t = 0; t <= 3000; t += 150) Check(!w.Check(1, new Vec3(t * 0.001f, 0, 0), 2f, t), "walking is not stuck");
+
+        w = new StuckWatch();
+        w.Check(1, at, 2f, 0);
+        Check(!w.Check(1, at, 2f, 5000), "not asked about for a while: starts over");
+    }
+
+    static void SaveSearchFinds()
+    {
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-savesearch-" + System.Guid.NewGuid().ToString("N"));
+        try
+        {
+            string a = System.IO.Path.Combine(root, "Games", "RDR2", "Profiles", "ABC"), deep = System.IO.Path.Combine(root, "1", "2", "3", "4", "5", "6", "7");
+            System.IO.Directory.CreateDirectory(a); System.IO.Directory.CreateDirectory(deep);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(a, "SRDR30000"), "x");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(deep, "SRDR30001"), "x");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "other.txt"), "x");
+            var found = SaveSearch.Find(new[] { root, root, "", System.IO.Path.Combine(root, "missing") });
+            Check(found.Count == 1 && found[0] == a, "found: " + string.Join(", ", found));
+            Check(SaveSearch.Find(new[] { root }, 10).Count == 2, "deeper search finds both");
+            Check(SaveSearch.Find(new[] { root }, 10, 3).Count == 0, "folder cap holds");
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void SaveGuardElsewhere()
+    {
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rdr2coop-guardelse-" + System.Guid.NewGuid().ToString("N"));
+        try
+        {
+            var started = System.DateTime.UtcNow.AddMinutes(-5);
+            string a = System.IO.Path.Combine(root, "a"), b = System.IO.Path.Combine(root, "b"), empty = System.IO.Path.Combine(root, "empty");
+            System.IO.Directory.CreateDirectory(a); System.IO.Directory.CreateDirectory(b); System.IO.Directory.CreateDirectory(empty);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(a, "SRDR30000"), "x");
+            Check(SaveGuard.PickElsewhere(new string[0], started, out string why, out _) == null && why == SaveGuard.NoFolder, "none found");
+            Check(SaveGuard.PickElsewhere(new[] { a }, started, out why, out _) == a, "only one: that one");
+            Check(SaveGuard.PickElsewhere(new[] { a, a }, started, out why, out _) == a, "the same folder twice is one");
+            Check(SaveGuard.PickElsewhere(new[] { empty }, started, out why, out _) == null && why == SaveGuard.NoSaves, "a folder without saves: none");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(b, "SRDR30000"), "y");
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(a, "SRDR30000"), started.AddMinutes(-30));
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(b, "SRDR30000"), started.AddMinutes(-30));
+            Check(SaveGuard.PickElsewhere(new[] { a, b }, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "two old ones: not sure, none");
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(b, "SRDR30000"), System.DateTime.UtcNow);
+            Check(SaveGuard.PickElsewhere(new[] { a, b }, started, out why, out _) == b, "the one in use");
+            System.IO.File.SetLastWriteTimeUtc(System.IO.Path.Combine(a, "SRDR30000"), System.DateTime.UtcNow);
+            Check(SaveGuard.PickElsewhere(new[] { a, b }, started, out why, out _) == null && why == SaveGuard.ManyProfiles, "both in use: none");
+            Check(SaveGuard.PickElsewhere(new[] { a, b }, started, out why, out string log) == null && log.Contains("more than one"),
+                  "and the log says why: " + log);
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch (System.Exception) { } }
+    }
+
+    static void LeashZones()
+    {
+        var l = new Leash();
+        Check(l.Tick(true, 250) == LeashZone.Free && !l.Armed, "never been close: free");
+        Check(l.Tick(true, 149) == LeashZone.Free && l.Armed, "close: armed");
+        Check(l.Tick(true, 150) == LeashZone.Warn, "warned at 150 m");
+        Check(l.Tick(true, 199) == LeashZone.Warn, "still only a warning at 199 m");
+        Check(l.Tick(true, 200) == LeashZone.Stop, "stopped at 200 m");
+        Check(l.Tick(true, 299) == LeashZone.Stop, "the host rode off: still held");
+        Check(l.Tick(true, 301) == LeashZone.Free && !l.Armed, "past 300 m: let go");
+        Check(l.Tick(true, 250) == LeashZone.Free, "not held again until back within 200 m");
+        l.Tick(true, 100);
+        Check(l.Tick(false, 190) == LeashZone.Free && !l.Armed, "off: let go");
+    }
+
+    static void LeashFromHost()
+    {
+        var s = new LeashSetting();
+        Check(!s.On(0), "nothing heard (an older host): off");
+        s.OnNotice(LeashSetting.Write(true), 1000);
+        Check(s.On(1000 + LeashSetting.StaleMs) && !s.On(1001 + LeashSetting.StaleMs), "lapses when the host goes quiet");
+        s.OnNotice("on later-field", 20000);
+        Check(s.On(20000), "fields a newer version adds are skipped");
+        s.OnNotice("rubbish", 20001);
+        Check(s.On(20001), "junk changes nothing");
+        s.OnNotice(LeashSetting.Write(false), 20002);
+        Check(!s.On(20002), "the host switched it off");
+        s.OnNotice(LeashSetting.Write(true), 30000);
+        s.Reset();
+        Check(!s.On(30000), "a new session hears nothing until the host says");
+    }
+
+    static void ReadyHostRules()
+    {
+        var two = new System.Collections.Generic.List<byte> { 2, 3 };
+        var h = new ReadyHost(10);
+        Check(h.Tick(61, true, false, two, 0) == null && !h.Open, "61 m off: not asked");
+        Check(h.Tick(60, true, false, two, 1000) == "ask 10 30 3 - -" && h.Open, "60 m: asked, 3 players");
+        Check(h.Tick(60, true, false, two, 1500) == null, "once a second");
+        h.OnAnswer(2, "yes 10", two);
+        h.OnAnswer(3, "yes 9", two);
+        h.OnAnswer(7, "yes 10", two);
+        Check(h.ReadyCount == 2, "old rounds and strangers don't count; the host does");
+        Check(h.Tick(60, true, false, two, 2000) == "ask 10 29 3 2 -", "who answered goes out");
+        h.OnAnswer(3, "no 10", two);
+        Check(h.Tick(60, true, false, two, 3000) == "end 10" && !h.Open, "everyone answered: over");
+        Check(h.Tick(60, true, false, two, 4000) == "end 10", "said twice");
+        Check(h.Tick(60, true, false, two, 60000) == null && !h.Open, "still in camp: not asked again");
+        h.Tick(101, true, false, two, 61000);
+        Check(h.Tick(50, true, false, two, 62000) == "ask 11 30 3 - -", "left and came back: asked again");
+        Check(h.Tick(101, true, false, two, 63000) == "cancel 11", "walked off: called off");
+
+        var t = new ReadyHost(1);
+        t.Tick(10, true, false, two, 0);
+        Check(t.Tick(10, true, false, two, ReadyHost.AskMs) == "end 1", "30 s: over");
+        var m = new ReadyHost(1);
+        m.Ask(0);
+        Check(m.Tick(float.MaxValue, true, false, two, 0) == "ask 1 30 3 - -", "from the menu, with no marker near");
+        Check(m.Tick(float.MaxValue, true, true, two, 1000) == "end 1", "the mission started: over");
+        Check(new ReadyHost(1).Tick(10, true, false, new System.Collections.Generic.List<byte>(), 0) == null, "nobody to ask");
+        Check(new ReadyHost(1).Tick(10, false, false, two, 0) == null, "the host is busy");
+    }
+
+    static void ReadyGuestRules()
+    {
+        var g = new ReadyGuest();
+        Check(!g.Reply(ReadyAnswer.Ready, 0), "nothing asked");
+        g.OnNotice("ask 5 30 3 - -", 1000);
+        Check(g.Asking(1000) && g.SecondsLeft(1000) == 30 && g.ReadyCount == 1 && g.Total == 3, "asked, the host counts");
+        Check(!g.Asking(1001 + ReadyGuest.StaleMs), "the host went quiet: the question goes");
+        g.OnNotice("ask 5 24 3 - -", 7000);
+        Check(g.Reply(ReadyAnswer.Out, 7000) && !g.Asking(7000), "answered");
+        Check(g.Tick(2, 7000) == "no 5" && g.Tick(2, 7500) == null && g.Tick(2, 8000) == "no 5", "resent each second");
+        g.OnNotice("ask 5 22 3 - 2", 8500);
+        Check(g.Tick(2, 9000) == null, "it arrived: no more");
+        g.OnNotice("end 5", 10000);
+        Check(g.Answer == ReadyAnswer.Out, "kept for the mission");
+        g.OnNotice("ask 6 30 3 - -", 20000);
+        Check(g.Answer == ReadyAnswer.None && g.Asking(20000), "a new round asks afresh");
+        g.Reply(ReadyAnswer.Ready, 20000);
+        g.OnNotice("cancel 6", 21000);
+        Check(g.Answer == ReadyAnswer.None, "called off: forgotten");
+        foreach (var junk in new[] { null, "", "ask", "ask x 30 3 - -", "end", "what 6" }) g.OnNotice(junk, 22000);
+        Check(!g.Asking(22000), "junk is ignored");
     }
 }

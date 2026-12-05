@@ -5,6 +5,11 @@ This is a modified version of RDR2 Co-op by BigCheeseThe3st
 source and changed by Erekle Macharadze from December 2026 (see CHANGELOG.md).
 It is distributed under the same licence, GPL-3.0 (LICENSE).
 
+It also contains work from enzoCayetano's fork of this fork
+(https://github.com/enzoCayetano/rdr2-coop, GPL-3.0, by Enzo Cayetano): the
+mission ready check, mission leash, mission complete card, partner reload and
+drunkenness cues and related fixes (December 2026, see CHANGELOG.md).
+
 Third-party notes
 
 Not covered by this licence: the fonts in art/fonts (SIL Open Font Licence,

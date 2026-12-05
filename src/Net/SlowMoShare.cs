@@ -52,10 +52,11 @@ namespace RDR2Coop.Net
     {
         public const float SlowBelow = 0.7f, FrozenBelow = 0.05f, MaxRealStep = 0.05f;   // upstream: 0.8 (see the top)
         public const int Frames = 6;   // upstream: 4
+        public const int EndFrames = 3;   // one jittery frame mid-slide must not snap partners back to full speed (enzoCayetano)
         public const int StartGraceMs = 15000;   // loading frames after the mod starts say nothing
 
         public static bool InGrace(long sinceStartMs) => sinceStartMs < StartGraceMs;
-        int _run;
+        int _run, _normal;
         float _avg = 1f;
 
         public float Frame(float real, float game)
@@ -64,12 +65,13 @@ namespace RDR2Coop.Net
             {
                 float r = game / real;
                 if (r < FrozenBelow) { }
-                else if (r < SlowBelow) { _avg = _run == 0 ? r : _avg * 0.8f + r * 0.2f; _run++; }
-                else _run = 0;
+                else if (r < SlowBelow) { _avg = _run == 0 ? r : _avg * 0.8f + r * 0.2f; _run++; _normal = 0; }
+                else if (_run < Frames) { _run = 0; }
+                else if (++_normal >= EndFrames) { _run = 0; _normal = 0; }
             }
             return _run >= Frames ? Math.Max(SlowMoShare.Min, _avg) : 1f;
         }
 
-        public void Reset() => _run = 0;
+        public void Reset() { _run = 0; _normal = 0; }
     }
 }

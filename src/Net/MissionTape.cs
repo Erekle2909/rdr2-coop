@@ -25,6 +25,13 @@ namespace RDR2Coop.Net
         public const int MaxBytes = 900_000;       // under the log store's 1 MB per upload
         const int PerLine = 200;
 
+        // Recording these crashed the game (#99, BigCheese 0.9.1-beta.4: mudtown3b's MUD3B_MCS1 cutscene, 11 of 11
+        // times with the recorder on and 0 of 19 with it off; access violation in coreclr): never recorded.
+        static readonly string[] NeverRecord = { "mudtown3b" };
+
+        public static bool Recordable(string name) =>
+            name == null || System.Array.IndexOf(NeverRecord, name.ToLowerInvariant()) < 0;
+
         readonly Action<string> _write;
         readonly long _max;
         ulong[] _last = new ulong[0];
