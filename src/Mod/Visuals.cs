@@ -72,6 +72,7 @@ namespace RDR2Coop.Mod
             MissionDialogue.On = On(ini, "MissionDialogue");
             MissionDialogue.TestMission = ini.Get("Testing", "DialogueAsMission", "").Trim() is string dm && dm.Length > 0 ? dm : null;   // testing: the host looks for this mission's conversations
             HostWorld.On = On(ini, "HostWorld");
+            HostWorld.SaveFolderSetting = ini.Get("Gameplay", "SaveFolder", "").Trim().Trim('"');
             SlowMo.On = On(ini, "SharedSlowMotion");
             NoSlowMo.On = On(ini, "NoSlowMotion") && !SlowMo.On;   // shared slow motion replaces it; NoSlowMotion only counts with SharedSlowMotion=No
             PauseAll.On = On(ini, "HostPauseForAll");

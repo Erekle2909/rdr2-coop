@@ -146,8 +146,8 @@ namespace RDR2Coop.Net
         // Any player's pause menu pauses every game: "1" every second while open, "0" when closed (src/Net/PauseShare.cs).
         // Upstream sends this as 28 (taken here by HorseStow), so upstream players' pauses don't reach this fork's.
         Pause = 32,
-        // Shared slow motion: one player's Dead Eye or weapon wheel slows every game (src/Net/SlowMoShare.cs).
-        // Upstream sends this as 27 (taken here by Campfire).
+        // Shared slow motion: one player's Dead Eye slows every game (src/Net/SlowMoShare.cs); the weapon wheel stays
+        // at normal speed (enzoCayetano). Upstream sends this as 27 (taken here by Campfire).
         SlowMo = 33,
         // Localized short objective text, separate from objective marker coordinates.
         ObjectiveText = 34,

@@ -27,7 +27,7 @@ namespace RDR2Coop.Mod
             T("Coop", "UPnP", "Ask my router to open the port", "When you host: asks your router for UDP 27460. Friends can join without it anyway (through your router, hole punching or a relay).", true, NextGame),
             T("Coop", "HolePunch", "Hole punching", "When you host behind CGNAT or two routers: opens the way to friends directly (public STUN).", true, NextGame),
             T("Coop", "AutoUpdate", "Install updates by themselves", "A new signed release installs itself and loads on the next start (you can roll back from More). Off: offered in F10 twice > Update.", true, NextStart),
-            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye, the weapon wheel...), everyone's slows with it.", true, null),
+            T("Gameplay", "SharedSlowMotion", "Shared slow motion", "When one player's game slows (Dead Eye and the like), everyone's slows with it. The weapon wheel and satchel stay at normal speed.", true, null),
             T("Gameplay", "NoSlowMotion", "No slow motion (when not shared)", "Only while shared slow motion is off: Dead Eye, the weapon wheel and the like run at normal speed.", true, null),
             T("Gameplay", "HostPauseForAll", "A pause pauses everyone", "When any player opens the pause menu, every player's game pauses too (\"<name> paused the game\").", true, null),
             T("Gameplay", "FriendlyFire", "Friendly fire", "Partners can shoot and hurt each other (both players need it on).", false, null),

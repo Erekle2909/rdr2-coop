@@ -34,6 +34,7 @@ namespace RDR2Coop.Mod
         static int _beaconWords;
         static long _beaconSentAt;
         static Thread _beacon;
+        static volatile bool _stopBeacon;
 
         public static void OnNotice(byte from, string text, ServerLink link, long now)
         {
@@ -111,9 +112,10 @@ namespace RDR2Coop.Mod
 
         static void BeaconLoop()
         {
-            while (true)
+            while (!_stopBeacon)
             {
                 Thread.Sleep(250);
+                if (_stopBeacon) return;
                 try
                 {
                     lock (_gate)
@@ -127,6 +129,23 @@ namespace RDR2Coop.Mod
                 }
                 catch { }   // a closed link while the session ends: the next tick sets a new one
             }
+        }
+
+        /// <summary>Everyone runs again and who was pausing is forgotten (the session ended). True work on the game's thread.</summary>
+        public static void Clear()
+        {
+            _share.Clear();
+            _sent = false; _said = false;
+            lock (_gate) { _beaconSending = false; _beaconWords = 0; }
+            Resume("cleared");
+        }
+
+        /// <summary>The mod is stopping (a reload): everyone runs again and the beacon thread ends.</summary>
+        public static void Stop()
+        {
+            _stopBeacon = true;
+            Clear();
+            _beacon = null;
         }
 
         static void Resume(string why)

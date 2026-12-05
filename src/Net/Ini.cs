@@ -43,7 +43,21 @@ namespace RDR2Coop.Net
         public static void Set(string path, string section, IDictionary<string, string> values)
         {
             string text = File.Exists(path) ? File.ReadAllText(path) : "";
-            File.WriteAllText(path, Apply(text, section, values));
+            string updated = Apply(text, section, values);
+            if (!File.Exists(path)) { File.WriteAllText(path, updated); return; }
+            // Write beside the file and swap it in (enzoCayetano): a crash in the gap can't leave half a file. A program holding
+            // the file (a launcher, an editor) refuses the swap; then write it directly, as it used to.
+            string tmp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, updated);
+                File.Replace(tmp, path, null, true);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PlatformNotSupportedException)
+            {
+                try { File.WriteAllText(path, updated); }
+                finally { try { File.Delete(tmp); } catch (Exception) { } }
+            }
         }
 
         public static string Apply(string text, string section, IDictionary<string, string> values)

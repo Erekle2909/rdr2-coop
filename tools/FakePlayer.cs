@@ -27,6 +27,9 @@
 //   mono build/FakePlayer.exe <server> <port> <password> partner emotes
 // emotes: an emote from the mod's emote menu every 6 s, in turn (tools/EmoteMode.cs): one round standing
 //   3 m from you, the next walking round you. It prints each, and the emotes your game sends.
+// slowmo: a 20 s cycle of shared slow motion, x0.35 from 5 s to 9 s (tools/SlowMoMode.cs): even cycles
+//   send the end, odd ones go silent like a game that crashed while slow. Prints on, off or gone silent.
+//   mono build/FakePlayer.exe <server> <port> <password> partner slowmo
 //   mono build/FakePlayer.exe <server> <port> <password> partner|owner blast
 // blast: every 5 s sets off dynamite (every third a fire bottle) at one spot, 15 m east
 //   of where you stand when the first goes off. As partner (it walks round you; your
@@ -875,6 +878,7 @@ static class FakePlayer
                         }
                     }
                     if (mode == "emotes" && otherState != null) EmoteMode.Tick(link, ref s, centre, now);
+                    if (mode == "slowmo") SlowMoMode.Tick(link, now);
                     if (mode == "downed")
                     {
                         if (downAt == null && otherState != null) downAt = new Vec3(centre.X + 3, centre.Y, centre.Z);

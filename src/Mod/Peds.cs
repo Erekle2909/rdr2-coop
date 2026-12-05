@@ -15,6 +15,8 @@ namespace RDR2Coop.Mod
         public static int RetaskEveryMs = 150;      // re-issuing a task every frame resets its animation
         public const int CatchUpMs = 2000;          // in view and still further than TeleportDistance behind after this: snap
         static readonly System.Collections.Generic.Dictionary<int, long> _behindSince = new System.Collections.Generic.Dictionary<int, long>();
+        static readonly StuckWatch _stuck = new StuckWatch();
+        static long _stuckLogMs = -10000; static int _stuckCount;
 
         // True when the model is a valid ped or vehicle present in game files.
         public static bool CanLoad(uint model) =>
@@ -150,6 +152,21 @@ namespace RDR2Coop.Mod
                 else return lastTaskMs;
                 standing = true;
                 return now;
+            }
+
+            // Walking into something only it has here (a door closed in this game, a cart, a fence): it walks on the
+            // spot until it's far behind (#98). Ordered to move but not moving for StuckMs: put it where it should be.
+            if (!PauseAll.Paused && _stuck.Check(ped, CoopScript.ToNet(Position(ped)), gap, now))
+            {
+                ENTITY._SET_ENTITY_COORDS_AND_HEADING(ped, target, heading, false, false, false);
+                _stuckCount++;
+                if (now - _stuckLogMs > 5000)
+                {
+                    CoopScript.Log($"steer: {_stuckCount} ped(s) stuck walking short of where they should be (a door or something only in this game?): moved there; last {(horse ? "a horse" : "a ped")} {gap:0.0} m short");
+                    _stuckLogMs = now; _stuckCount = 0;
+                }
+                standing = false;
+                return 0;
             }
 
             // Aim a little ahead so the ped doesn't stop and start between

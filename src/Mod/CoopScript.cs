@@ -973,8 +973,8 @@ namespace RDR2Coop.Mod
                              : "world gate: open again");
             SceneQuiet.Update(_party.Blacked, hostInScene);   // before PauseAll and SlowMo: no time scale of ours between scenes
             PauseAll.Tick(_link, now);   // first: a partner's pause holds the time scale at 0, and nothing after it sets one
-            NoSlowMo.Tick();   // only with SharedSlowMotion=No
             SlowMo.Tick(_link, now);
+            NoSlowMo.Tick();   // every frame: with shared slow motion on it only keeps the weapon wheel at normal speed
 #if !NET48
             EnrageGuest.Tick(_link.State == LinkState.Connected && !_link.IAmHost && _link.Roster.Count > 1, now);
 #endif
@@ -1891,6 +1891,8 @@ namespace RDR2Coop.Mod
 
         void OnAborted(object sender, EventArgs e)
         {
+            PauseAll.Stop();         // a reload during a partner's pause must not keep the game slow
+            SlowMo.Stop();           // nor during shared slow motion
             _companions.Clear();
             _testBridge.Close();
             _hostWorld?.OnAbort();   // never leave the player frozen behind a restore's black screen
