@@ -1,5 +1,5 @@
 // A stand-in second player for solo tests through the relay server.
-//   mono build/FakePlayer.exe <server> <port> <password> partner [walk|run|ride|park|park-stay|shoot|shoot-people|passenger|stance|aim|train|double|carry] [model]
+//   mono build/FakePlayer.exe <server> <port> <password> partner [walk|run|ride|park|park-stay|shoot|shoot-people|passenger|stance|reload|drunk|aim|train|double|carry] [model]
 //   mono build/FakePlayer.exe <server> <port> <password> owner
 //   mono build/FakePlayer.exe <server> <port> <password> partner passenger record <file>
 //   mono build/FakePlayer.exe <server> <port> <password> owner replay <file>
@@ -147,6 +147,10 @@
 //   "aim" holds a revolver and repeats 16 s: 6 s standing still aiming at you, 6 s walking the
 //   circle aiming at a point 30 m north of you, a shot every 1.5 s through both
 //   (flash and bang only: no bullets), then 4 s with the gun down.
+//   "reload" holds a revolver and repeats 12 s: fires three shots at a point north, then reloads (its
+//   stand-in should stop and play the reload once), then walks, then stands aiming north and reloads.
+//   "drunk" sends its drunkenness as a notice: sober 10 s, 127 for 15 s, 255 for 15 s, then 20 s
+//   silent (its stand-in should sway, and be sober 15 s into the silence).
 //   "weapons" walks the circle holding a dozen weapons in turn, 12 s each, aiming north for the last 5 s of each gun
 //   (WeaponsMode below): its stand-in's hand should change once per weapon, never cycle.
 // park: tests their horse waiting where they leave it (ParkTest below); park-stay
@@ -565,6 +569,8 @@ static class FakePlayer
         Vec3? anchor = null, waypointBase = null;
         var park = mode.StartsWith("park") ? new ParkTest(mode == "park-stay") : null;
         string stancePhase = "", waypoint = null;
+        string drunkSent = ""; long drunkSentMs = 0;
+        long reloadShotAt = 0; byte reloadShots = 0;
         long lastWaypointSent = 0;
         long lastBlast = 0; int blasts = 0; Vec3? blastAt = null;
         long lastScore = 0; int scoreRounds = 0;
@@ -909,6 +915,45 @@ static class FakePlayer
                         s.Position = s.Position + new Vec3(0, 0, up);
                         if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} stance: {phase}"); }
                     }
+                    if (mode == "reload")
+                    {
+                        long t = now % 12000;
+                        s.Weapon = ToolUtil.Joaat("weapon_revolver_cattleman");
+                        bool aim = t >= 7000;   // aiming for 2 s, then a reload with the gun already up
+                        bool shoot = t >= 1000 && t < 2800;   // three shots first, then the reload: how a revolver is emptied
+                        s.Pose = (t >= 3000 && t < 5500) || t >= 9000 ? PoseFlags.Reloading : PoseFlags.None;
+                        if (aim || shoot)
+                        {
+                            s.Pose |= PoseFlags.Aiming;
+                            s.AimAt = new Vec3(centre.X, centre.Y + 30, centre.Z + 1);
+                            speed = 0f;
+                        }
+                        if (shoot && now - reloadShotAt >= 600)
+                        {
+                            reloadShotAt = now;
+                            s.Shots = ++reloadShots;
+                        }
+                        string phase = t >= 9000 ? "standing, aiming north, reloading"
+                                     : aim ? "standing, aiming north"
+                                     : shoot ? "firing at a point north (" + reloadShots % 256 + " shots sent)"
+                                     : t < 3000 ? "walking"
+                                     : t < 5500 ? "reloading after the shots: it should stop and play the reload"
+                                     : "walking again";
+                        if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} reload: {phase} (weapon {s.Weapon:X8}, pose {s.Pose})"); }
+                    }
+                    if (mode == "drunk")
+                    {
+                        long t = now % 60000;
+                        string want = t < 10000 ? "0" : t < 25000 ? "127" : t < 40000 ? "255" : null;   // null: the silent 20 s
+                        string phase = want == null ? "silent (it should be sober 15 s in)" : want == "0" ? "sober" : "drunk " + want;
+                        if (phase != stancePhase) { stancePhase = phase; Console.WriteLine($"{DateTime.Now:HH:mm:ss} drunk: {phase}"); }
+                        if (want != null && (want != drunkSent || now - drunkSentMs > 5000))
+                        {
+                            drunkSent = want;
+                            drunkSentMs = now;
+                            link.SendNotice(Protocol.Broadcast, NoticeKind.Drunk, want);
+                        }
+                    }
                     if (mode == "weapons")
                     {
                         long t = now % (WeaponsMode.List.Length * WeaponsMode.EachMs);
@@ -1035,7 +1080,7 @@ static class FakePlayer
                         s.Seat = 0;
                         s.Position = centre;
                     }
-                    else if (mode == "ride")
+                    else if (mode == "ride" || (mode == "reload" && args.Contains("mounted")))   // "reload mounted": the same round in the saddle
                     {
                         s.Flags = StateFlags.Mounted;
                         s.MountModel = horseModel;

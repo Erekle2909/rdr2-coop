@@ -33,6 +33,7 @@ namespace RDR2Coop.Net
         PoseFlags _last;
         long _lastMs = -BreakMs - 1, _holdUntil, _climbSince = -1, _fallSince = -1, _checkAt = -1;
         bool _limp;   // this knock-over or fall has had its ragdoll
+        bool _climbIssued;   // this climb has played (or is playing): one per climb
 
         // pose: theirs now; near: the stand-in is within reach of where they are (moves play only then).
         public StanceStep Update(PoseFlags pose, bool near, long now)
@@ -42,7 +43,9 @@ namespace RDR2Coop.Net
                 _last = pose;
                 _limp = (pose & (PoseFlags.Ragdoll | PoseFlags.Falling)) != 0;
                 _holdUntil = 0;
-                _climbSince = _fallSince = _checkAt = -1;
+                _fallSince = _checkAt = -1;
+                // A climb still up after the break is the same one: it goes on while the stand-in catches up.
+                if ((pose & PoseFlags.Climbing) == 0) { _climbSince = -1; _climbIssued = false; }
             }
             var rose = pose & ~_last;
             var fell = _last & ~pose;
@@ -56,11 +59,14 @@ namespace RDR2Coop.Net
             if ((pose & (PoseFlags.Diving | PoseFlags.Evading)) != 0) _limp = true;
             if ((rose & PoseFlags.Jumping) != 0 && near && now >= _holdUntil) { step |= StanceStep.Jump; _holdUntil = now + JumpMs; }
 
-            if ((pose & PoseFlags.Climbing) == 0) _climbSince = -1;
-            else if ((rose & PoseFlags.Climbing) != 0)
+            // Out of reach at the start the stand-in keeps walking; the climb plays once when it gets there.
+            if ((pose & PoseFlags.Climbing) == 0) { _climbSince = -1; _climbIssued = false; }
+            else if ((rose & PoseFlags.Climbing) != 0) _climbSince = now;
+            if (!_climbIssued && _climbSince >= 0 && now - _climbSince < ClimbMaxMs && near && now >= _holdUntil)
             {
-                _climbSince = now;
-                if (near && now >= _holdUntil) { step |= StanceStep.Climb; _holdUntil = now + ClimbMs; }
+                step |= StanceStep.Climb;
+                _holdUntil = now + ClimbMs;
+                _climbIssued = true;
             }
 
             // Limp once per knock-over or fall; out of reach it skips that one (it would collapse somewhere else).
@@ -76,7 +82,7 @@ namespace RDR2Coop.Net
             if ((fell & Moves) != 0) _checkAt = now + SettleMs;
             if ((pose & Moves) == 0 && _checkAt >= 0 && now >= _checkAt) { step |= StanceStep.CheckLevel; _checkAt = -1; }
 
-            if (now < _holdUntil || (_climbSince >= 0 && now - _climbSince < ClimbMaxMs)) step |= StanceStep.Hold;
+            if (now < _holdUntil || (_climbIssued && _climbSince >= 0 && now - _climbSince < ClimbMaxMs)) step |= StanceStep.Hold;
             return step;
         }
 

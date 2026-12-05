@@ -813,6 +813,7 @@ namespace RDR2Coop.Mod
                 if (_bubbleMirrors.TryGetValue(id, out var bm)) { bm.Clear(); _bubbleMirrors.Remove(id); }
                 _linked.Remove(id);
                 _doubles.Forget(id);
+                Drunk.Remove(id);
                 _remotes[id].Puppet?.Delete();
                 Blips.Remove(ref _remotes[id].FarBlip);
                 _remotes.Remove(id);
@@ -1458,6 +1459,7 @@ namespace RDR2Coop.Mod
             _pings.Tick(_link, me, now); _gifts.Tick(_link, now);
             if (_localState.HasValue) _loot.Tick(_link, _localState.Value, PossePeer, now);
             _emotes.Tick(_link, me.Handle, _down.IsDown, puppets, now);
+            if (Visuals.Stance) Drunk.Tick(_link, me.Handle, puppets, now);   // being drunk: our level out, theirs on their stand-in
             _gamePoker.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var gt) && gt.HasLast ? gt.Last.Position : (Vec3?)null, now);
             _modTables.Tick(_link, myPos, id => _remotes.TryGetValue(id, out var tr) && tr.HasLast ? tr.Last.Position : (Vec3?)null, _down.IsDown, _browser.IsOpen, now);
             Trace("tick: end");

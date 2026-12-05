@@ -3495,7 +3495,30 @@ static partial class NetTests
         Check(t.Update(PoseFlags.Climbing, true, 8100) == StanceStep.None, "but not past 8 s (a stuck flag can't freeze it)");
         for (long ms = 8200; ms < 9200; ms += 100) step = t.Update(PoseFlags.None, true, ms);
         Check(step == StanceStep.None && t.Update(PoseFlags.None, true, 9200) == StanceStep.CheckLevel, "level check a second after the climb");
-        Check(t.Update(PoseFlags.Climbing, false, 9300) == StanceStep.Hold, "out of reach: no climb, but it still waits");
+        Check(t.Update(PoseFlags.Climbing, false, 9300) == StanceStep.None, "out of reach: no climb yet, and it keeps walking");
+
+        var come = new StanceTracker();
+        come.Update(PoseFlags.None, true, 0);
+        come.Update(PoseFlags.Climbing, false, 100);
+        Check(come.Update(PoseFlags.Climbing, true, 2000) == (StanceStep.Climb | StanceStep.Hold), "close enough during the same climb: climbs");
+        Check(come.Update(PoseFlags.Climbing, true, 2500) == StanceStep.Hold, "once per climb");
+        Check(come.Update(PoseFlags.Climbing, true, 3700) == StanceStep.Hold, "steering waits while it climbs");
+
+        var late = new StanceTracker();
+        late.Update(PoseFlags.None, true, 0);
+        late.Update(PoseFlags.Climbing, false, 100);
+        Check(late.Update(PoseFlags.None, true, 300) == StanceStep.None, "their climb is over before it got there: no climb");
+
+        var stuck = new StanceTracker();
+        stuck.Update(PoseFlags.None, true, 0);
+        for (long ms = 100; ms <= 8100; ms += 100) stuck.Update(PoseFlags.Climbing, false, ms);
+        Check(stuck.Update(PoseFlags.None, true, 8200) == StanceStep.None, "a flag stuck for 8 s starts nothing");
+
+        var vault = new StanceTracker();
+        vault.Update(PoseFlags.None, true, 0);
+        vault.Update(PoseFlags.Jumping, true, 100);
+        Check(vault.Update(PoseFlags.Climbing, true, 300) == StanceStep.Hold, "a jump still plays");
+        Check(vault.Update(PoseFlags.Climbing, true, 900) == (StanceStep.Climb | StanceStep.Hold), "then the climb it led into");
 
         var f = new StanceTracker();
         f.Update(PoseFlags.None, true, 0);
@@ -5260,6 +5283,9 @@ static partial class NetTests
         var flags = Enum.GetValues(typeof(PoseFlags)).Cast<PoseFlags>().Select(f => (int)f).Where(f => f != 0).ToArray();
         Check(flags.Distinct().Count() == flags.Length && flags.All(f => (f & (f - 1)) == 0), "pose flags: one bit each, none twice");
         Check((int)PoseFlags.FriendlyFire == 512, "friendly fire flag stays 512");
+        Check((int)PoseFlags.Reloading == 32768, "reloading flag 32768 (enzoCayetano's fork: upstream's next is 1024)");
+        Check((byte)NoticeKind.Leash == 201 && (byte)NoticeKind.Ready == 202 && (byte)NoticeKind.MissionCard == 203 && (byte)NoticeKind.Drunk == 204,
+              "leash 201, ready 202, mission card 203, drunk 204, as in enzoCayetano's fork");
         Check(Protocol.Version == 14, "protocol stays 14");
     }
 
