@@ -14,6 +14,8 @@ the server's relay.py together with the mod.
 - Direct joins (no Playit) find the host when the port in the address is old or missing: the guest asks the host
   for its present port, through the same ntfy.sh meeting place as before. Both need this version.
 - Bow: partners see a shot only when an arrow has left.
+- Guests: greeting or antagonizing one of the host's people now reaches the real one from the key press, up to 30 m
+  away (before: only within 5 m, and only if the copy itself answered).
 
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
