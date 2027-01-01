@@ -69,12 +69,12 @@ namespace RDR2Coop.Net
 
         /// <summary>A port from the settings, or DefaultPort when it isn't 1..65535 (a typo there used to stop the server starting).</summary>
         public static int ValidPort(int port) => port >= 1 && port <= 65535 ? port : DefaultPort;
-        long _callingSinceMs = -1;
+        long _callingSinceMs = -1, _polledMs = -1;
         bool _noAnswerSaid;
         bool _wasIn;   // we were in this game before: silence now means the host left, not that we can't get in
 
         readonly UdpClient _udp;
-        readonly IPEndPoint _server;
+        volatile IPEndPoint _server;   // its port can change while we call: the host's router gave it a new one (AskPort)
         readonly string _password;
         readonly bool _preferHost;
         readonly ConcurrentQueue<(IPEndPoint from, byte[] data)> _inbox = new ConcurrentQueue<(IPEndPoint, byte[])>();
@@ -131,6 +131,7 @@ namespace RDR2Coop.Net
         void PunchLoop()
         {
             string topic = Punch.Topic(_server, _password);
+            bool asked = false;   // our last post asked the host for its port: look for the answer before the next one
             var budget = new Punch.Budget();
             bool calling = false;
             int natAsks = 0;
@@ -161,7 +162,11 @@ namespace RDR2Coop.Net
                         }
                         if (budget.MayPost(now))
                         {
-                            string err = Punch.Post(topic, _mine);
+                            if (asked && Punch.ReadPort(_server, _password) is IPEndPoint moved && MoveTo(moved)) topic = Punch.Topic(_server, _password);
+                            // Every third post goes where the host listens whatever its port is: the port we were given may
+                            // be an old one, or the game's own where the host's router uses another (half the hosts' logs).
+                            asked = budget.Posts % 3 == 1;
+                            string err = asked ? Punch.AskPort(_server, _password, _mine) : Punch.Post(topic, _mine);
                             budget.Posted(err, Environment.TickCount);
                             if (err != null || budget.Posts % 10 == 1) Punch.Log($"hole punching: asked the host to punch to {_mine} ({(err == null ? "posted, " + budget.Posts + " so far" : "post failed: " + err)}); heard from host: {_heardHost}");
                         }
@@ -176,11 +181,25 @@ namespace RDR2Coop.Net
             }
         }
 
+        /// <summary>The host's port as the host itself told it: call that one from now on. Only the port may differ, and only
+        /// while nothing answers on the one we have. True when we moved.</summary>
+        internal bool MoveTo(IPEndPoint host)
+        {
+            var had = _server;
+            if (host == null || _heardHost || State != LinkState.Connecting || !host.Address.Equals(had.Address) || host.Port == had.Port) return false;
+            _server = host;
+            Punch.Log($"hole punching: the host's port is {host.Port} now, not {had.Port}: calling that one");
+            return true;
+        }
+
         // Call once per game tick with a steady millisecond clock.
         public void Poll(long nowMs)
         {
             if (State == LinkState.Closed) return;
             _lastPollTick = Environment.TickCount;
+            // Time without ticks (a loading screen, the pause menu) isn't the host's silence: we weren't calling either.
+            if (_callingSinceMs >= 0 && nowMs - _polledMs > StallMs) _callingSinceMs += nowMs - _polledMs;
+            _polledMs = nowMs;
 
             while (_inbox.TryDequeue(out var msg))
                 if (msg.from.Equals(_server)) { PacketsIn++; BytesIn += msg.data.Length; Handle(msg.data, nowMs); }
@@ -438,10 +457,10 @@ namespace RDR2Coop.Net
                         Interlocked.Increment(ref _rxPackets);
                         Interlocked.Add(ref _rxBytes, data.Length);
                     }
-                    if (from.Equals(_server) && !_heardHost && _punching)
+                    if (from.Equals(_server) && !_heardHost)
                     {
                         _heardHost = true;
-                        Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open");
+                        if (_punching) Punch.Log($"hole punching: first packet from the host ({data.Length} bytes): the path is open");
                     }
                     if (!Stalled || KeepWhileStalled(data)) _inbox.Enqueue((from, data));
                 }

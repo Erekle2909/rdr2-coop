@@ -43,7 +43,7 @@ namespace RDR2Coop.Mod
             host.StrictNat += line => { CoopScript.Log(line); Note(Punch.StrictHostNote); };
             new Thread(() => Background(upnp)) { IsBackground = true, Name = "RDR2Coop.ServerNet" }.Start();
             if (Punch.Enabled)
-                new Thread(() => Punch.Listen(() => _host.Public is IPEndPoint p ? Punch.Topic(p, _password) : null, _host.PunchTo, _stop, l => CoopScript.Log(l)))
+                new Thread(() => Punch.Listen(() => _host.Public, _password, _host.PunchTo, _stop, l => CoopScript.Log(l)))
                     { IsBackground = true, Name = "RDR2Coop.Punch" }.Start();
         }
 

@@ -2509,7 +2509,7 @@ static partial class NetTests
         using (var alreadyStopped = new System.Threading.ManualResetEvent(true))
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            Punch.Listen(() => "rdr2coop-test", _ => { }, alreadyStopped, _ => { });
+            Punch.Listen(() => hostEp, "pw", _ => { }, alreadyStopped, _ => { });
             Check(sw.ElapsedMilliseconds < 500, "Punch.Listen exits immediately when stopped");
         }
 
@@ -2526,12 +2526,140 @@ static partial class NetTests
         {
             int said = 0;
             link.NoAnswer += _ => said++;
-            link.Poll(1000); link.Poll(1000 + ServerLink.NoAnswerMs - 1);
+            long at = 1000;
+            for (; at < 1000 + ServerLink.NoAnswerMs; at += 500) link.Poll(at);
             Check(said == 0, "not before NoAnswerMs");
-            link.Poll(2000 + ServerLink.NoAnswerMs); link.Poll(3000 + ServerLink.NoAnswerMs);
+            for (int i = 0; i < 4; i++) link.Poll(at += 500);
             Check(said == 1, "no answer said once, said " + said);
         }
         NoAnswerAfterPlaying();
+        NoAnswerAfterLoading();
+        HostPortMoved();
+    }
+
+    // A friend with an old port (or none) in the host's address: asks on the topic without the port, gets punched to and
+    // told the present one. ntfy is a small stand-in here: posts are kept per topic, a stream sends its topics' posts.
+    static void HostPortMoved()
+    {
+        var hostIp = IPAddress.Parse("160.202.36.129");
+        Check(Punch.LastPort("hello\n160.202.36.129:1111\n86.1.2.3:4444\n160.202.36.129:2222\n160.202.36.129\n", hostIp).Port == 2222
+              && Punch.LastPort("86.1.2.3:4444\n", hostIp) == null && Punch.LastPort(null, hostIp) == null, "only the host's own address, the newest");
+
+        int free; using (var u = new System.Net.Sockets.UdpClient(0)) free = ((IPEndPoint)u.Client.LocalEndPoint).Port;
+        var posts = new System.Collections.Concurrent.BlockingCollection<(string topic, string text)>();
+        var kept = new System.Collections.Concurrent.ConcurrentQueue<(string topic, string text)>();
+        var web = new HttpListener();
+        string url = "http://127.0.0.1:" + free + "/";
+        web.Prefixes.Add(url);
+        web.Start();
+        var streaming = new System.Threading.ManualResetEvent(false);
+        new System.Threading.Thread(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var c = web.GetContext();
+                    string path = c.Request.Url.AbsolutePath.Trim('/');
+                    if (c.Request.HttpMethod == "POST")
+                    {
+                        string text; using (var r = new System.IO.StreamReader(c.Request.InputStream)) text = r.ReadToEnd();
+                        kept.Enqueue((path, text)); posts.Add((path, text));
+                        c.Response.Close();
+                        continue;
+                    }
+                    var topics = path.Substring(0, path.Length - "/raw".Length).Split(',');
+                    if (c.Request.Url.Query.Contains("poll=1"))
+                    {
+                        var b = System.Text.Encoding.ASCII.GetBytes(string.Concat(kept.Where(k => topics.Contains(k.topic)).Select(k => k.text + "\n")));
+                        c.Response.OutputStream.Write(b, 0, b.Length); c.Response.Close();
+                        continue;
+                    }
+                    new System.Threading.Thread(() =>
+                    {
+                        try
+                        {
+                            c.Response.SendChunked = true;
+                            c.Response.OutputStream.Write(new byte[] { 10 }, 0, 1); c.Response.OutputStream.Flush();   // a keepalive line
+                            streaming.Set();
+                            foreach (var (topic, text) in posts.GetConsumingEnumerable())
+                            {
+                                if (!topics.Contains(topic)) continue;
+                                var b = System.Text.Encoding.ASCII.GetBytes(text + "\n");
+                                c.Response.OutputStream.Write(b, 0, b.Length); c.Response.OutputStream.Flush();
+                            }
+                        }
+                        catch (Exception) { }
+                    }) { IsBackground = true }.Start();
+                }
+            }
+            catch (Exception) { }   // stopped
+        }) { IsBackground = true }.Start();
+
+        string real = Punch.Ntfy;
+        Punch.Ntfy = url;
+        using (var stop = new System.Threading.ManualResetEvent(false))
+        {
+            var punched = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var now = new IPEndPoint(hostIp, 51977);
+            var friend = new IPEndPoint(IPAddress.Parse("86.12.34.56"), 40000);
+            var typed = new IPEndPoint(hostIp, 27460);
+            var listener = new System.Threading.Thread(() => Punch.Listen(() => now, "pw", ep => punched.Enqueue(ep.ToString()), stop, _ => { })) { IsBackground = true };
+            try
+            {
+                listener.Start();
+                Check(streaming.WaitOne(5000), "the host listens");
+                Check(Punch.ReadPort(typed, "pw") == null, "no answer before asking");
+                Check(Punch.AskPort(typed, "wrong", friend) == null && Punch.AskPort(typed, "pw", friend) == null, "posted");
+                IPEndPoint told = null;
+                for (int i = 0; i < 50 && told == null; i++) { System.Threading.Thread.Sleep(50); told = Punch.ReadPort(typed, "pw"); }
+                Check(now.Equals(told), "told the present port, got " + told);
+                Check(punched.Count == 1 && punched.TryPeek(out var to) && to == friend.ToString(), "the friend with the password is punched to, once");
+                Check(Punch.ReadPort(typed, "wrong") == null, "another password sees nothing");
+            }
+            finally { stop.Set(); Punch.Ntfy = real; listener.Join(3000); web.Close(); posts.CompleteAdding(); }
+        }
+
+        // The link moves to the new port and gets in; never to another machine, never away from a host that answers.
+        using (var dead = new System.Net.Sockets.UdpClient(0))
+        using (var host = new RelayHost(0, "pw", _ => { }))
+        using (var link = new ServerLink("t", false, "pw", "127.0.0.1", ((IPEndPoint)dead.Client.LocalEndPoint).Port))
+        {
+            Check(!link.MoveTo(new IPEndPoint(IPAddress.Parse("127.0.0.2"), host.Port)) && !link.MoveTo(null), "only the port can change");
+            long t = 1000;
+            link.Poll(t);
+            Check(link.MoveTo(new IPEndPoint(IPAddress.Loopback, host.Port)), "moved");
+            for (int i = 0; i < 300 && link.State != LinkState.Connected; i++) { link.Poll(t += 10); System.Threading.Thread.Sleep(10); }
+            Check(link.State == LinkState.Connected, "in on the new port");
+            Check(!link.MoveTo(new IPEndPoint(IPAddress.Loopback, 1)), "stays while connected");
+        }
+    }
+
+    // The game freezes while it loads (players' logs: hosts told that their own server didn't answer): time without
+    // ticks isn't the host's silence, and a host whose answer is waiting for us has answered.
+    static void NoAnswerAfterLoading()
+    {
+        string why = null;
+        using (var host = new RelayHost(0, "pw", _ => { }))
+        using (var link = new ServerLink("t", false, "pw", "127.0.0.1", host.Port))
+        {
+            link.NoAnswer += w => why = w;
+            link.Poll(1000);
+            System.Threading.Thread.Sleep(200);
+            link.Poll(1000 + ServerLink.NoAnswerMs + 5000);
+            Check(why == null, "the server answered while the game was loading: said " + why);
+        }
+        using (var dead = new System.Net.Sockets.UdpClient(0))
+        using (var link = new ServerLink("t", false, "pw", "127.0.0.1", ((IPEndPoint)dead.Client.LocalEndPoint).Port))
+        {
+            link.NoAnswer += w => why = w;
+            link.Poll(1000);
+            long now = 1000 + ServerLink.NoAnswerMs + 5000;
+            link.Poll(now);
+            Check(why == null, "a loading screen isn't silence");
+            for (int i = 0; i < 2 * ServerLink.NoAnswerMs / 500 && why == null; i++) link.Poll(now += 500);
+            Check(why != null, "real silence is still said");
+        }
     }
 
     // A host that quit isn't a failed join: the guest who was in hears that, not "check the address".
@@ -2549,7 +2677,7 @@ static partial class NetTests
             // The silence is measured on the real clock too: wait it out.
             for (int i = 0; i < 300 && link.State == LinkState.Connected; i++, now += 100) { link.Poll(now); System.Threading.Thread.Sleep(50); }
             Check(link.State == LinkState.Connecting, "dropped for silence");
-            link.Poll(now); link.Poll(now + ServerLink.NoAnswerMs + 1);
+            for (int i = 0; i < 2 * ServerLink.NoAnswerMs / 500 && why == null; i++) link.Poll(now += 500);
             Check(why != null && why.Contains(ConnectHelp.HostGone), "the host left: said " + why);
         }
     }
