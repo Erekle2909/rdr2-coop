@@ -13,6 +13,7 @@ the server's relay.py together with the mod.
   host's game is probably closed, instead of "check the address" or "check the password".
 - Direct joins (no Playit) find the host when the port in the address is old or missing: the guest asks the host
   for its present port, through the same ntfy.sh meeting place as before. Both need this version.
+- Bow: partners see a shot only when an arrow has left.
 
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
