@@ -2620,7 +2620,13 @@ static partial class NetTests
                 Check(punched.Count == 1 && punched.TryPeek(out var to) && to == friend.ToString(), "the friend with the password is punched to, once");
                 Check(Punch.ReadPort(typed, "wrong") == null, "another password sees nothing");
             }
-            finally { stop.Set(); Punch.Ntfy = real; listener.Join(3000); web.Close(); posts.CompleteAdding(); }
+            finally
+            {
+                stop.Set();
+                bool ended = listener.Join(3000);   // the server is still streaming: stopping alone has to end the wait
+                Punch.Ntfy = real; web.Close(); posts.CompleteAdding();
+                Check(ended, "the listener ends when stopped, though the server keeps the stream open");
+            }
         }
 
         // The link moves to the new port and gets in; never to another machine, never away from a host that answers.

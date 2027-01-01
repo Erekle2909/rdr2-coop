@@ -269,6 +269,7 @@ namespace RDR2Coop.Net
                 var me = host();
                 if (me == null) { stop.WaitOne(2000); continue; }
                 HttpWebRequest req = null;
+                WebResponse open = null;   // what we're reading from: Abort alone doesn't end a read on .NET 9
                 RegisteredWaitHandle abortReg = null;
                 try
                 {
@@ -277,10 +278,16 @@ namespace RDR2Coop.Net
                     req.Timeout = 15000;
                     req.ReadWriteTimeout = 70000;   // ntfy sends a keepalive line every 45 s
                     abortReg = ThreadPool.RegisterWaitForSingleObject(
-                        stop, (s, _) => { try { ((HttpWebRequest)s).Abort(); } catch (Exception) { } }, req, -1, true);
+                        stop, (s, _) =>
+                        {
+                            try { ((HttpWebRequest)s).Abort(); } catch (Exception) { }
+                            try { Volatile.Read(ref open)?.Close(); } catch (Exception) { }
+                        }, req, -1, true);
                     using (var resp = req.GetResponse())
                     using (var r = new StreamReader(resp.GetResponseStream()))
                     {
+                        Volatile.Write(ref open, resp);
+                        if (stop.WaitOne(0)) break;   // stopped just before that line
                         string line;
                         while ((line = r.ReadLine()) != null && !stop.WaitOne(0) && Enabled && me.Equals(host()))
                         {
