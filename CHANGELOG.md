@@ -3,10 +3,8 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
-## Unreleased
+## 0.9.0-beta.28 (beta, 1 Jan 2027) - protocol 14
 
-- Crash reports say more: at start the log notes how the last session ended (from the pause menu, or cut off) with the time,
-  the story mission and cutscene, host or guest, and how many copied people there were. No names or addresses.
 - "No answer" is no longer said because the game was loading: time on a loading screen counted as the host's
   silence, so even hosts could be told that their own server didn't answer.
 - A player who hasn't picked a game yet hears how to host or join, and a guest whose host left hears that the
@@ -16,6 +14,11 @@ the server's relay.py together with the mod.
 - Bow: partners see a shot only when an arrow has left.
 - Guests: greeting or antagonizing one of the host's people now reaches the real one from the key press, up to 30 m
   away (before: only within 5 m, and only if the copy itself answered).
+- Knocked down in a fist fight: the brawler no longer goes for the host's stand-in on your screen while you're down,
+  and comes back to you when you get up.
+- Crash reports say more: at start the log notes how the last session ended (from the pause menu, or cut off) with the time,
+  the story mission and cutscene, host or guest, and how many copied people there were. No names or addresses.
+- Log server: each install's newest log replaces its older one, so the store no longer fills up.
 
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
