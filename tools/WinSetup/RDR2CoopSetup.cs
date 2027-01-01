@@ -197,7 +197,7 @@ static class Setup
         string scripts = Path.Combine(game, "scripts");
         if (File.Exists(Path.Combine(game, "RDR2Coop.asi"))) File.Delete(Path.Combine(game, "RDR2Coop.asi"));
         if (Directory.Exists(Path.Combine(game, "RDR2Coop"))) Directory.Delete(Path.Combine(game, "RDR2Coop"), true);
-        foreach (var f in new[] { "RDR2Coop.dll", "RDR2Coop.ini", "RDR2Coop.log", "RDR2Coop.Host.log", "RDR2Coop.Core.log" })
+        foreach (var f in new[] { "RDR2Coop.dll", "RDR2Coop.ini", "RDR2Coop.log", "RDR2Coop.Host.log", "RDR2Coop.Core.log", "RDR2Coop.lastrun" })
             if (File.Exists(Path.Combine(scripts, f))) File.Delete(Path.Combine(scripts, f));
 
         Netsh("advfirewall firewall delete rule name=\"" + FirewallRule + "\"");
