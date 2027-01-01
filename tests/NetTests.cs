@@ -15,6 +15,7 @@ static partial class NetTests
     {
         Run("localhost dev bridge: tick dispatch, request bounds, timeout and hot reload", () => DevHttpBridgeTests.Run(Check));
         Run("NPC copies: trap health floor, fresh spawn after repeated deaths", CopyHealthRules);
+        Run("brawling copies: only the player the owner names", BrawlTargetRules);
         Run("world gate: no spawning while the story swaps or a loading screen is up", () => WorldGateTests.Run(Check));
         Run("last session: where the game was when it went down", () => LastRunTests.Run(Check));
         Run("posse combat: living participants, guarded difficulty and fair quad targets", () => PosseDifficultyTests.Run(Check));
@@ -5361,6 +5362,22 @@ static partial class NetTests
         var back = Protocol.Read(pkt, pkt.Length);
         Check(back != null && back.Type == PacketType.Notice && back.Notice.Kind == NoticeKind.CompanionEnd && (back.Notice.Text ?? "") == "", "round trip");
         Check((byte)NoticeKind.CompanionEnd == 31, "a new kind (older versions ignore it)");
+    }
+
+    static void BrawlTargetRules()
+    {
+        const int me = 10, host = 20;
+        var b = new BrawlTarget();
+        Check(b.Next(me, 0, 0) == BrawlStep.Keep && b.Next(me, me, 100) == BrawlStep.Keep, "fights us as the owner says");
+        Check(b.Next(0, me, 200) == BrawlStep.End, "we go down: the fight is ended, not left running");
+        Check(b.Next(0, 0, 300) == BrawlStep.Keep, "once only: then it stands by");
+        Check(b.Next(0, host, 400) == BrawlStep.Keep && b.Next(0, host, 400 + BrawlTarget.WrongMs) == BrawlStep.Stop, "goes for the host's stand-in meanwhile: stopped");
+        Check(b.Next(me, host, 2000) == BrawlStep.Keep, "we're up: the new order gets its chance");
+        Check(b.Next(me, host, 2000 + BrawlTarget.WrongMs - 1) == BrawlStep.Keep && b.Next(me, host, 2000 + BrawlTarget.WrongMs) == BrawlStep.Stop, "still on the host: stopped");
+        Check(b.Next(me, host, 3100) == BrawlStep.Keep && b.Next(me, me, 3200) == BrawlStep.Keep && b.Next(me, host, 4150) == BrawlStep.Keep, "back on us: the count starts over");
+        Check(b.Next(host, me, 4200) == BrawlStep.End && b.Next(host, host, 4300) == BrawlStep.Keep, "the owner's NPC turns to the host: so does the copy");
+        b.Reset();
+        Check(b.Next(me, 0, 5000) == BrawlStep.Keep, "a new fight has nothing to end");
     }
 
     static void CopyHealthRules()

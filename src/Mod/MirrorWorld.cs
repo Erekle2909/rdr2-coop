@@ -21,6 +21,8 @@ namespace RDR2Coop.Mod
             public long LastTaskMs;
             public long BrawlLogMs;   // the last "brawl: copy ... holds" line
             public int Group = -1;   // -1 not set yet, 0 neutral copies, 1 hostile
+            public bool StandsBy;     // brawling with someone it can't fight here (we're down): hates nobody meanwhile
+            public readonly BrawlTarget Brawl = new BrawlTarget();
             public uint Outfit;
             public int LastShots = -1;
             public long KillSentMs;      // we killed this copy (fists, a finishing move, anything): when the owner was told
@@ -460,12 +462,16 @@ namespace RDR2Coop.Mod
             // or gang members' models that is the player's own group, which
             // the game won't let us aim at. Copies always use our own groups.
             int group = (e.Flags & EntityFlags.Hostile) != 0 ? 1 : 0;
-            if (group != m.Group)
+            // A brawler whose opponent is down stands by: in the hostile group it still hated the PLAYER group, and
+            // went for the next one in it, the host's stand-in.
+            bool standsBy = e.Action == EntityAction.Fighting && Sync.Brawling && FightTarget(e, puppets) == 0;
+            if (group != m.Group || standsBy != m.StandsBy)
             {
                 EnsureGroups();
-                PED.SET_PED_RELATIONSHIP_GROUP_HASH(m.Ped, group == 1 ? _hostileGroup : _neutralGroup);
-                if (PED.IS_PED_HUMAN(m.Ped)) Talkable(m.Ped, group == 0);
+                PED.SET_PED_RELATIONSHIP_GROUP_HASH(m.Ped, group == 1 && !standsBy ? _hostileGroup : _neutralGroup);
+                if (group != m.Group && PED.IS_PED_HUMAN(m.Ped)) Talkable(m.Ped, group == 0);
                 m.Group = group;
+                m.StandsBy = standsBy;
             }
 
             bool hostile = (e.Flags & EntityFlags.Hostile) != 0;
@@ -1010,6 +1016,7 @@ namespace RDR2Coop.Mod
                 if (m.Action != EntityAction.None) TASK.CLEAR_PED_TASKS(m.Ped, false, false);   // stand up, hands down
                 if (m.Action == EntityAction.Lassoed) m.RopeActor?.EndLasso(m.Ped);
                 m.RopeActor = null;
+                m.Brawl.Reset();
                 m.LastLassoer = e.Lassoer;
                 m.NextLassoTask = 0;
                 m.Action = action;
@@ -1043,6 +1050,16 @@ namespace RDR2Coop.Mod
                             CoopScript.Log($"brawl: copy {e.Id} ({m.Model:X8}) holds {Peds.CurrentWeapon(m.Ped):X8} (its owner's NPC {e.Weapon:X8})");
                         }
                         int enemy = FightTarget(e, puppets);
+                        var step = m.Brawl.Next(enemy, FightsPlayer(m.Ped, puppets), now);
+                        if (step != BrawlStep.Keep)
+                        {
+                            // Ended for real: the next order alone didn't take it off the player it had picked.
+                            if (step == BrawlStep.End) TASK.CLEAR_PED_TASKS(m.Ped, false, false);
+                            else TASK.CLEAR_PED_TASKS_IMMEDIATELY(m.Ped, false, true);
+                            m.LastTaskMs = 0;
+                            CoopScript.Log(step == BrawlStep.End ? $"brawl: copy {e.Id} leaves its fight ({(enemy == 0 ? "its opponent is down or not here" : "the owner names another player")})"
+                                                                 : $"brawl: copy {e.Id} went for another player than the owner says: stopped");
+                        }
                         if (enemy == 0) return false;   // nobody here to fight: follow instead
                         if (Peds.Position(m.Ped).DistanceTo(Peds.Position(enemy)) > 25f) return false;   // too far: follow first
                         if (now - m.LastTaskMs < 800) break;
@@ -1268,6 +1285,18 @@ namespace RDR2Coop.Mod
                 var me = Game.Player.Character; return me != null && me.Exists() ? me.Handle : 0;
             }
             return e.Aim != 0 && puppets.TryGetValue(e.Aim, out var p) && p.Exists ? p.Handle : 0;
+        }
+
+        // The player (us or a stand-in) a copy really fights in our game, whatever it was told; 0: none. Not while it's
+        // knocked over: stopping it then would stand it up.
+        static int FightsPlayer(int ped, IDictionary<byte, Puppet> puppets)
+        {
+            if (PED.IS_PED_RAGDOLL(ped)) return 0;
+            int target = PED.GET_CURRENT_TARGET_FOR_PED(ped);
+            if (!Peds.Exists(target) || !PED.IS_PED_IN_COMBAT(ped, target)) return 0;
+            if (target == PLAYER.PLAYER_PED_ID()) return target;
+            foreach (var p in puppets.Values) if (p.Exists && p.Handle == target) return target;
+            return 0;
         }
 
         // Who holds the rope here: the stand-in of the player who holds it in the owner's
