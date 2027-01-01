@@ -1,7 +1,7 @@
 // Opt-in log uploads from RDR2 Co-op (Erekle fork). The mod asks the player once (Y/N on screen) and scrubs
 // addresses and user folders before sending. POST /v1/upload stores the body in D1 (size-capped, text only);
 // GET /v1/list and /v1/get?key= read it back with LOG_READ_TOKEN (tools/fetch-logs.py). No IP is kept.
-// Logs older than KEEP_DAYS are deleted by the daily cron. (Upstream kept them in R2; D1 needs no card on the free plan.)
+// Only each install's newest log of a kind is kept; the daily cron deletes those older than KEEP_DAYS. (Upstream kept them in R2; D1 needs no card on the free plan.)
 import { keyFor, fieldsFrom } from './logic.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -29,9 +29,20 @@ export default {
       if (body.byteLength > max || body.byteLength === 0) return json({ ok: false, why: 'too big or empty' }, 413)
       const now = Date.now()
       const key = keyFor(f, now)
-      await env.DB.prepare('INSERT OR REPLACE INTO logs (key, uploaded, size, name, version, build, why, derived, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(key, new Date(now).toISOString(), body.byteLength, String(f.name ?? '').slice(0, 64), f.version, f.build.slice(0, 16),
-              f.why.slice(0, 64), f.derived ? 'yes' : '', new TextDecoder().decode(body)).run()
+      // Each upload carries the whole log again, so it replaces the install's earlier one of the same kind (one
+      // transaction: a failed insert keeps the old log). A full database drops its oldest logs and tries once more.
+      const store = () => env.DB.batch([
+        env.DB.prepare('DELETE FROM logs WHERE install = ? AND kind = ?').bind(f.install, f.kind),
+        env.DB.prepare('INSERT OR REPLACE INTO logs (key, uploaded, size, name, version, build, why, derived, body, install, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(key, new Date(now).toISOString(), body.byteLength, String(f.name ?? '').slice(0, 64), f.version, f.build.slice(0, 16),
+                f.why.slice(0, 64), f.derived ? 'yes' : '', new TextDecoder().decode(body), f.install, f.kind),
+      ])
+      try { await store() }
+      catch (e) {
+        if (!/full|maximum.*size|size.*limit/i.test(String(e?.message))) throw e
+        await env.DB.prepare('DELETE FROM logs WHERE key IN (SELECT key FROM logs ORDER BY uploaded LIMIT 50)').run()
+        await store()
+      }
       return json({ ok: true, id: key })
     }
     if (url.pathname.startsWith('/v1/') && req.method === 'GET') {
@@ -56,5 +67,8 @@ export default {
   async scheduled(event, env) {
     const cutoff = new Date(Date.now() - Number(env.KEEP_DAYS || 30) * 86400000).toISOString()
     await env.DB.prepare('DELETE FROM logs WHERE uploaded < ?').bind(cutoff).run()
+    // Still over MAX_TOTAL_BYTES: the oldest go, so the database never reaches the free plan's 500 MB.
+    await env.DB.prepare('DELETE FROM logs WHERE key IN (SELECT key FROM (SELECT key, SUM(size) OVER (ORDER BY uploaded DESC, key) AS total FROM logs) WHERE total > ?)')
+      .bind(Number(env.MAX_TOTAL_BYTES || 367001600)).run()
   },
 }

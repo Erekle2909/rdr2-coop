@@ -6,5 +6,5 @@
   "compatibility_date": "2026-09-01",
   "d1_databases": [{ "binding": "DB", "database_name": "rdr2coop-logs", "database_id": "9c5c96bc-696d-45a0-8ec6-5faf4006b298" }],
   "triggers": { "crons": ["17 3 * * *"] },
-  "vars": { "MAX_BYTES": "1048576", "KEEP_DAYS": "30" }
+  "vars": { "MAX_BYTES": "1048576", "KEEP_DAYS": "30", "MAX_TOTAL_BYTES": "367001600" }
 }
