@@ -210,6 +210,7 @@ static partial class NetTests
         Run("actions: Extra round trip, old format without it still reads", ActionExtra);
         Run("adoption: same model nearest within reach, never another model or too far", AdoptionPick);
         Run("shop clerks: our own clerk stands for the owner's copy of it, once, only at the counter", ShopClerkMatch);
+        Run("talk: a greeting or taunt reaches the owner once, by key press or by the copy's answer", TalkOnce);
         Run("migration: grant to the nearest follower only when the owner stands back, cooldown, lapse, drop", MigrationRules);
         Run("companion: keep active pairs and fill available roles by guest and ped", CompanionAssign);
         Run("companion: return to named mission roles after the cast is replaced", CompanionRoleHandoff);
@@ -3344,6 +3345,22 @@ static partial class NetTests
         Check(Adoption.Pick(cands, 0xCCCC, new Vec3(0, 0, 0)) == 0, "no model match: nobody");
         Check(Adoption.Pick(cands, 0xAAAA, new Vec3(100, 0, 0)) == 0, "all too far: nobody");
         Check(Adoption.Pick(new System.Collections.Generic.List<AdoptCandidate>(), 0xAAAA, new Vec3(0, 0, 0)) == 0, "empty");
+    }
+
+    static void TalkOnce()
+    {
+        var t = new TalkTurn();
+        Check(t.Pressed(0), "the first press is told, at clock zero too");
+        Check(!t.Pressed(500), "a second press right away is the same one");
+        Check(!t.Answering(ActionKind.Greet, 700), "the copy's answer to that press isn't told again");
+        Check(!t.Answering(ActionKind.Greet, 6000), "nor while the same answer goes on past the gap");
+        Check(t.Pressed(6100) && t.Pressed(7200) && t.Pressed(8300), "three separate taunts all count (the third starts the fight)");
+
+        var far = new TalkTurn();
+        Check(!far.Answering(null, 0), "no answer, nothing told");
+        Check(far.Answering(ActionKind.Antagonize, 250), "an answer without a press we saw is told");
+        Check(!far.Answering(ActionKind.Antagonize, 5000), "once, however long it lasts");
+        Check(!far.Answering(null, 5250) && far.Answering(ActionKind.Antagonize, 5500), "a new answer is told again");
     }
 
     static void ShopClerkMatch()

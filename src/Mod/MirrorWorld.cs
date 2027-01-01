@@ -46,7 +46,7 @@ namespace RDR2Coop.Mod
             public bool LassoSent;                          // we roped it ourselves and the owner was told
             public long LastRopeRequest;
             public long AliveSinceMs = -1;                  // the owner said "alive" again since then, after dead (CopyHealth.CorpseStaysDown)
-            public long TalkSentMs;                         // our last greeting or taunt to it went out then
+            public readonly TalkTurn Talk = new TalkTurn(); // our greetings and taunts to it, each told to the owner once
             public int Deaths;                              // died here on its own while alive for the owner ...
             public long FirstDeathMs;                       // ... this many times since then (CopyHealth.Died)
             // The model's estimated health only informs a visual stagger. The owner confirms lethal hits.
@@ -1086,32 +1086,76 @@ namespace RDR2Coop.Mod
             return true;
         }
 
-        // Greetings and taunts we give a copy (v15, [Gameplay] Talk): the game answers them here
-        // (a copy is a real ped, just an obedient one), and the owner is told so the real NPC
-        // answers there too. A copy facing us is the visible answer while the owner's word travels.
-        long _talkScanMs;
+        // Greetings and taunts we give a copy (v15, [Gameplay] Talk): the owner is told, so the real NPC answers there.
+        // Told from the key press on the person we're focused on, the way the game's own event_area_* and av_* scripts
+        // read it (1491.50); the copy's own answer (looked for every 250 ms) catches what has no such press. Before, its
+        // answer was the only sign, and only within 5 m: a copy that gave none, or stood farther off, was never reported.
+        long _talkScanMs, _talkLogMs;
+        int _talkFocus;
         void TalkScan(long now)
         {
-            if (!Sync.Talk || Bubbles || now - _talkScanMs < 250) return;
+            if (!Sync.Talk || Bubbles) return;
+            TalkFocus(now);
+            if (now - _talkScanMs < 250) return;
             _talkScanMs = now;
             int me = PLAYER.PLAYER_ID();
             var mePos = Game.Player.Character.Position;
             foreach (var kv in _mirrors)
             {
                 var m = kv.Value;
-                if (!Peds.Exists(m.Ped) || Cutscenes.Scripted.Contains(m.Ped) || ENTITY.IS_ENTITY_DEAD(m.Ped) || !PED.IS_PED_HUMAN(m.Ped)) continue;
-                if (Peds.Position(m.Ped).DistanceTo(mePos) > 5f) continue;
-                ActionKind kind;
-                if (PED.GET_IS_PED_RESPONDING_TO_NEGATIVE_INTERACTION(m.Ped, me)) kind = ActionKind.Antagonize;
-                else if (PED.GET_IS_PED_RESPONDING_TO_POSITIVE_INTERACTION(m.Ped, me))
-                    kind = PED._IS_PED_COWERING(m.Ped) || PED.IS_PED_FLEEING(m.Ped) ? ActionKind.Defuse : ActionKind.Greet;
-                else continue;
-                if (now - m.TalkSentMs < 4000) continue;
-                m.TalkSentMs = now;
-                _link?.SendAction(_ownerId, kind, kv.Key);
-                if (m.Action == EntityAction.None) TASK.TASK_TURN_PED_TO_FACE_ENTITY(m.Ped, PLAYER.PLAYER_PED_ID(), 2500, 0f, 0f, 0f);
-                CoopScript.Log($"talk: a {kind.ToString().ToLowerInvariant()} for copy {kv.Key} ({m.Model:X8}): told the owner");
+                if (!CanTalkTo(m) || Peds.Position(m.Ped).DistanceTo(mePos) > TalkTurn.Reach) continue;
+                bool taunted = PED.GET_IS_PED_RESPONDING_TO_NEGATIVE_INTERACTION(m.Ped, me);
+                ActionKind? kind = taunted ? ActionKind.Antagonize
+                                 : PED.GET_IS_PED_RESPONDING_TO_POSITIVE_INTERACTION(m.Ped, me) ? Friendly(m.Ped) : (ActionKind?)null;
+                if (m.Talk.Answering(kind, now)) TellTalk(kv.Key, m, kind.Value, "it answered");
             }
+        }
+
+        // Every tick: a key press lasts one frame.
+        unsafe void TalkFocus(long now)
+        {
+            int target = 0;
+            if (!PLAYER.GET_PLAYER_INTERACTION_TARGET_ENTITY(PLAYER.PLAYER_ID(), &target, false, false)) target = 0;
+            bool fresh = target != _talkFocus;
+            _talkFocus = target;
+            if (target == 0) return;
+            bool taunt = PAD.IS_CONTROL_JUST_PRESSED(0, (uint)eInputType.InteractLockonNeg);
+            bool greet = !taunt && PAD.IS_CONTROL_JUST_PRESSED(0, (uint)eInputType.InteractLockonPos);
+            if (!fresh && !taunt && !greet) return;
+            foreach (var kv in _mirrors)
+            {
+                var m = kv.Value;
+                if (m.Ped != target) continue;
+                if (!CanTalkTo(m) || m.Group != 0) return;
+                if (fresh && now - _talkLogMs > 30000) { _talkLogMs = now; LogTalkState(kv.Key, m); }
+                if ((taunt || greet) && Peds.Position(m.Ped).DistanceTo(Game.Player.Character.Position) <= TalkTurn.Reach && m.Talk.Pressed(now))
+                    TellTalk(kv.Key, m, taunt ? ActionKind.Antagonize : Friendly(m.Ped), "key press");
+                return;
+            }
+        }
+
+        static bool CanTalkTo(Mirror m) =>
+            Peds.Exists(m.Ped) && !Cutscenes.Scripted.Contains(m.Ped) && !ENTITY.IS_ENTITY_DEAD(m.Ped) && PED.IS_PED_HUMAN(m.Ped);
+
+        // A kind word to someone scared calms them.
+        static ActionKind Friendly(int ped) => PED._IS_PED_COWERING(ped) || PED.IS_PED_FLEEING(ped) ? ActionKind.Defuse : ActionKind.Greet;
+
+        void TellTalk(ushort id, Mirror m, ActionKind kind, string how)
+        {
+            _link?.SendAction(_ownerId, kind, id);
+            // Facing us is the visible answer while the owner's word travels.
+            if (m.Action == EntityAction.None) TASK.TASK_TURN_PED_TO_FACE_ENTITY(m.Ped, PLAYER.PLAYER_PED_ID(), 2500, 0f, 0f, 0f);
+            CoopScript.Log($"talk: a {kind.ToString().ToLowerInvariant()} for copy {id} ({m.Model:X8}, {how}): told the owner");
+        }
+
+        // What the game says about greeting the copy we focus on, for players' logs: a prompt a script of ours blocked
+        // for the whole game, or a flag on this copy. Prompt types 3 greet, 4 antagonize; modes 0 block, 1 hide, 2 grey.
+        static void LogTalkState(ushort id, Mirror m)
+        {
+            int me = PLAYER.PLAYER_ID();
+            string Off(int type) => string.Concat(new[] { 0, 1, 2 }.Select(mode => PLAYER._GET_PLAYER_UI_PROMPT_IS_DISABLED(me, type, mode) ? "1" : "0"));
+            string flags = string.Join(" ", new[] { 130, 178, 297, 301, 315, 331 }.Select(f => $"{f}={(PED.GET_PED_CONFIG_FLAG(m.Ped, f, true) ? 1 : 0)}"));
+            CoopScript.Log($"talk: focused on copy {id} ({m.Model:X8}): prompts off greet {Off(3)} antagonize {Off(4)}, flags {flags}");
         }
 
         // Copies are blocked from non-temporary events (they do what the owner's NPC does, nothing of their own), and
@@ -1125,6 +1169,10 @@ namespace RDR2Coop.Mod
             PED.SET_PED_CONFIG_FLAG(ped, 297, on);    // PCF_ForceInteractionLockonOnTargetPed
             PED.SET_PED_CONFIG_FLAG(ped, 301, false); // PCF_DisableInteractionLockonOnTargetPed
             PED.SET_PED_CONFIG_FLAG(ped, 130, !on);   // PCF_DisableTalkTo
+            if (!on) return;
+            // The same helper clears these two; scripts set them with 130 to put their own prompts in greet's place.
+            PED.SET_PED_CONFIG_FLAG(ped, 315, false);
+            PED.SET_PED_CONFIG_FLAG(ped, 331, false);
         }
 
         // Our own shop clerk: one of a shop script's people (ShopClerks.Scripts), or the town's persistent character a
