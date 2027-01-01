@@ -3,6 +3,15 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+
+- "No answer" is no longer said because the game was loading: time on a loading screen counted as the host's
+  silence, so even hosts could be told that their own server didn't answer.
+- A player who hasn't picked a game yet hears how to host or join, and a guest whose host left hears that the
+  host's game is probably closed, instead of "check the address" or "check the password".
+- Direct joins (no Playit) find the host when the port in the address is old or missing: the guest asks the host
+  for its present port, through the same ntfy.sh meeting place as before. Both need this version.
+
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
 - Rejoining a friend no longer stops the mod: a guest who joined again right after a session could have the mod

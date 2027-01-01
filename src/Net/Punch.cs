@@ -20,7 +20,7 @@ namespace RDR2Coop.Net
     public static class Punch
     {
         static readonly string[] StunServers = { "stun.l.google.com:19302", "stun.cloudflare.com:3478" };
-        const string Ntfy = "https://ntfy.sh/";
+        internal static string Ntfy = "https://ntfy.sh/";   // the tests use a server of their own
         static readonly byte[] Cookie = { 0x21, 0x12, 0xA4, 0x42 };
         public static readonly byte[] Packet = { (byte)'R', (byte)'D', (byte)'C', (byte)'P' };   // not Protocol's magic: Read() ignores it
         public static Action<string> Log = _ => { };   // the mod's log (set by CoopScript); called from background threads
@@ -202,8 +202,45 @@ namespace RDR2Coop.Net
             }
         }
 
+        // The port in a friend's address goes stale: the router gives the host a new one each session, or friends type the
+        // address without it. So the host also listens on a topic without the port (still the address and the password):
+        // "port? ip:port" there gets the friend punched to, and the host's present address posted on the answers' topic.
+        const string PortAsk = "port? ";
+        static string AskTopic(IPAddress host, string password) => Topic(new IPEndPoint(host, 0), password);
+        static string AnswerTopic(IPAddress host, string password) => AskTopic(host, password) + "-port";
+        public const int PortAnswerEveryMs = 10000;   // at most this often, whoever asks: ntfy limits the host's posts too
+
+        /// <summary>Friend side: "punch me at ip:port, and which port is yours?". Null when posted, else why not.</summary>
+        public static string AskPort(IPEndPoint host, string password, IPEndPoint me) => PostText(AskTopic(host.Address, password), PortAsk + me);
+
+        /// <summary>Friend side: the host's answer to AskPort from the last minutes, or null.</summary>
+        public static IPEndPoint ReadPort(IPEndPoint host, string password)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                var req = (HttpWebRequest)WebRequest.Create(Ntfy + AnswerTopic(host.Address, password) + "/raw?poll=1&since=2m");
+                req.Timeout = req.ReadWriteTimeout = 5000;
+                using (var resp = req.GetResponse())
+                using (var r = new StreamReader(resp.GetResponseStream())) return LastPort(r.ReadToEnd(), host.Address);
+            }
+            catch (Exception e) { Log("hole punching: couldn't ask for the host's port: " + e.Message); return null; }
+        }
+
+        /// <summary>The newest line that is the host's own address with a port; anything else is ignored.</summary>
+        internal static IPEndPoint LastPort(string lines, IPAddress host)
+        {
+            IPEndPoint last = null;
+            foreach (var line in (lines ?? "").Split('\n'))
+                if (JoinAddress.TrySplit(line, 0, out string h, out int port) && port != 0 && IPAddress.TryParse(h, out var ip) && ip.Equals(host))
+                    last = new IPEndPoint(ip, port);
+            return last;
+        }
+
         /// <summary>Friend side: "punch me at ip:port". Null when posted, else why not.</summary>
-        public static string Post(string topic, IPEndPoint me)
+        public static string Post(string topic, IPEndPoint me) => PostText(topic, me.ToString());
+
+        static string PostText(string topic, string text)
         {
             try
             {
@@ -211,7 +248,7 @@ namespace RDR2Coop.Net
                 var req = (HttpWebRequest)WebRequest.Create(Ntfy + topic);
                 req.Method = "POST";
                 req.Timeout = 5000;
-                var body = Encoding.ASCII.GetBytes(me.ToString());
+                var body = Encoding.ASCII.GetBytes(text);
                 using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
                 req.GetResponse().Dispose();
                 return null;
@@ -219,23 +256,24 @@ namespace RDR2Coop.Net
             catch (Exception e) { return e.Message; }   // tried again in a few seconds
         }
 
-        /// <summary>Host side, on its own thread until stop: reads the topic (null while our address isn't known)
+        /// <summary>Host side, on its own thread until stop: reads our topics (host is null while our address isn't known)
         /// and calls punch for each friend who posts. Reconnects when the topic changes or the stream drops.</summary>
-        public static void Listen(Func<string> topic, Action<IPEndPoint> punch, WaitHandle stop, Action<string> log)
+        public static void Listen(Func<IPEndPoint> host, string password, Action<IPEndPoint> punch, WaitHandle stop, Action<string> log)
         {
             var lastByIp = new Dictionary<IPAddress, int>();
             var window = new Queue<int>();
+            int answered = Environment.TickCount - PortAnswerEveryMs;
             while (!stop.WaitOne(0))
             {
                 if (!Enabled) { stop.WaitOne(2000); continue; }
-                string t = topic();
-                if (t == null) { stop.WaitOne(2000); continue; }
+                var me = host();
+                if (me == null) { stop.WaitOne(2000); continue; }
                 HttpWebRequest req = null;
                 RegisteredWaitHandle abortReg = null;
                 try
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                    req = (HttpWebRequest)WebRequest.Create(Ntfy + t + "/raw");
+                    req = (HttpWebRequest)WebRequest.Create(Ntfy + Topic(me, password) + "," + AskTopic(me.Address, password) + "/raw");
                     req.Timeout = 15000;
                     req.ReadWriteTimeout = 70000;   // ntfy sends a keepalive line every 45 s
                     abortReg = ThreadPool.RegisterWaitForSingleObject(
@@ -244,12 +282,18 @@ namespace RDR2Coop.Net
                     using (var r = new StreamReader(resp.GetResponseStream()))
                     {
                         string line;
-                        while ((line = r.ReadLine()) != null && !stop.WaitOne(0) && Enabled && topic() == t)
+                        while ((line = r.ReadLine()) != null && !stop.WaitOne(0) && Enabled && me.Equals(host()))
                         {
-                            if (!JoinAddress.TrySplit(line, 0, out string host, out int port) || port == 0 || !IPAddress.TryParse(host, out var ip)) continue;
+                            bool asks = line.StartsWith(PortAsk, StringComparison.Ordinal);
+                            if (asks) line = line.Substring(PortAsk.Length);
+                            if (!JoinAddress.TrySplit(line, 0, out string friend, out int port) || port == 0 || !IPAddress.TryParse(friend, out var ip)) continue;
                             if (!AllowPunch(ip, lastByIp, window, Environment.TickCount)) continue;
                             log("hole punching to a friend at " + ip + ":" + port);
                             punch(new IPEndPoint(ip, port));
+                            if (!asks || unchecked(Environment.TickCount - answered) < PortAnswerEveryMs) continue;
+                            answered = Environment.TickCount;
+                            string err = PostText(AnswerTopic(me.Address, password), me.ToString());
+                            log("hole punching: told a friend our port is " + me.Port + (err == null ? "" : ": failed: " + err));
                         }
                     }
                 }
