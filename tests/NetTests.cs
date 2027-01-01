@@ -94,6 +94,7 @@ static partial class NetTests
         Run("world buffer blends positions per entity", WorldBufferBlends);
         Run("world buffer drops entities gone from the newest snapshot", WorldBufferDrops);
         Run("shot counter: new shots across wrap, capped burst", ShotCounter);
+        Run("bow: a shot is an arrow gone, not an aim", BowShots);
         Run("aim: a point along the camera, re-aim only when it moves", AimPoints);
         Run("stance: one jump per jump, near them, one move at a time, then a level check", StanceJumps);
         Run("stance: dives into water, the sprinting dive and diving out of the way", StanceDives);
@@ -3377,6 +3378,44 @@ static partial class NetTests
         Check(Shots.NewShots(254, 1) == 3, "wraps at 256");
         Check(Shots.NewShots(10, 10) == 0, "none");
         Check(Shots.NewShots(0, 200) == Shots.MaxBurst, "capped after a long gap");
+    }
+
+    static void BowShots()
+    {
+        const uint plain = 1, fire = 2;
+        int plainLeft = 20, fireLeft = 1;
+        Func<uint, int> count = k => k == plain ? plainLeft : fireLeft;
+        var bow = new ArrowShots();
+        long now = 1000;
+        int shots = 0;
+        void Frames(int n, uint kind, Func<int, bool> shooting) { for (int i = 0; i < n; i++, now += 16) if (bow.Fired(kind, count, shooting(i), now)) shots++; }
+
+        Frames(300, plain, i => i % 10 < 5);
+        Check(shots == 0, "aiming 5 s with a flickering signal: no shot");
+        Frames(300, plain, i => true);
+        Check(shots == 0, "nor with a steady one");
+        plainLeft--;
+        Frames(100, plain, i => i % 10 < 5);
+        Check(shots == 1, "one arrow gone: one shot, however long the signal goes on");
+        plainLeft--; Frames(10, plain, i => true);
+        plainLeft--; Frames(10, plain, i => true);
+        Check(shots == 3, "two quick ones");
+        Frames(200, plain, i => false);
+        plainLeft -= 5; Frames(200, plain, i => false);
+        Check(shots == 3, "arrows sold or crafted with: no shot");
+        plainLeft--; Frames(30, plain, i => i == 20);
+        Check(shots == 4, "the signal may come after the arrow");
+        plainLeft += 10; Frames(50, plain, i => true);
+        Check(shots == 4, "arrows picked up: no shot");
+
+        Frames(50, fire, i => true);
+        Check(shots == 4, "another kind with fewer arrows: no shot");
+        fireLeft--; Frames(50, plain, i => true);
+        Check(shots == 5, "the last fire arrow counts though the bow is back to plain ones");
+
+        bow.Reset();
+        plainLeft--; Frames(50, plain, i => true);
+        Check(shots == 5, "put away and taken out again: counts from what's there");
     }
 
     static void AimPoints()
