@@ -498,7 +498,8 @@ namespace RDR2Coop.Mod
             string menuKey = (_statusKey == Keys.None ? Keys.F10 : _statusKey).ToString();
             bool hosting = _builtIn != null || _wantsHost;
             string addressNote = hosting ? null : JoinAddress.PlayitPortNote(server, port);
-            _link.NoAnswer += why => { Say(ConnectHelp.NoAnswer(why, !string.IsNullOrEmpty(password), hosting, menuKey, addressNote)); Log(why); };
+            bool ownPc = server == "127.0.0.1" || server.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+            _link.NoAnswer += why => { Say(ConnectHelp.NoAnswer(why, !string.IsNullOrEmpty(password), hosting, menuKey, addressNote, ownPc)); Log(why); };
             _link.Disconnected += reason =>
             {
                 ClearSession();
@@ -639,8 +640,8 @@ namespace RDR2Coop.Mod
                 _party.OnMessage(from, m, _link);
             };
 
-            _status = $"Co-op: calling {server}:{port}";
-            Log(_status);
+            Log($"Co-op: calling {server}:{port}");
+            _status = ownPc && !hosting ? ConnectHelp.NoGameYet(menuKey) : $"Co-op: calling {server}:{port}";
             if (addressNote != null) Log("Playit address on the game's own port: " + addressNote);
             Say(addressNote ?? _status);
         }

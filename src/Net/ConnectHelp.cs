@@ -9,6 +9,8 @@ namespace RDR2Coop.Net
     public static class ConnectHelp
     {
         public const string Wrong = "refused: wrong password", NotAnswering = "server not answering", Forgot = "the server forgot us";
+        /// <summary>Said when a host we were playing with stays silent: nothing is wrong with the address or the password.</summary>
+        public const string HostGone = "their game is probably closed. Still trying; if they restarted it, ask if the address changed";
 
         /// <summary>The subtitle for a Disconnected reason. havePassword: ours isn't empty; key: the menu key (F10).</summary>
         public static string Explain(string reason, bool havePassword, string key = "F10")
@@ -47,9 +49,11 @@ namespace RDR2Coop.Net
         }
 
         /// <summary>The subtitle when nobody answers us for a while (ServerLink.NoAnswer). Without a password the
-        /// address isn't the problem: say that instead.</summary>
-        public static string NoAnswer(string why, bool havePassword, bool hosting, string key = "F10", string addressNote = null)
+        /// address isn't the problem: say that instead. ownPc: we only called this PC (Server= is empty, as in a fresh
+        /// install): without a server of ours that's a player who hasn't picked a game yet, not a failed join.</summary>
+        public static string NoAnswer(string why, bool havePassword, bool hosting, string key = "F10", string addressNote = null, bool ownPc = false)
         {
+            if (ownPc && !hosting) return NoGameYet(key);
             if (!havePassword)
                 return hosting
                     ? $"Co-op: your game can't host without a room password: press {key}, pick your own game and type one."
@@ -57,5 +61,9 @@ namespace RDR2Coop.Net
             if (addressNote != null) return addressNote;   // a known address mistake (Playit's port) says more than "no answer"
             return "Co-op: " + why;
         }
+
+        /// <summary>What to do when no game is picked: the same words at the start and on the status key.</summary>
+        public static string NoGameYet(string key = "F10") =>
+            $"Co-op: you're not in a game yet. Press {key} twice to host your own, or F in that menu to type a friend's address.";
     }
 }
