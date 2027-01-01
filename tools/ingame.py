@@ -24,7 +24,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Red Dead Redemption 2"
+GAME = os.environ.get("RDR2_GAME", r"C:\Program Files (x86)\Steam\steamapps\common\Red Dead Redemption 2")
 MOD_DIR = os.path.join(GAME, "RDR2Coop")
 SCRIPTS = os.path.join(GAME, "scripts")
 MOD_LOG = os.path.join(SCRIPTS, "RDR2Coop.log")
