@@ -160,6 +160,7 @@ namespace RDR2Coop.Mod
             Aborted += OnAborted;
 
             Log($"RDR2 Co-op (Erekle fork) {BuildInfo.Version} (protocol {Protocol.Version}), ScriptHookRDR2DotNet {typeof(Script).Assembly.GetName().Version}, {Environment.OSVersion}");
+            LastRunLog.AtStart();
             try { Start(); }
             catch (Exception e) { Log("start failed: " + e); _status = "Co-op couldn't start: " + e.Message + " (details in scripts\\RDR2Coop.log)"; }
         }
@@ -891,6 +892,7 @@ namespace RDR2Coop.Mod
                 foreach (var bm in _bubbleMirrors.Values) bm.AfterGap();
             }
             _missionProbe.Tick(now);
+            LastRunLog.Tick(now, _missionProbe, _link, _mirror.MirrorCount, _mirror.VehicleCount);
             if (_watchdogEnabled && now >= _nextWatchdogMs) SampleWatchdog(now);
             if (_goToMission.Length > 0) GoToMission();
             _testBridge.Tick(now, BridgeSnapshot, m => { _goToMission = m; GoToMission(); }, TravelTo, DeveloperQuery);
@@ -1898,6 +1900,7 @@ namespace RDR2Coop.Mod
             PickList.Close();
             EntityScan.Release();
             _logs?.OnStop();
+            LastRunLog.OnStop();
             foreach (var r in _remotes.Values) { r.Puppet?.Delete(); Blips.Remove(ref r.FarBlip); }
             _cutscenes?.Stop("script aborted");
             _dialogue?.Stop("script aborted");

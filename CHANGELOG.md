@@ -3,6 +3,11 @@
 Servers and players must run the same protocol version; when it changes, update
 the server's relay.py together with the mod.
 
+## Unreleased
+
+- Crash reports say more: at start the log notes how the last session ended (from the pause menu, or cut off) with the time,
+  the story mission and cutscene, host or guest, and how many copied people there were. No names or addresses.
+
 ## 0.9.0-beta.27 (beta, 5 Dec 2026) - protocol 14
 
 - Rejoining a friend no longer stops the mod: a guest who joined again right after a session could have the mod

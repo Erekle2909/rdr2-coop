@@ -314,7 +314,7 @@ def uninstall(game):
     scripts = game / "scripts"
     (game / "RDR2Coop.asi").unlink(missing_ok=True)
     shutil.rmtree(game / "RDR2Coop", ignore_errors=True)
-    for f in ("RDR2Coop.dll", "RDR2Coop.ini", "RDR2Coop.log", "RDR2Coop.Host.log", "RDR2Coop.Core.log"):
+    for f in ("RDR2Coop.dll", "RDR2Coop.ini", "RDR2Coop.log", "RDR2Coop.Host.log", "RDR2Coop.Core.log", "RDR2Coop.lastrun"):
         (scripts / f).unlink(missing_ok=True)
     off = scripts / "NemesisMod.dll.off-for-coop"
     if off.is_file():
