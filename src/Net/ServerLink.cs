@@ -71,6 +71,7 @@ namespace RDR2Coop.Net
         public static int ValidPort(int port) => port >= 1 && port <= 65535 ? port : DefaultPort;
         long _callingSinceMs = -1;
         bool _noAnswerSaid;
+        bool _wasIn;   // we were in this game before: silence now means the host left, not that we can't get in
 
         readonly UdpClient _udp;
         readonly IPEndPoint _server;
@@ -191,7 +192,9 @@ namespace RDR2Coop.Net
             else if (!_noAnswerSaid && !_heardHost && nowMs - _callingSinceMs > NoAnswerMs)
             {
                 _noAnswerSaid = true;
-                NoAnswer?.Invoke(_punching && _nat.Strict ? "no answer yet: " + Punch.StrictGuestNote
+                NoAnswer?.Invoke(_wasIn ? $"no answer from {_server} since we lost it: {ConnectHelp.HostGone}"
+                    : IPAddress.IsLoopback(_server.Address) ? $"nothing answers on this PC ({_server}): no co-op server runs here"
+                    : _punching && _nat.Strict ? "no answer yet: " + Punch.StrictGuestNote
                     : _punching
                     ? $"no answer from {_server} yet: check the room password (it must match the host's exactly) and that the host's game is loaded in story mode"
                     : $"no answer from {_server} yet: check the address and that the host's game is loaded in story mode");
@@ -209,7 +212,7 @@ namespace RDR2Coop.Net
             if (gaveUp != null)
             {
                 _punchGaveUp = null;
-                if (State == LinkState.Connecting && !_heardHost)
+                if (State == LinkState.Connecting && !_heardHost && !_wasIn)   // we got in before: reaching them isn't the problem
                     NoAnswer?.Invoke($"can't reach {_server} directly ({gaveUp}): the host needs 0.9.0-beta.17 or newer with HolePunch=Yes, or share a Playit/Tailscale address instead");
             }
 
@@ -338,6 +341,7 @@ namespace RDR2Coop.Net
                         _seenOrder.Clear();
                         _assembler.Clear();
                         State = LinkState.Connected;
+                        _wasIn = true;
                         _connectedMs = nowMs;
                         _statsAtMs = -1; _longestQuietMs = 0; DropDetail = null;
                         _rxPackets = _rxBytes = _txPackets = _txBytes = _hellos = 0;

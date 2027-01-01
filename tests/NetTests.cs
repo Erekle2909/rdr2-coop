@@ -2531,6 +2531,27 @@ static partial class NetTests
             link.Poll(2000 + ServerLink.NoAnswerMs); link.Poll(3000 + ServerLink.NoAnswerMs);
             Check(said == 1, "no answer said once, said " + said);
         }
+        NoAnswerAfterPlaying();
+    }
+
+    // A host that quit isn't a failed join: the guest who was in hears that, not "check the address".
+    static void NoAnswerAfterPlaying()
+    {
+        string why = null;
+        using (var host = new RelayHost(0, "pw", _ => { }))
+        using (var link = new ServerLink("t", false, "pw", "127.0.0.1", host.Port))
+        {
+            link.NoAnswer += w => why = w;
+            long now = 1000;
+            for (int i = 0; i < 300 && link.State != LinkState.Connected; i++, now += 10) { link.Poll(now); System.Threading.Thread.Sleep(10); }
+            Check(link.State == LinkState.Connected, "joined");
+            host.Dispose();
+            // The silence is measured on the real clock too: wait it out.
+            for (int i = 0; i < 300 && link.State == LinkState.Connected; i++, now += 100) { link.Poll(now); System.Threading.Thread.Sleep(50); }
+            Check(link.State == LinkState.Connecting, "dropped for silence");
+            link.Poll(now); link.Poll(now + ServerLink.NoAnswerMs + 1);
+            Check(why != null && why.Contains(ConnectHelp.HostGone), "the host left: said " + why);
+        }
     }
 
     static void InstallCheckTests()
@@ -4252,6 +4273,9 @@ static partial class NetTests
         Check(ConnectHelp.NoAnswer("no answer", false, false).Contains("Ask the host"), "guest without a password");
         Check(ConnectHelp.NoAnswer("no answer", true, false, "F10", "Co-op: playit port") == "Co-op: playit port", "a known address mistake wins");
         Check(ConnectHelp.NoAnswer("no answer", false, false, "F10", "Co-op: playit port").Contains("Ask the host"), "the password comes first");
+        Check(ConnectHelp.NoAnswer("no answer", false, false, "F10", null, true) == ConnectHelp.NoGameYet(), "only our own PC called: no game picked yet");
+        Check(ConnectHelp.NoAnswer("no answer", true, true, "F10", null, true) == "Co-op: no answer", "a host whose own server is silent still hears it");
+        Check(ConnectHelp.NoGameYet().Length < 160 && ("Co-op: no answer from 255.255.255.255:65535 since we lost it: " + ConnectHelp.HostGone).Length < 170, "short enough");
         foreach (var why in new[] { SaveGuard.NoFolder, SaveGuard.NoSaves, SaveGuard.ManyProfiles })
             Check(SaveGuard.NoFolderNote(why).Contains("host's story stays off") && SaveGuard.NoFolderNote(why).Length < 160, "saves not found: said, short: " + why);
         Check(SaveGuard.NoFolderNote(SaveGuard.NoFolder).Contains("still play together"), "co-op goes on without the saves folder");
