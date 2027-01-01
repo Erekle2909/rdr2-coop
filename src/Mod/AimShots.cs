@@ -16,21 +16,34 @@ namespace RDR2Coop.Mod
         static byte _shots;
         static bool _wasShooting;
         static int _counted;     // diagnostics: shots counted since the last log line
+        static int _bowSignals;  // diagnostics: shooting signals with a bow in hand, arrow or no arrow
         static long _loggedMs;
+        static readonly ArrowShots Arrows = new ArrowShots();
+        static readonly System.Func<uint, int> ArrowsLeft = type => WEAPON.GET_PED_AMMO_BY_TYPE(PLAYER.PLAYER_PED_ID(), type);
 
-        // Every frame: IS_PED_SHOOTING is true only around the frame a shot leaves.
+        // Every frame: IS_PED_SHOOTING is true only around the frame a shot leaves. Not so sure with a bow: there an
+        // arrow has to be gone too (ArrowShots).
         public static void CountShots(int me, long now)
         {
             if (!Visuals.Aiming) return;
             bool shooting = PED.IS_PED_SHOOTING(me);
-            if (shooting && !_wasShooting) { _shots++; _counted++; }
+            bool fired = shooting && !_wasShooting;
             _wasShooting = shooting;
+            uint weapon = Peds.CurrentWeapon(me);
+            uint arrow = weapon != 0 && WEAPON.IS_WEAPON_BOW(weapon) ? WEAPON.GET_PED_AMMO_TYPE_FROM_WEAPON(me, weapon) : 0;
+            if (arrow != 0)
+            {
+                if (fired) _bowSignals++;
+                fired = Arrows.Fired(arrow, ArrowsLeft, shooting, now);
+            }
+            else Arrows.Reset();
+            if (fired) { _shots++; _counted++; }
             // Partners saw us aim but never heard a shot (report of 3 Dec, no log): say that our shots are counted,
             // at most once a minute, so a log tells a shot never sent apart from one sent and not shown.
-            if (_counted > 0 && now - _loggedMs > 60000)
+            if ((_counted > 0 || _bowSignals > 0) && now - _loggedMs > 60000)
             {
-                CoopScript.Log($"our shots: {_counted} sent since the last line (weapon {Peds.CurrentWeapon(me):X8})");
-                _counted = 0;
+                CoopScript.Log($"our shots: {_counted} sent since the last line (weapon {weapon:X8})" + (_bowSignals > 0 ? $"; bow: the game said \"shooting\" {_bowSignals} times" : ""));
+                _counted = _bowSignals = 0;
                 _loggedMs = now;
             }
         }
@@ -103,6 +116,10 @@ namespace RDR2Coop.Mod
             // Horizontal distance with hysteresis so sloped ground or small spawn drift doesn't bounce into GoWhileAiming.
             bool still = s.Velocity.Length < 0.3f && gap2d < (_still ? 1.8f : 1.2f);
             bool dropped = _aiming && now - lastTaskMs > 600 && !PED.GET_PED_CONFIG_FLAG(ped, 12, false);
+            // Diagnostics (report of 4 Dec: a bow only aimed looked like one shot after another): an aim the game keeps dropping
+            // is ordered again each time, and with a bow that may look like drawing and letting go. Once per weapon.
+            if (!_aiming) _redone = 0;
+            else if (dropped && ++_redone == 5 && held != _redoneLogged) { _redoneLogged = held; CoopScript.Log($"the stand-in keeps dropping its aim with {held:X8}: ordered again 5 times"); }
             if (!_aiming || dropped)
             {
                 PED.SET_PED_CONFIG_FLAG(ped, 13, true);   // PCF_ForcedAim: keep the arm extended while aiming
@@ -143,7 +160,8 @@ namespace RDR2Coop.Mod
             return true;
         }
 
-        uint _whyLogged, _mismatchLogged, _mountWhyLogged, _mountAimLogged;
+        int _redone;
+        uint _redoneLogged, _whyLogged, _mismatchLogged, _mountWhyLogged, _mountAimLogged;
 
         // On horseback: the horse itself is steered by Peds.Steer, leaving the rider free to aim.
         // Uses a finite task duration renewed while aiming so stopping or dismounting ends it cleanly.
